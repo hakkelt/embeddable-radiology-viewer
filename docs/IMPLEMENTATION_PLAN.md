@@ -222,11 +222,28 @@ cannot be answered on this machine and does not block phase 1.
 
 ---
 
-## Phase 1 — single volume (the bulk of the work)
+## Phase 1 — single volume (the bulk of the work)  ✅ done 2026-09-03
 
 Goal: `<volume-viewer>` renders a static real 3D volume from an inline source, with the toolbar, tools, VOI
 and camera working — and renders an N-dimensional complex volume (say `echo` × `channel` × `time`) with a
 player, generated axis selectors and the representation menu, from the same code path.
+
+Built as `@volview/core` + `@volview/ui`, fresh files under `volumetric-viewer` (behaviour ported from
+`image-view`/the phase-0 spikes, no code copied — see the standing constraint at the top of this repo's
+work: `image-view` is read-only). Sections 1a–1g below are all implemented; three playground examples
+(`apps/playground/examples/phase1-{zero-config,ndim,two-viewers}/`) exercise the zero-config, N-dim
+complex, and two-viewers-on-one-page paths respectively.
+
+Verified: 23 core unit tests + 5 ui unit tests pass; both packages and the playground typecheck and build
+clean; all three examples render and behave correctly driven live in a browser. A follow-up review found
+and fixed three real bugs after the initial build: a representation switch on a dynamic (N-dim) volume was
+resetting the displayed frame to group 0 instead of resuming the current selection; the abandoned
+representation's `StreamingDynamicImageVolume` was never decached, so repeated Signal toggling leaked one
+full streaming volume per representation ever viewed; and `VolumeCache`/`Prefetcher`/`ProjectionWorkerPool`
+(1d, 1c) were built and unit-tested but never wired into `VolumeController` — projection ran synchronously
+on the main thread regardless of volume size and no slab caching or neighbour prefetch happened. All three
+are fixed (see git history); the Playback transport's play/pause button remains unwired to a driver, which
+is correctly phase 3's job (1f built the button and the event, not the clock — see Phase 3 below).
 
 ### 1a. Data model — `packages/core/src/model/`
 

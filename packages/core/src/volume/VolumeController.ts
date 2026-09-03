@@ -1,11 +1,15 @@
-import { Enums, StreamingDynamicImageVolume, imageLoader, utilities, volumeLoader } from '@cornerstonejs/core';
+import { cache as csCache, Enums, StreamingDynamicImageVolume, imageLoader, utilities, volumeLoader } from '@cornerstonejs/core';
 import type { IImage, IImageVolume, Mat3, Metadata, Point3 as CsPoint3 } from '@cornerstonejs/core/types';
+import { cacheKey, Prefetcher, VolumeCache } from '../cache';
 import { groupCount, groupIndexFromSelection, selectionFromGroupIndex } from '../model/group';
 import { DEFAULT_DIRECTION, type Representation, type Selection, type VolumeMeta } from '../model/types';
-import { project } from '../signal/SignalTransform';
+import { ProjectionWorkerPool } from '../signal/ProjectionWorkerPool';
 import type { VolumeSource } from '../source/VolumeSource';
 
 const DEFAULT_REPR: Representation = 'magnitude';
+
+/** Derived per-slice data rarely exceeds a few MB per group; this is a soft ceiling, not a hard budget. */
+const SLAB_CACHE_BYTES = 64 * 1024 * 1024;
 
 function buildMetadata(meta: VolumeMeta): Metadata {
   const range = meta.valueRanges.magnitude ?? meta.valueRanges.real ?? { lower: 0, upper: 1600 };
@@ -52,7 +56,18 @@ let controllerSeq = 0;
  *   a registered cornerstone image loader over synthetic per-slice imageIds.
  *   A representation switch rebuilds the dynamic volume (its imageId list is
  *   fixed at creation), same "new id, caller re-sets" contract as the static
- *   path.
+ *   path — but only one dynamic volume is ever active: the previous
+ *   representation's `StreamingDynamicImageVolume` is decached as soon as
+ *   the new one lands, and the new one resumes the current axis position
+ *   instead of resetting to group 0 (see `buildDynamicVolume`).
+ *
+ * CPU projection of complex samples goes through a shared `ProjectionWorkerPool`
+ * (large volumes move off the main thread) and derived per-slice results are
+ * kept in a `VolumeCache` keyed by (group, z, representation), so a group
+ * cornerstone's own cache has evicted does not repeat the source read + CPU
+ * projection. A `Prefetcher` warms the groups adjacent to the current
+ * selection (tier 2) after every `setSelection`, cancelling whatever it
+ * queued for the position just left.
  */
 export class VolumeController {
   readonly meta: VolumeMeta;
@@ -67,6 +82,10 @@ export class VolumeController {
   /** volumeId cache keyed by representation (and, for the dynamic path, doubling as the only volume). */
   private readonly volumeIds = new Map<Representation, string>();
   private dynamicVolume: IImageVolume | null = null;
+
+  private readonly projectionPool = new ProjectionWorkerPool();
+  private readonly slabCache = new VolumeCache<ArrayBufferView & { byteLength: number }>(SLAB_CACHE_BYTES);
+  private readonly prefetcher = new Prefetcher();
 
   private constructor(source: VolumeSource, meta: VolumeMeta) {
     this.source = source;
@@ -111,6 +130,29 @@ export class VolumeController {
     return this.meta.valueRanges[this.currentRepr] ?? { lower: 0, upper: 1600 };
   }
 
+  // ─── Shared: project (worker pool) + cache a group's z slab ────────────
+
+  /** Projects `raw` if the source delivers complex samples, off the main thread above the pool's sync threshold. */
+  private async projectIfNeeded(raw: Float32Array | Uint8Array | Int16Array | Uint16Array, repr: Representation) {
+    if (!this.source.deliversComplex) return raw;
+    // transferable: true is safe here — ProjectionWorkerPool copies the view
+    // into a right-sized buffer before transferring it, so this never
+    // detaches `raw`'s (possibly shared, possibly a subarray view onto a
+    // larger multi-group buffer) backing ArrayBuffer.
+    return this.projectionPool.project(raw as Float32Array, repr, true);
+  }
+
+  /** Fetches + (if needed) projects one z slab of one group, through `slabCache` first. */
+  private async loadSlab(sel: Selection, z: number, repr: Representation): Promise<ArrayBufferView & { byteLength: number }> {
+    const key = cacheKey({ volumeId: this.scheme, sel, repr, level: z });
+    const cached = this.slabCache.get(key);
+    if (cached) return cached;
+    const raw = (await this.source.getSlab({ sel, z })) as Float32Array | Uint8Array | Int16Array | Uint16Array;
+    const scalarData = await this.projectIfNeeded(raw, repr);
+    this.slabCache.set(key, scalarData);
+    return scalarData;
+  }
+
   // ─── Static (extra: []) path ────────────────────────────────────────────
 
   private async buildStaticVolume(repr: Representation): Promise<string> {
@@ -118,7 +160,7 @@ export class VolumeController {
     if (cached) return cached;
 
     const raw = (await this.source.getSlab({ sel: {} })) as Float32Array | Uint8Array | Int16Array | Uint16Array;
-    const scalarData = this.source.deliversComplex ? project(raw as Float32Array, repr) : raw;
+    const scalarData = await this.projectIfNeeded(raw, repr);
 
     const volumeId = `${this.instanceId}__static__${repr}`;
     volumeLoader.createLocalVolume(volumeId, {
@@ -153,8 +195,7 @@ export class VolumeController {
       const { group, z, repr } = this.parseImageId(imageId);
       const promise = (async (): Promise<IImage> => {
         const sel = selectionFromGroupIndex(this.meta, group);
-        const raw = (await this.source.getSlab({ sel, z })) as Float32Array | Uint8Array | Int16Array | Uint16Array;
-        const scalarData = this.source.deliversComplex ? project(raw as Float32Array, repr) : raw;
+        const scalarData = await this.loadSlab(sel, z, repr);
         const [x, y] = this.meta.dims;
         const voxelManager = utilities.VoxelManager.createImageVoxelManager({
           width: x,
@@ -203,10 +244,13 @@ export class VolumeController {
     ) => {
       const { imageIdGroups } = options;
       const flat = imageIdGroups.flat();
+      // Resume the axis position already in effect (e.g. after a
+      // representation switch) rather than always starting a freshly built
+      // volume at group 1 — see buildDynamicVolume's doc comment.
       const voxelManager = utilities.VoxelManager.createScalarDynamicVolumeVoxelManager({
         dimensions: this.meta.dims as unknown as CsPoint3,
         imageIdGroups,
-        dimensionGroupNumber: 1,
+        dimensionGroupNumber: this.currentGroup + 1,
         numberOfComponents: 1,
       });
       const [x, y, z] = this.meta.dims;
@@ -250,8 +294,29 @@ export class VolumeController {
       Array.from({ length: z }, (_, zi) => this.imageId(g, zi, repr))
     );
     const volume = await volumeLoader.createAndCacheVolume(volumeId, { imageIdGroups } as never);
+
+    // Only one dynamic volume is ever displayed at a time. Decache every
+    // previously built representation's StreamingDynamicImageVolume before
+    // adopting the new one — otherwise toggling Signal repeatedly
+    // accumulates one full streaming volume per representation ever
+    // viewed, none of them ever freed until final teardown.
+    for (const [oldRepr, oldId] of this.volumeIds) {
+      if (oldId === volumeId) continue;
+      try {
+        csCache.removeVolumeLoadObject(oldId);
+      } catch {
+        // already gone
+      }
+      this.volumeIds.delete(oldRepr);
+    }
+
     this.dynamicVolume = volume;
     this.volumeIds.set(repr, volumeId);
+    // Belt-and-suspenders: the voxel manager above is already built with
+    // the resumed group, but set it on the volume object too in case
+    // cornerstone reads dimensionGroupNumber from the volume rather than
+    // (or in addition to) the voxel manager.
+    (volume as unknown as { dimensionGroupNumber: number }).dimensionGroupNumber = this.currentGroup + 1;
     (volume as unknown as { load: () => void }).load();
     return volumeId;
   }
@@ -263,6 +328,32 @@ export class VolumeController {
     this.currentGroup = group;
     const volume = this.dynamicVolume as unknown as { dimensionGroupNumber: number } | null;
     if (volume) volume.dimensionGroupNumber = group + 1; // 1-based
+
+    // Tier 2: warm the neighbouring groups so the next step is instant.
+    // Whatever the previous selection queued for its own neighbours is now
+    // abandoned — cancel it (tier 1, if any existed, would be exempt, but
+    // this controller never enqueues a tier-1 job itself: cornerstone's own
+    // request pool already fetches the group that just became active).
+    this.prefetcher.cancelAbandoned(() => true);
+    this.enqueueNeighbourPrefetch(group);
+  }
+
+  private enqueueNeighbourPrefetch(group: number): void {
+    const [, , z] = this.meta.dims;
+    const neighbours = [group - 1, group + 1].filter((g) => g >= 0 && g < this.groupCount);
+    for (const g of neighbours) {
+      this.prefetcher.enqueue({
+        id: `${this.scheme}:g${g}`,
+        tier: 2,
+        run: async (signal) => {
+          const sel = selectionFromGroupIndex(this.meta, g);
+          for (let zi = 0; zi < z; zi++) {
+            if (signal.aborted) return;
+            await this.loadSlab(sel, zi, this.currentRepr);
+          }
+        },
+      });
+    }
   }
 
   /** Rebuilds under a new id; caller must re-set the returned id on every viewport showing this volume. */
@@ -282,6 +373,16 @@ export class VolumeController {
   }
 
   destroy(): void {
+    this.prefetcher.destroy();
+    this.projectionPool.destroy();
+    this.slabCache.clear();
+    for (const id of this.volumeIds.values()) {
+      try {
+        csCache.removeVolumeLoadObject(id);
+      } catch {
+        // already gone
+      }
+    }
     this.dynamicVolume = null;
     this.volumeIds.clear();
   }
