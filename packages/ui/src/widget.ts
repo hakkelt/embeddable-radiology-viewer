@@ -115,9 +115,16 @@ function makeComm(model: AnyModel): { comm: KernelComm; dispose: () => void } {
 		pending.delete(msg._id);
 		resolve({
 			data: msg,
-			buffers: buffers.map((b) =>
-				b instanceof ArrayBuffer ? b : (b.buffer as ArrayBuffer),
-			),
+			// anywidget hands binary over as a DataView (or typed array); take
+			// exactly its byte range — `.buffer` alone ignores byteOffset/length
+			// and would hand KernelSource a wrong-sized or wrong-region buffer.
+			buffers: buffers.map((b) => {
+				if (b instanceof ArrayBuffer) return b;
+				return b.buffer.slice(
+					b.byteOffset,
+					b.byteOffset + b.byteLength,
+				) as ArrayBuffer;
+			}),
 		});
 	};
 	model.on("msg:custom", onMsg);
@@ -168,16 +175,31 @@ async function render({
 
 	// ─── State sync: viewer <-> `_state` traitlet ───────────────────────────
 	let applyingRemote = false;
-	const onState = (e: Event) => {
-		if (applyingRemote) return;
-		model.set("_state", encodeState((e as CustomEvent).detail));
+	// The exact string this side last wrote — `model.set` fires `change:_state`
+	// synchronously on a local write too, and re-applying our own snapshot on
+	// every interaction is pure churn.
+	let selfWritten: string | null = null;
+	let flushHandle: ReturnType<typeof setTimeout> | null = null;
+
+	const flushState = () => {
+		flushHandle = null;
+		const json = encodeState(viewer.getState());
+		if (json === selfWritten) return;
+		selfWritten = json;
+		model.set("_state", json);
 		model.save_changes();
+	};
+	const onState = () => {
+		if (applyingRemote) return;
+		// Coalesce a burst of interaction events into one traitlet write.
+		if (flushHandle === null) flushHandle = setTimeout(flushState, 80);
 	};
 	viewer.addEventListener("vv-state-change", onState);
 
 	const onRemoteState = () => {
 		const raw = model.get("_state");
 		if (typeof raw !== "string" || raw.length === 0) return;
+		if (raw === selfWritten) return; // our own echo
 		applyingRemote = true;
 		void viewer.applyState(decodeState(raw)).finally(() => {
 			applyingRemote = false;
@@ -201,6 +223,7 @@ async function render({
 	viewer.addEventListener("vv-recording-complete", onRecording);
 
 	return () => {
+		if (flushHandle !== null) clearTimeout(flushHandle);
 		viewer.removeEventListener("vv-state-change", onState);
 		viewer.removeEventListener("vv-recording-complete", onRecording);
 		model.off("change:_state", onRemoteState);

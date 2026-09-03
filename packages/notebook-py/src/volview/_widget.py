@@ -19,8 +19,6 @@ from ._encode import EncodedVolume, encode, slab_bytes
 _HERE = pathlib.Path(__file__).parent
 _ESM = _HERE / "static" / "widget.js"
 
-_RESERVED_TIME = "time"
-
 
 class VolumeViewer(anywidget.AnyWidget):
     _esm = _ESM

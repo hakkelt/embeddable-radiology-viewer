@@ -26,6 +26,20 @@ describe("KernelSource", () => {
 		expect(c.request).toHaveBeenCalledTimes(1);
 	});
 
+	it("retries getMeta after a transient failure instead of caching the rejection", async () => {
+		let calls = 0;
+		const c: KernelComm = {
+			request: vi.fn(async () => {
+				calls++;
+				if (calls === 1) throw new Error("kernel busy");
+				return { data: { meta: realMeta }, buffers: [] };
+			}),
+		};
+		const src = new KernelSource(c, false);
+		await expect(src.getMeta()).rejects.toThrow("kernel busy");
+		expect(await src.getMeta()).toEqual(realMeta);
+	});
+
 	it("skips the meta round trip when meta is supplied", async () => {
 		const c = comm(() => {
 			throw new Error("should not be called");
