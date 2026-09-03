@@ -52,6 +52,34 @@ def test_z_single_and_range(client):
     assert rng.size == 4 * 3 * 2
 
 
+def test_malformed_z_is_400_not_500(client):
+    for bad in ("-1", "3-", "1-2-3", "abc", "1-0"):
+        r = client.get(f"/v1/volumes/ct/slab?z={bad}")
+        assert r.status_code == 400, bad
+
+
+def test_head_does_not_build_the_slab(client, monkeypatch):
+    import volview_server.volume as vol_mod
+
+    def boom(*a, **k):
+        raise AssertionError("HEAD built the slab bytes")
+
+    monkeypatch.setattr(vol_mod.ArrayVolume, "slab", boom)
+    r = client.head("/v1/volumes/ct/slab?z=0-1")
+    assert r.status_code == 200
+    assert int(r.headers["content-length"]) == 4 * 3 * 2 * 4
+
+
+def test_level_then_z_addresses_z_in_full_res_coords(client):
+    # ct is 4x3x2; level=1 strides x,y,z by 2 -> 2x2x1. z is full-res: z=0 valid, z=2 rejected.
+    half = np.frombuffer(
+        client.get("/v1/volumes/ct/slab?level=1&z=0").content, dtype=np.float32
+    )
+    assert half.size == 2 * 2 * 1
+    assert client.get("/v1/volumes/ct/slab?level=1&z=1").status_code == 200
+    assert client.get("/v1/volumes/ct/slab?level=1&z=2").status_code == 400
+
+
 def test_selection_picks_the_right_group(client):
     # group index = echo + 3*channel ; F-order X,Y,Z,echo,channel
     block = np.frombuffer(

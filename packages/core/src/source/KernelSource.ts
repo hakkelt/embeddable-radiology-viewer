@@ -1,26 +1,12 @@
 import {
-	type Dtype,
 	isComplexDtype,
 	isValidSelection,
 	type Representation,
 	type VolumeMeta,
 } from "../model/types";
+import { realViewFor } from "./dtypeView";
 import type { KernelComm } from "./KernelComm";
 import type { GetSlabRequest, VolumeSource } from "./VolumeSource";
-
-function realViewFor(dtype: Dtype, buf: ArrayBuffer): ArrayBufferView {
-	switch (dtype) {
-		case "uint8":
-			return new Uint8Array(buf);
-		case "int16":
-			return new Int16Array(buf);
-		case "uint16":
-			return new Uint16Array(buf);
-		default:
-			// float32, and the real projection of any complex dtype
-			return new Float32Array(buf);
-	}
-}
 
 /**
  * A volume whose bytes live in a Python/Julia kernel and are fetched lazily,

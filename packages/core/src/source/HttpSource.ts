@@ -1,27 +1,12 @@
 import {
-	type Dtype,
 	isComplexDtype,
 	isValidSelection,
 	type Representation,
 	type Selection,
 	type VolumeMeta,
 } from "../model/types";
+import { realViewFor } from "./dtypeView";
 import type { GetSlabRequest, VolumeSource } from "./VolumeSource";
-
-/** One flat typed-array view over `buf`, matching the volume's on-wire dtype. */
-function realViewFor(dtype: Dtype, buf: ArrayBuffer): ArrayBufferView {
-	switch (dtype) {
-		case "uint8":
-			return new Uint8Array(buf);
-		case "int16":
-			return new Int16Array(buf);
-		case "uint16":
-			return new Uint16Array(buf);
-		default:
-			// float32, and any complex dtype the server projected server-side
-			return new Float32Array(buf);
-	}
-}
 
 /**
  * Namespaced query string for one slab: `sel.<axis>=<index>` per extra dim,
@@ -69,10 +54,10 @@ export interface HttpSourceOptions {
  *                                         -> application/octet-stream, little-endian
  *   HEAD /v1/volumes/{id}/slab?...        -> Content-Length, for client-side budgeting
  *
- * The `Prefetcher`'s tiers map onto request priority: `req.priority` is sent
- * as a `Priority` header and, for browsers that honour it, `fetch`'s own
- * `priority` hint, so tier-1 slabs are not stuck behind a tail of tier-3
- * prefetches on the same connection.
+ * The `Prefetcher`'s tiers map onto `fetch`'s own `priority` hint (tier 1 ->
+ * `"high"`, tiers 2/3 -> `"low"`) so tier-1 slabs are not stuck behind a tail
+ * of prefetches on the same connection. No custom request header is sent — one
+ * would force a CORS preflight on every slab, doubling the round trips.
  */
 export class HttpSource implements VolumeSource {
 	readonly kind = "http";
@@ -141,13 +126,8 @@ export class HttpSource implements VolumeSource {
 			...this.fetchInit,
 			signal: req.signal,
 		};
-		if (req.priority !== undefined) {
-			init.headers = {
-				...this.fetchInit.headers,
-				Priority: String(req.priority),
-			};
+		if (req.priority !== undefined)
 			init.priority = req.priority <= 1 ? "high" : "low";
-		}
 
 		const res = await this.fetchImpl(url, init);
 		if (!res.ok)
@@ -161,10 +141,8 @@ export class HttpSource implements VolumeSource {
 
 	/** `Content-Length` of a slab without downloading it — for client-side budgeting. */
 	async slabByteLength(req: GetSlabRequest): Promise<number | null> {
-		const meta = await this.getMeta();
 		const repr = this.deliversComplex ? undefined : (req.repr ?? "magnitude");
 		const url = this.slabUrl(slabQuery(req.sel, req.z, repr, req.level));
-		void meta;
 		const res = await this.fetchImpl(url, {
 			...this.fetchInit,
 			method: "HEAD",

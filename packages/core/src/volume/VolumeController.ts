@@ -175,20 +175,28 @@ export class VolumeController {
 		return this.projectionPool.project(raw as Float32Array, repr, true);
 	}
 
-	/** Fetches + (if needed) projects one z slab of one group, through `slabCache` first. */
+	/**
+	 * Fetches + (if needed) projects one z slab of one group, through
+	 * `slabCache` first. `opts.priority` and `opts.signal` are threaded to the
+	 * source so an `HttpSource`/`KernelSource` can order the request by
+	 * Prefetcher tier and abandon it when the selection moves on (tier 1 = the
+	 * displayed slab, tier 2 = a prefetch).
+	 */
 	private async loadSlab(
 		sel: Selection,
 		z: number,
 		repr: Representation,
+		opts: { priority?: number; signal?: AbortSignal } = {},
 	): Promise<ArrayBufferView & { byteLength: number }> {
 		const key = cacheKey({ volumeId: this.scheme, sel, repr, level: z });
 		const cached = this.slabCache.get(key);
 		if (cached) return cached;
-		const raw = (await this.source.getSlab({ sel, z })) as
-			| Float32Array
-			| Uint8Array
-			| Int16Array
-			| Uint16Array;
+		const raw = (await this.source.getSlab({
+			sel,
+			z,
+			priority: opts.priority,
+			signal: opts.signal,
+		})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
 		const scalarData = await this.projectIfNeeded(raw, repr);
 		this.slabCache.set(key, scalarData);
 		return scalarData;
@@ -200,7 +208,8 @@ export class VolumeController {
 		const cached = this.volumeIds.get(repr);
 		if (cached) return cached;
 
-		const raw = (await this.source.getSlab({ sel: {} })) as
+		// The one volume the viewer is about to display: tier 1.
+		const raw = (await this.source.getSlab({ sel: {}, priority: 0 })) as
 			| Float32Array
 			| Uint8Array
 			| Int16Array
@@ -248,7 +257,8 @@ export class VolumeController {
 			const { group, z, repr } = this.parseImageId(imageId);
 			const promise = (async (): Promise<IImage> => {
 				const sel = selectionFromGroupIndex(this.meta, group);
-				const scalarData = await this.loadSlab(sel, z, repr);
+				// cornerstone asks its loader for the group it is displaying: tier 1.
+				const scalarData = await this.loadSlab(sel, z, repr, { priority: 0 });
 				const [x, y] = this.meta.dims;
 				const voxelManager = utilities.VoxelManager.createImageVoxelManager({
 					width: x,
@@ -435,7 +445,10 @@ export class VolumeController {
 					const groupSel = selectionFromGroupIndex(this.meta, g);
 					for (let zi = 0; zi < z; zi++) {
 						if (signal.aborted) return;
-						await this.loadSlab(groupSel, zi, this.currentRepr);
+						await this.loadSlab(groupSel, zi, this.currentRepr, {
+							priority: 2,
+							signal,
+						});
 					}
 				},
 			});

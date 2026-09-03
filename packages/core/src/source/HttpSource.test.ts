@@ -162,7 +162,7 @@ describe("HttpSource", () => {
 		);
 	});
 
-	it("sends a Priority header and fetch priority hint for tiered requests", async () => {
+	it("maps tier to the fetch priority hint, sending no preflight-forcing header", async () => {
 		const { impl, calls } = stubFetch((url) =>
 			url.includes("/slab")
 				? { arrayBuffer: async () => new ArrayBuffer(0) }
@@ -173,11 +173,15 @@ describe("HttpSource", () => {
 			fetchImpl: impl,
 		});
 		await src.getSlab({ sel: {}, priority: 0 });
-		const init = calls[calls.length - 1].init as RequestInit & {
+		let init = calls[calls.length - 1].init as RequestInit & {
 			priority?: string;
 		};
-		expect((init.headers as Record<string, string>).Priority).toBe("0");
 		expect(init.priority).toBe("high");
+		expect(init.headers).toBeUndefined();
+
+		await src.getSlab({ sel: {}, priority: 3 });
+		init = calls[calls.length - 1].init as RequestInit & { priority?: string };
+		expect(init.priority).toBe("low");
 	});
 
 	it("reads Content-Length from a HEAD request", async () => {
