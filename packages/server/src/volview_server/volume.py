@@ -38,6 +38,14 @@ class Volume(Protocol):
         level: int = 0,
     ) -> bytes: ...
 
+    def slab_nbytes(
+        self,
+        sel: dict[str, int],
+        z: int | tuple[int, int] | None = None,
+        repr_: str | None = None,
+        level: int = 0,
+    ) -> int: ...
+
 
 def _project(block: np.ndarray, repr_: str) -> np.ndarray:
     if repr_ == "real":
@@ -160,18 +168,16 @@ class ArrayVolume:
                 raise BadRequest(f"unknown axis {name!r}")
         return self.array[tuple(idx)]  # (X, Y, Z)
 
-    def slab(
+    def _slab_block(
         self,
         sel: dict[str, int],
-        z: int | tuple[int, int] | None = None,
-        repr_: str | None = None,
-        level: int = 0,
-    ) -> bytes:
+        z: int | tuple[int, int] | None,
+        level: int,
+    ) -> np.ndarray:
+        """(X, Y, Z) block for one selection. `z` is applied in full-resolution
+        coordinates *before* the `level` pyramid stride, so a client always
+        addresses z the same way regardless of `level`."""
         block = self._select_block(sel)
-
-        if level and level > 0:
-            step = 2**int(level)
-            block = block[::step, ::step, ::step]
 
         if z is not None:
             zdim = block.shape[2]
@@ -182,6 +188,36 @@ class ArrayVolume:
             if z0 < 0 or z1 >= zdim or z0 > z1:
                 raise BadRequest(f"z={z} out of range [0, {zdim})")
             block = block[:, :, z0 : z1 + 1]
+
+        if level and int(level) > 0:
+            step = 2 ** int(level)
+            block = block[::step, ::step, ::step]
+        return block
+
+    def _components(self, block: np.ndarray, repr_: str | None) -> int:
+        """2 for a complex block served without a projection, else 1."""
+        return 2 if (np.iscomplexobj(block) and repr_ is None) else 1
+
+    def slab_nbytes(
+        self,
+        sel: dict[str, int],
+        z: int | tuple[int, int] | None = None,
+        repr_: str | None = None,
+        level: int = 0,
+    ) -> int:
+        block = self._slab_block(sel, z, level)
+        if repr_ is not None and repr_ not in REPRESENTATIONS:
+            raise BadRequest(f"unknown representation: {repr_!r}")
+        return int(block.size) * self._components(block, repr_) * 4  # float32
+
+    def slab(
+        self,
+        sel: dict[str, int],
+        z: int | tuple[int, int] | None = None,
+        repr_: str | None = None,
+        level: int = 0,
+    ) -> bytes:
+        block = self._slab_block(sel, z, level)
 
         if np.iscomplexobj(block):
             if repr_ is None:
