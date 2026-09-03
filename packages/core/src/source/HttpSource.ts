@@ -38,7 +38,8 @@ function slabQuery(
 	const q = new URLSearchParams();
 	for (const axis of Object.keys(sel).sort())
 		q.set(`sel.${axis}`, String(sel[axis]));
-	if (z !== undefined) q.set("z", Array.isArray(z) ? `${z[0]}-${z[1]}` : String(z));
+	if (z !== undefined)
+		q.set("z", Array.isArray(z) ? `${z[0]}-${z[1]}` : String(z));
 	if (repr !== undefined) q.set("repr", repr);
 	if (level !== undefined) q.set("level", String(level));
 	return q.toString();
@@ -141,7 +142,10 @@ export class HttpSource implements VolumeSource {
 			signal: req.signal,
 		};
 		if (req.priority !== undefined) {
-			init.headers = { ...this.fetchInit.headers, Priority: String(req.priority) };
+			init.headers = {
+				...this.fetchInit.headers,
+				Priority: String(req.priority),
+			};
 			init.priority = req.priority <= 1 ? "high" : "low";
 		}
 

@@ -13,12 +13,16 @@ import type { VolumeViewerElement } from "@volview/ui";
  *                 representation menu, slabs fetched lazily per selection.
  */
 
-const BASE = new URLSearchParams(location.search).get("base") ?? "http://127.0.0.1:8000";
+const BASE =
+	new URLSearchParams(location.search).get("base") ?? "http://127.0.0.1:8000";
 
 const log = document.getElementById("log")!;
 const err = document.getElementById("err")!;
 const write = (m: string) => {
-	log.textContent = `${m}\n${log.textContent}`.split("\n").slice(0, 60).join("\n");
+	log.textContent = `${m}\n${log.textContent}`
+		.split("\n")
+		.slice(0, 60)
+		.join("\n");
 };
 
 async function mount(id: string, volumeId: string, deliversComplex: boolean) {
@@ -28,7 +32,9 @@ async function mount(id: string, volumeId: string, deliversComplex: boolean) {
 	try {
 		await el.setSource(src);
 		write(`${volumeId}: ready via ${BASE}`);
-		(window as unknown as Record<string, unknown>)[`__${id.toUpperCase()}_READY__`] = true;
+		(window as unknown as Record<string, unknown>)[
+			`__${id.toUpperCase()}_READY__`
+		] = true;
 	} catch (e) {
 		err.textContent = `${volumeId}: ${(e as Error).message}\n\nStart the server: cd packages/server && uv run volview-server --port 8000`;
 	}
