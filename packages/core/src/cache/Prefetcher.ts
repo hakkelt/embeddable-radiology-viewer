@@ -52,6 +52,13 @@ export class Prefetcher {
 	 * of `enqueue()` calls — the normal way a caller submits a whole tier —
 	 * land fully before the first job starts, so tier order actually holds.
 	 */
+	/** True when a job with this id is queued or in flight — lets a caller skip re-enqueueing look-ahead work every frame. */
+	hasPending(id: string): boolean {
+		return (
+			this.inFlight.has(id) || this.queue.some((q) => q.id === id)
+		);
+	}
+
 	enqueue(job: PrefetchJob): void {
 		const controller = new AbortController();
 		const queued: QueuedJob = { ...job, controller, settled: false };

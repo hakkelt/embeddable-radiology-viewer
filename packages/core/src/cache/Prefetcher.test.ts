@@ -4,6 +4,25 @@ import { Prefetcher } from "./Prefetcher";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("Prefetcher", () => {
+	it("reports a job id as pending while queued or in flight, not after", async () => {
+		const prefetcher = new Prefetcher(1);
+		let release!: () => void;
+		const gate = new Promise<void>((r) => {
+			release = r;
+		});
+		prefetcher.enqueue({ id: "a", tier: 2, run: async () => gate });
+		prefetcher.enqueue({ id: "b", tier: 2, run: async () => {} });
+
+		expect(prefetcher.hasPending("a")).toBe(true);
+		expect(prefetcher.hasPending("b")).toBe(true);
+		expect(prefetcher.hasPending("c")).toBe(false);
+
+		release();
+		while (prefetcher.pendingCount > 0) await sleep(2);
+		expect(prefetcher.hasPending("a")).toBe(false);
+		expect(prefetcher.hasPending("b")).toBe(false);
+	});
+
 	it("runs the displayed slab (tier 1) before neighbours (tier 2) and the tail (tier 3)", async () => {
 		const prefetcher = new Prefetcher(2);
 		const order: string[] = [];

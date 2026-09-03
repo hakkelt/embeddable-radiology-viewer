@@ -1,0 +1,10 @@
+<meta charset="utf-8" />
+<title>phase 3 — time playback + APNG export</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; }
+  volume-viewer { width: 100%; height: 100%; }
+  #status { position: fixed; top: 8px; left: 8px; color: #0f0; font: 12px monospace; z-index: 10; }
+</style>
+<div id="status">loading…</div>
+<volume-viewer id="viewer"></volume-viewer>
+<script type="module" src="./main.ts"></script>
