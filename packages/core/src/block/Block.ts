@@ -1,6 +1,15 @@
-import { Enums, RenderingEngine, type Types } from '@cornerstonejs/core';
-import { createRenderingEngine, ensureCornerstoneInitialized } from '../init';
-import type { CustomLayout, LayoutConfig, LayoutPreset, Point3, VOIRange, ViewportType } from '../model/types';
+import { Enums, type RenderingEngine, type Types } from "@cornerstonejs/core";
+import { createRenderingEngine, ensureCornerstoneInitialized } from "../init";
+import type { LinkPair } from "../link/LinkManager";
+import type {
+	CustomLayout,
+	LayoutConfig,
+	LayoutPreset,
+	Point3,
+	ViewportType,
+	VOIRange,
+} from "../model/types";
+import { ComparisonCell, clampDivider } from "./ComparisonCell";
 
 const { ViewportType: CSViewportType, OrientationAxis } = Enums;
 
@@ -8,52 +17,52 @@ const { ViewportType: CSViewportType, OrientationAxis } = Enums;
 export const MAX_CELLS = 4;
 
 export interface Cell {
-  cellId: string;
-  element: HTMLDivElement;
-  viewportType: ViewportType;
-  /** Cornerstone viewport id for the primary (always-created) viewport. */
-  primaryViewportId: string;
-  /**
-   * Id reserved for the comparison viewport up front, so enabling comparison
-   * (phase 2) is not a re-layout — but the cornerstone viewport itself is
-   * only created lazily, by `Block.enableComparison(cellId)`.
-   */
-  comparisonViewportId: string;
-  comparisonElement: HTMLDivElement | null;
+	cellId: string;
+	element: HTMLDivElement;
+	viewportType: ViewportType;
+	/** Cornerstone viewport id for the primary (always-created) viewport. */
+	primaryViewportId: string;
+	/**
+	 * Id reserved for the comparison viewport up front, so enabling comparison
+	 * (phase 2) is not a re-layout — but the cornerstone viewport itself is
+	 * only created lazily, by `Block.enableComparison(cellId)`.
+	 */
+	comparisonViewportId: string;
+	comparisonElement: HTMLDivElement | null;
 }
 
 function resolvePreset(preset: LayoutPreset): CustomLayout {
-  switch (preset) {
-    case 'single':
-      return { rows: [{ viewports: ['axial'] }] };
-    case 'mpr':
-      return { rows: [{ viewports: ['axial', 'coronal', 'sagittal'] }] };
-    case 'mpr+3d':
-      return { rows: [{ viewports: ['axial', 'coronal', 'sagittal', '3d'] }] };
-    default:
-      return { rows: [{ viewports: ['axial'] }] };
-  }
+	switch (preset) {
+		case "single":
+			return { rows: [{ viewports: ["axial"] }] };
+		case "mpr":
+			return { rows: [{ viewports: ["axial", "coronal", "sagittal"] }] };
+		case "mpr+3d":
+			return { rows: [{ viewports: ["axial", "coronal", "sagittal", "3d"] }] };
+		default:
+			return { rows: [{ viewports: ["axial"] }] };
+	}
 }
 
 function isPreset(layout: LayoutConfig): layout is LayoutPreset {
-  return typeof layout === 'string';
+	return typeof layout === "string";
 }
 
 export function mapViewportType(vt: ViewportType): Enums.ViewportType {
-  return vt === '3d' ? CSViewportType.VOLUME_3D : CSViewportType.ORTHOGRAPHIC;
+	return vt === "3d" ? CSViewportType.VOLUME_3D : CSViewportType.ORTHOGRAPHIC;
 }
 
 export function mapOrientation(vt: ViewportType): Enums.OrientationAxis {
-  switch (vt) {
-    case 'axial':
-      return OrientationAxis.AXIAL;
-    case 'coronal':
-      return OrientationAxis.CORONAL;
-    case 'sagittal':
-      return OrientationAxis.SAGITTAL;
-    default:
-      return OrientationAxis.AXIAL;
-  }
+	switch (vt) {
+		case "axial":
+			return OrientationAxis.AXIAL;
+		case "coronal":
+			return OrientationAxis.CORONAL;
+		case "sagittal":
+			return OrientationAxis.SAGITTAL;
+		default:
+			return OrientationAxis.AXIAL;
+	}
 }
 
 let blockSeq = 0;
@@ -66,154 +75,287 @@ let blockSeq = 0;
  * `mapViewportType`, `mapOrientation` carry over near verbatim.
  */
 export class Block {
-  readonly blockId = `block-${++blockSeq}`;
-  private renderingEngine: RenderingEngine | null = null;
-  private cells: Cell[] = [];
-  private gridElement: HTMLDivElement | null = null;
-  private resizeObserver: ResizeObserver | null = null;
-  private container: HTMLElement | null = null;
+	readonly blockId = `block-${++blockSeq}`;
+	private renderingEngine: RenderingEngine | null = null;
+	private cells: Cell[] = [];
+	private gridElement: HTMLDivElement | null = null;
+	private resizeObserver: ResizeObserver | null = null;
+	private container: HTMLElement | null = null;
+	private background: Point3 = [0, 0, 0];
 
-  async attach(container: HTMLElement, layout: LayoutConfig, background: Point3 = [0, 0, 0]): Promise<Cell[]> {
-    await ensureCornerstoneInitialized();
-    this.container = container;
-    this.renderingEngine = createRenderingEngine(this.blockId);
-    return this.setLayout(layout, background);
-  }
+	// ─── Comparison (phase 2) ──────────────────────────────────────────────
+	private comparisonCells: ComparisonCell[] = [];
+	private dividerPosition = 50;
+	/** Notified whenever the divider moves — including drags — so the toolbar can track it. */
+	onDividerChange: ((pct: number) => void) | null = null;
 
-  setLayout(layout: LayoutConfig, background: Point3 = [0, 0, 0]): Cell[] {
-    if (!this.renderingEngine || !this.container) {
-      throw new Error('Block.attach() must be called before setLayout()');
-    }
-    this.destroyLayout();
+	async attach(
+		container: HTMLElement,
+		layout: LayoutConfig,
+		background: Point3 = [0, 0, 0],
+	): Promise<Cell[]> {
+		await ensureCornerstoneInitialized();
+		this.container = container;
+		this.background = background;
+		this.renderingEngine = createRenderingEngine(this.blockId);
+		return this.setLayout(layout, background);
+	}
 
-    const resolved = isPreset(layout) ? resolvePreset(layout) : layout;
-    const cellCount = resolved.rows.reduce((n, row) => n + row.viewports.length, 0);
-    if (cellCount > MAX_CELLS) {
-      throw new Error(`Layout requests ${cellCount} cells; a Block holds at most ${MAX_CELLS}.`);
-    }
+	setLayout(
+		layout: LayoutConfig,
+		background: Point3 = this.background,
+	): Cell[] {
+		if (!this.renderingEngine || !this.container) {
+			throw new Error("Block.attach() must be called before setLayout()");
+		}
+		this.background = background;
+		this.destroyLayout();
 
-    const grid = document.createElement('div');
-    grid.style.cssText = 'display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;';
-    this.gridElement = grid;
+		const resolved = isPreset(layout) ? resolvePreset(layout) : layout;
+		const cellCount = resolved.rows.reduce(
+			(n, row) => n + row.viewports.length,
+			0,
+		);
+		if (cellCount > MAX_CELLS) {
+			throw new Error(
+				`Layout requests ${cellCount} cells; a Block holds at most ${MAX_CELLS}.`,
+			);
+		}
 
-    let cellIndex = 0;
-    const viewportInputs: Types.PublicViewportInput[] = [];
+		const grid = document.createElement("div");
+		grid.style.cssText =
+			"display:flex;flex-direction:column;width:100%;height:100%;overflow:hidden;";
+		this.gridElement = grid;
 
-    for (const row of resolved.rows) {
-      const rowEl = document.createElement('div');
-      rowEl.style.cssText = 'display:flex;flex-direction:row;flex:1;min-height:0;overflow:hidden;';
+		let cellIndex = 0;
+		const viewportInputs: Types.PublicViewportInput[] = [];
 
-      for (const vpType of row.viewports) {
-        const cellEl = document.createElement('div');
-        cellEl.style.cssText = 'flex:1;min-width:0;position:relative;overflow:hidden;';
+		for (const row of resolved.rows) {
+			const rowEl = document.createElement("div");
+			rowEl.style.cssText =
+				"display:flex;flex-direction:row;flex:1;min-height:0;overflow:hidden;";
 
-        const primaryEl = document.createElement('div');
-        primaryEl.style.cssText = 'width:100%;height:100%;';
-        primaryEl.oncontextmenu = (e) => e.preventDefault();
-        cellEl.appendChild(primaryEl);
-        rowEl.appendChild(cellEl);
+			for (const vpType of row.viewports) {
+				const cellEl = document.createElement("div");
+				cellEl.style.cssText =
+					"flex:1;min-width:0;position:relative;overflow:hidden;";
 
-        const cellId = `${this.blockId}_cell_${cellIndex}`;
-        const primaryViewportId = `${cellId}_primary`;
-        const comparisonViewportId = `${cellId}_comparison`;
-        cellIndex++;
+				const primaryEl = document.createElement("div");
+				primaryEl.style.cssText = "width:100%;height:100%;";
+				primaryEl.oncontextmenu = (e) => e.preventDefault();
+				cellEl.appendChild(primaryEl);
+				rowEl.appendChild(cellEl);
 
-        this.cells.push({
-          cellId,
-          element: primaryEl,
-          viewportType: vpType,
-          primaryViewportId,
-          comparisonViewportId,
-          comparisonElement: null,
-        });
+				const cellId = `${this.blockId}_cell_${cellIndex}`;
+				const primaryViewportId = `${cellId}_primary`;
+				const comparisonViewportId = `${cellId}_comparison`;
+				cellIndex++;
 
-        viewportInputs.push({
-          viewportId: primaryViewportId,
-          element: primaryEl,
-          type: mapViewportType(vpType),
-          defaultOptions: { orientation: mapOrientation(vpType), background },
-        });
-      }
+				this.cells.push({
+					cellId,
+					element: primaryEl,
+					viewportType: vpType,
+					primaryViewportId,
+					comparisonViewportId,
+					comparisonElement: null,
+				});
 
-      grid.appendChild(rowEl);
-    }
+				viewportInputs.push({
+					viewportId: primaryViewportId,
+					element: primaryEl,
+					type: mapViewportType(vpType),
+					defaultOptions: { orientation: mapOrientation(vpType), background },
+				});
+			}
 
-    this.container.appendChild(grid);
-    this.renderingEngine.setViewports(viewportInputs);
+			grid.appendChild(rowEl);
+		}
 
-    this.resizeObserver = new ResizeObserver(() => this.renderingEngine?.resize());
-    this.resizeObserver.observe(this.container);
+		this.container.appendChild(grid);
+		this.renderingEngine.setViewports(viewportInputs);
 
-    return [...this.cells];
-  }
+		this.resizeObserver = new ResizeObserver(() =>
+			this.renderingEngine?.resize(),
+		);
+		this.resizeObserver.observe(this.container);
 
-  /** Set nearest-neighbour interpolation on every viewport actor — quantitative images should never have voxel values invented. */
-  setNearestInterpolation(): void {
-    if (!this.renderingEngine) return;
-    for (const cell of this.cells) {
-      const viewport = this.renderingEngine.getViewport(cell.primaryViewportId) as Types.IVolumeViewport | undefined;
-      const actor = viewport?.getDefaultActor?.()?.actor as Types.VolumeActor | undefined;
-      actor?.getProperty().setInterpolationType(Enums.InterpolationType.NEAREST);
-    }
-  }
+		return [...this.cells];
+	}
 
-  /**
-   * `voiRange`, when given, is set explicitly on every viewport after the
-   * volume is attached. cornerstone's own default-VOI inference does not
-   * reliably pick up the per-volume metadata this package writes (observed:
-   * a magnitude volume with values in [0, 1] initializing to the generic
-   * [0, 1024] default and rendering black) — exactly the "reset-window
-   * reads the wrong range" failure the data model's `valueRanges` exists to
-   * prevent (see model/types.ts). Never rely on inference for this.
-   */
-  async setVolume(volumeId: string, voiRange?: VOIRange): Promise<void> {
-    if (!this.renderingEngine) return;
-    for (const cell of this.cells) {
-      const viewport = this.renderingEngine.getViewport(cell.primaryViewportId);
-      if (viewport && 'setVolumes' in viewport) {
-        await (viewport as Types.IVolumeViewport).setVolumes([{ volumeId }]);
-        if (voiRange) (viewport as Types.IVolumeViewport).setProperties({ voiRange });
-        viewport.render();
-      }
-    }
-  }
+	/** Set nearest-neighbour interpolation on every viewport actor — quantitative images should never have voxel values invented. */
+	setNearestInterpolation(): void {
+		if (!this.renderingEngine) return;
+		const engine = this.renderingEngine;
+		const setOne = (viewportId: string) => {
+			const viewport = engine.getViewport(viewportId) as
+				| Types.IVolumeViewport
+				| undefined;
+			const actor = viewport?.getDefaultActor?.()?.actor as
+				| Types.VolumeActor
+				| undefined;
+			actor
+				?.getProperty()
+				.setInterpolationType(Enums.InterpolationType.NEAREST);
+		};
+		for (const cell of this.cells) {
+			setOne(cell.primaryViewportId);
+			if (this.comparisonEnabled) setOne(cell.comparisonViewportId);
+		}
+	}
 
-  getCells(): Cell[] {
-    return [...this.cells];
-  }
+	/**
+	 * `voiRange`, when given, is set explicitly on every viewport after the
+	 * volume is attached. cornerstone's own default-VOI inference does not
+	 * reliably pick up the per-volume metadata this package writes (observed:
+	 * a magnitude volume with values in [0, 1] initializing to the generic
+	 * [0, 1024] default and rendering black) — exactly the "reset-window
+	 * reads the wrong range" failure the data model's `valueRanges` exists to
+	 * prevent (see model/types.ts). Never rely on inference for this.
+	 */
+	async setVolume(volumeId: string, voiRange?: VOIRange): Promise<void> {
+		if (!this.renderingEngine) return;
+		for (const cell of this.cells) {
+			const viewport = this.renderingEngine.getViewport(cell.primaryViewportId);
+			if (viewport && "setVolumes" in viewport) {
+				await (viewport as Types.IVolumeViewport).setVolumes([{ volumeId }]);
+				if (voiRange)
+					(viewport as Types.IVolumeViewport).setProperties({ voiRange });
+				viewport.render();
+			}
+		}
+	}
 
-  getCell(cellId: string): Cell | undefined {
-    return this.cells.find((c) => c.cellId === cellId);
-  }
+	// ─── Comparison (phase 2) ────────────────────────────────────────────────
 
-  getRenderingEngine(): RenderingEngine {
-    if (!this.renderingEngine) throw new Error('Block is not attached');
-    return this.renderingEngine;
-  }
+	get comparisonEnabled(): boolean {
+		return this.comparisonCells.length > 0;
+	}
 
-  private destroyLayout(): void {
-    this.resizeObserver?.disconnect();
-    this.resizeObserver = null;
+	/**
+	 * Bring up the second viewport in every cell, split by a shared divider.
+	 * Ids were reserved at layout time (see `Cell.comparisonViewportId`), so
+	 * this is not a re-layout. Returns the primary/comparison pairs for
+	 * {@link LinkManager}.
+	 */
+	enableComparison(): LinkPair[] {
+		if (!this.renderingEngine || !this.container)
+			throw new Error("Block is not attached");
+		if (this.comparisonEnabled) return this.getComparisonPairs();
 
-    if (this.renderingEngine) {
-      for (const cell of this.cells) {
-        try {
-          this.renderingEngine.disableElement(cell.primaryViewportId);
-        } catch {
-          // already destroyed
-        }
-      }
-    }
-    this.cells = [];
+		for (const cell of this.cells) {
+			const comparisonCell = new ComparisonCell(cell, {
+				onDragPosition: (pct) => this.setDividerPosition(pct),
+			});
+			const compEl = comparisonCell.enable();
+			comparisonCell.setPosition(this.dividerPosition);
+			this.comparisonCells.push(comparisonCell);
 
-    if (this.gridElement?.parentElement) this.gridElement.parentElement.removeChild(this.gridElement);
-    this.gridElement = null;
-  }
+			this.renderingEngine.enableElement({
+				viewportId: cell.comparisonViewportId,
+				element: compEl,
+				type: mapViewportType(cell.viewportType),
+				defaultOptions: {
+					orientation: mapOrientation(cell.viewportType),
+					background: this.background,
+				},
+			});
+		}
+		return this.getComparisonPairs();
+	}
 
-  destroy(): void {
-    this.destroyLayout();
-    this.renderingEngine?.destroy();
-    this.renderingEngine = null;
-    this.container = null;
-  }
+	disableComparison(): void {
+		if (!this.renderingEngine) return;
+		for (const cell of this.cells) {
+			try {
+				this.renderingEngine.disableElement(cell.comparisonViewportId);
+			} catch {
+				// already gone
+			}
+		}
+		for (const cc of this.comparisonCells) cc.destroy();
+		this.comparisonCells = [];
+	}
+
+	getComparisonPairs(): LinkPair[] {
+		return this.comparisonCells
+			.filter((cc) => cc.cell.comparisonElement)
+			.map((cc) => ({
+				primaryViewportId: cc.cell.primaryViewportId,
+				comparisonViewportId: cc.cell.comparisonViewportId,
+				primaryElement: cc.cell.element,
+				comparisonElement: cc.cell.comparisonElement as HTMLElement,
+			}));
+	}
+
+	/** Divider position (percent from the left), shared across every cell. */
+	setDividerPosition(pct: number): void {
+		this.dividerPosition = clampDivider(pct);
+		for (const cc of this.comparisonCells) cc.setPosition(this.dividerPosition);
+		this.onDividerChange?.(this.dividerPosition);
+	}
+
+	getDividerPosition(): number {
+		return this.dividerPosition;
+	}
+
+	/** Attach a volume to every comparison viewport — the counterpart of {@link setVolume}. */
+	async setComparisonVolume(
+		volumeId: string,
+		voiRange?: VOIRange,
+	): Promise<void> {
+		if (!this.renderingEngine) return;
+		for (const cell of this.cells) {
+			const viewport = this.renderingEngine.getViewport(
+				cell.comparisonViewportId,
+			);
+			if (viewport && "setVolumes" in viewport) {
+				await (viewport as Types.IVolumeViewport).setVolumes([{ volumeId }]);
+				if (voiRange)
+					(viewport as Types.IVolumeViewport).setProperties({ voiRange });
+				viewport.render();
+			}
+		}
+	}
+
+	getCells(): Cell[] {
+		return [...this.cells];
+	}
+
+	getCell(cellId: string): Cell | undefined {
+		return this.cells.find((c) => c.cellId === cellId);
+	}
+
+	getRenderingEngine(): RenderingEngine {
+		if (!this.renderingEngine) throw new Error("Block is not attached");
+		return this.renderingEngine;
+	}
+
+	private destroyLayout(): void {
+		this.resizeObserver?.disconnect();
+		this.resizeObserver = null;
+
+		this.disableComparison();
+
+		if (this.renderingEngine) {
+			for (const cell of this.cells) {
+				try {
+					this.renderingEngine.disableElement(cell.primaryViewportId);
+				} catch {
+					// already destroyed
+				}
+			}
+		}
+		this.cells = [];
+
+		if (this.gridElement?.parentElement)
+			this.gridElement.parentElement.removeChild(this.gridElement);
+		this.gridElement = null;
+	}
+
+	destroy(): void {
+		this.destroyLayout();
+		this.renderingEngine?.destroy();
+		this.renderingEngine = null;
+		this.container = null;
+	}
 }

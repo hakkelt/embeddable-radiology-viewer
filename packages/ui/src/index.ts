@@ -1,3 +1,4 @@
-export * from './volume-viewer-element';
-export * from './toolbar/Toolbar';
-export * from './toolbar/axisControls';
+export * from "./toolbar/axisControls";
+export * from "./toolbar/compareControls";
+export * from "./toolbar/Toolbar";
+export * from "./volume-viewer-element";

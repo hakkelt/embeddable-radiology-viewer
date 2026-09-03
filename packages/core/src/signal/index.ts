@@ -1,2 +1,2 @@
-export * from './SignalTransform';
-export * from './ProjectionWorkerPool';
+export * from "./ProjectionWorkerPool";
+export * from "./SignalTransform";
