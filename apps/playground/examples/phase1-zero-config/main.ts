@@ -1,4 +1,5 @@
 import '@volview/ui';
+import { installHarness } from '../../src/lib/harness';
 import type { VolumeViewerElement } from '@volview/ui';
 import { inlineSourceFromTyped, type VolumeMeta } from '@volview/core';
 
@@ -37,13 +38,15 @@ const source = inlineSourceFromTyped(meta, scalarVolume());
 const status = document.getElementById('status')!;
 const viewer = document.getElementById('viewer') as VolumeViewerElement;
 
-viewer
+const ready = viewer
   .setSource(source)
   .then(() => {
-    status.textContent = 'rendered: extra=[] — expect NO toolbar controls visible';
+    status.textContent = 'rendered: extra=[] — expect Layout/Manipulation/Measure/Output only; NO Signal, Dimensions or Playback';
     (window as unknown as Record<string, unknown>).__PHASE1_READY__ = true;
   })
   .catch((err: unknown) => {
     status.textContent = `error: ${String(err)}`;
     console.error(err);
   });
+
+installHarness({ ready, viewers: () => [viewer], legacyFlag: '__PHASE1_READY__' });

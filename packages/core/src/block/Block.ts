@@ -1,4 +1,9 @@
-import { Enums, type RenderingEngine, type Types } from "@cornerstonejs/core";
+import {
+	CONSTANTS,
+	Enums,
+	type RenderingEngine,
+	type Types,
+} from "@cornerstonejs/core";
 import { createRenderingEngine, ensureCornerstoneInitialized } from "../init";
 import type { LinkPair } from "../link/LinkManager";
 import type {
@@ -147,6 +152,7 @@ export class Block {
 		this.gridElement = grid;
 
 		let cellIndex = 0;
+		const typeCounts = new Map<ViewportType, number>();
 		const viewportInputs: Types.PublicViewportInput[] = [];
 
 		for (const row of resolved.rows) {
@@ -159,8 +165,22 @@ export class Block {
 				cellEl.style.cssText =
 					"flex:1;min-width:0;position:relative;overflow:hidden;";
 
+				// Stable addressing for tests and host applications: `data-cell`
+				// names the plane, `data-side` the comparison side. A layout that
+				// repeats a plane suffixes the second occurrence (`axial-2`) so the
+				// attribute stays unique within a block.
+				const seen = typeCounts.get(vpType) ?? 0;
+				typeCounts.set(vpType, seen + 1);
+				const cellName = seen === 0 ? vpType : `${vpType}-${seen + 1}`;
+				cellEl.dataset.cell = cellName;
+				// A canvas has no text, so the plane is the cell's accessible name
+				// (spec §10). `axial-2` reads as "axial 2".
+				cellEl.setAttribute("role", "img");
+				cellEl.setAttribute("aria-label", cellName.replace("-", " "));
+
 				const primaryEl = document.createElement("div");
 				primaryEl.style.cssText = "width:100%;height:100%;";
+				primaryEl.dataset.side = "a";
 				primaryEl.oncontextmenu = (e) => e.preventDefault();
 				cellEl.appendChild(primaryEl);
 				rowEl.appendChild(cellEl);
@@ -269,6 +289,129 @@ export class Block {
 				(viewport as Types.IVolumeViewport).setProperties({ voiRange });
 				viewport.render();
 			}
+		}
+	}
+
+	/**
+	 * Reset every viewport's camera to its default framing — the Output group's
+	 * "Reset view". VOI is *not* touched here: the caller owns the value range
+	 * for the representation currently shown and re-applies it with
+	 * {@link setPrimaryVoi}, which is the only way to avoid cornerstone's
+	 * default-range inference (see {@link setVolume}).
+	 */
+	resetCameras(): void {
+		if (!this.renderingEngine) return;
+		const engine = this.renderingEngine;
+		const reset = (viewportId: string) => {
+			const vp = engine.getViewport(viewportId);
+			vp?.resetCamera?.();
+			vp?.render();
+		};
+		for (const cell of this.cells) {
+			reset(cell.primaryViewportId);
+			if (this.comparisonEnabled) reset(cell.comparisonViewportId);
+		}
+	}
+
+	// ─── 3D transfer function (phase 1 toolbar, spec §10 "3D") ──────────────
+
+	/** Every volume-rendering preset cornerstone ships, in menu order. */
+	static volume3dPresetNames(): string[] {
+		const presets = (CONSTANTS as { VIEWPORT_PRESETS?: { name: string }[] })
+			.VIEWPORT_PRESETS;
+		return (presets ?? []).map((p) => p.name);
+	}
+
+	private preset3d: string | null = null;
+	private opacityScale3d = 1;
+	/** Per-viewport opacity nodes as the preset defined them, before any scaling. */
+	private opacityBaseline = new Map<string, number[][]>();
+
+	getVolume3dPreset(): string | null {
+		return this.preset3d;
+	}
+
+	/**
+	 * Apply a volume-rendering preset to every 3D viewport (primary and
+	 * comparison alike, so a split shows one preset rather than two). The
+	 * opacity scale is re-applied afterwards, since the preset overwrites the
+	 * transfer function it multiplies.
+	 */
+	setVolume3dPreset(name: string): void {
+		if (!this.renderingEngine) return;
+		this.preset3d = name;
+		for (const id of this.allVolume3dViewportIds()) {
+			const vp = this.renderingEngine.getViewport(id) as
+				| Types.IVolumeViewport
+				| undefined;
+			vp?.setProperties?.({ preset: name });
+			this.opacityBaseline.delete(id);
+		}
+		this.applyOpacityScale();
+	}
+
+	getVolume3dOpacityScale(): number {
+		return this.opacityScale3d;
+	}
+
+	/**
+	 * Scale the preset's opacity transfer function by a constant factor — the
+	 * one-handle form of the opacity graph. Node positions are left alone, so
+	 * the preset's shape survives and only its overall density changes.
+	 */
+	setVolume3dOpacityScale(scale: number): void {
+		this.opacityScale3d = Math.max(0, Math.min(2, scale));
+		this.applyOpacityScale();
+	}
+
+	private allVolume3dViewportIds(): string[] {
+		const ids: string[] = [];
+		for (const cell of this.cells) {
+			if (cell.viewportType !== "3d") continue;
+			ids.push(cell.primaryViewportId);
+			if (this.comparisonEnabled) ids.push(cell.comparisonViewportId);
+		}
+		return ids;
+	}
+
+	private applyOpacityScale(): void {
+		if (!this.renderingEngine) return;
+		for (const id of this.allVolume3dViewportIds()) {
+			const vp = this.renderingEngine.getViewport(id) as
+				| Types.IVolumeViewport
+				| undefined;
+			const property = vp?.getDefaultActor?.()?.actor as
+				| Types.VolumeActor
+				| undefined;
+			const fn = property?.getProperty?.()?.getScalarOpacity?.(0) as
+				| {
+						getSize(): number;
+						getNodeValue(i: number, out: number[]): number;
+						setNodeValue(i: number, value: number[]): void;
+				  }
+				| undefined;
+			if (!fn) continue;
+
+			let baseline = this.opacityBaseline.get(id);
+			if (!baseline) {
+				baseline = [];
+				for (let i = 0; i < fn.getSize(); i++) {
+					const node = [0, 0, 0, 0];
+					fn.getNodeValue(i, node);
+					baseline.push([...node]);
+				}
+				this.opacityBaseline.set(id, baseline);
+			}
+			for (let i = 0; i < baseline.length; i++) {
+				const [x, y, mid, sharp] = baseline[i];
+				fn.setNodeValue(i, [
+					x,
+					Math.max(0, Math.min(1, y * this.opacityScale3d)),
+					mid,
+					sharp,
+				]);
+			}
+			vp?.render();
 		}
 	}
 

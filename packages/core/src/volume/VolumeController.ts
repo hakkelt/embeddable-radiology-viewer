@@ -151,6 +151,16 @@ export class VolumeController {
 		return selectionFromGroupIndex(this.meta, this.currentGroup);
 	}
 
+	/** Bytes currently held in the slab cache — the budget risk 3 is about. */
+	get slabCacheBytes(): number {
+		return this.slabCache.byteLength;
+	}
+
+	/** Change the slab cache budget (evicting immediately if it is now over). */
+	setSlabCacheBudget(maxBytes: number): void {
+		this.slabCache.setMaxBytes(maxBytes);
+	}
+
 	get deliversComplex(): boolean {
 		return this.source.deliversComplex;
 	}
@@ -217,7 +227,7 @@ export class VolumeController {
 		const scalarData = await this.projectIfNeeded(raw, repr);
 
 		const volumeId = `${this.instanceId}__static__${repr}`;
-		volumeLoader.createLocalVolume(volumeId, {
+		const volume = volumeLoader.createLocalVolume(volumeId, {
 			scalarData: scalarData as never,
 			metadata: buildMetadata(this.meta),
 			dimensions: this.meta.dims as unknown as CsPoint3,
@@ -225,6 +235,12 @@ export class VolumeController {
 			origin: (this.meta.origin ?? [0, 0, 0]) as unknown as CsPoint3,
 			direction: (this.meta.direction ?? DEFAULT_DIRECTION) as unknown as Mat3,
 		});
+		// The pixels are already here, so no image ever "loads" and nothing marks
+		// the streaming texture's frames dirty — the volume renders black until
+		// something does. `invalidate()` marks every frame updated, which is what
+		// the streaming path gets for free as slices arrive. Without this the
+		// whole zero-config case (`extra: []`) shows an empty viewport.
+		volume.invalidate();
 		this.volumeIds.set(repr, volumeId);
 		return volumeId;
 	}

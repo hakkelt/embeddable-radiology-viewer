@@ -1,9 +1,15 @@
 import {
 	type AnimationTrack,
 	isComplexDtype,
+	LAYOUT_PRESET_LABELS,
+	type LayoutPreset,
 	type LinkPolicy,
 	type Links,
 	type LoopMode,
+	MANIPULATION_TOOL_IDS,
+	MEASURE_TOOL_IDS,
+	PRIMARY_TOOL_LABELS,
+	type PrimaryToolId,
 	type Representation,
 	type Selection,
 	type VolumeMeta,
@@ -25,6 +31,19 @@ export interface RecordDetail {
 }
 
 export type ExportTrackKind = "axis" | "split" | "slice" | "orbit";
+
+/** Button glyphs for the one primary-tool radio set (Manipulation + Measure). */
+const TOOL_GLYPHS: Record<PrimaryToolId, string> = {
+	pan: "✥",
+	zoom: "🔍",
+	wwwc: "◐",
+	scroll: "⇕",
+	length: "📏",
+	angle: "∠",
+	"rect-roi": "▭",
+	"ellipse-roi": "⬭",
+	probe: "✛",
+};
 
 export interface ComparisonSelectionDetail {
 	name: string;
@@ -86,12 +105,25 @@ export class VolumeToolbar extends LitElement {
     select {
       font: inherit;
     }
+    .subgroup {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
     button {
       font: inherit;
       cursor: pointer;
     }
     button[aria-pressed='true'] {
       font-weight: 700;
+      outline: 1px solid currentColor;
+    }
+    /* Every control carries a visible focus state (spec §10). */
+    button:focus-visible,
+    select:focus-visible,
+    input:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
     }
   `;
 
@@ -119,6 +151,22 @@ export class VolumeToolbar extends LitElement {
 	/** Comparison-side selection, for the dual time sliders under a split. */
 	@property({ attribute: false }) comparisonSelection: Selection = {};
 
+	// ─── Layout / tools / 3D (spec §10) ────────────────────────────────────
+	/** Layout presets the host permits. One entry hides the Layout menu entirely. */
+	@property({ attribute: false }) layouts: LayoutPreset[] = [
+		"single",
+		"mpr",
+		"mpr+3d",
+	];
+	@property({ attribute: false }) layout: LayoutPreset = "single";
+	/** Which tool owns the primary mouse button — one radio set across two groups. */
+	@property({ attribute: false }) primaryTool: PrimaryToolId = "wwwc";
+	/** Set by the element: true when the current layout contains a 3D cell. */
+	@property({ type: Boolean }) has3d = false;
+	@property({ attribute: false }) presets3d: string[] = [];
+	@property({ attribute: false }) preset3d: string | null = null;
+	@property({ type: Number }) opacity3d = 1;
+
 	// ─── Comparison (phase 2) ──────────────────────────────────────────────
 	/** Set by the element once a comparison source is attached; absent means "no compare available". */
 	@property({ attribute: false }) comparisonMeta: VolumeMeta | undefined;
@@ -142,6 +190,12 @@ export class VolumeToolbar extends LitElement {
 	}
 	get dividerPosition(): number {
 		return this._dividerPosition;
+	}
+
+	private emit<T>(type: string, detail: T): void {
+		this.dispatchEvent(
+			new CustomEvent<T>(type, { detail, bubbles: true, composed: true }),
+		);
 	}
 
 	private emitCompareToggle(): void {
@@ -292,29 +346,160 @@ export class VolumeToolbar extends LitElement {
 		const showSignal = isComplexDtype(this.meta.dtype);
 		const showCompare = !!this.comparisonMeta;
 		const showExport = this.availableTrackKinds().length > 0;
-		const hasAnyGroup =
-			showSignal ||
-			plan.selectors.length > 0 ||
-			!!plan.player ||
-			showCompare ||
-			showExport;
+		const showLayout = this.layouts.length > 1;
 
-		// `extra: []` (and a real dtype) must render as nothing — no empty
-		// pill, no disabled controls. Toggle the host itself, not just its
-		// children, or the container's own padding/background still shows.
-		this.style.display = hasAnyGroup ? "" : "none";
-		if (!hasAnyGroup) return html``;
+		// Layout, Manipulation, Measure and Output are unconditional — they
+		// operate on any volume. The *data-driven* groups (Signal, Dimensions,
+		// Playback, Compare) are what a zero-config volume renders none of: no
+		// empty pill, no disabled controls. That distinction is the zero-config
+		// guarantee, and it is asserted by the e2e suite.
+		this.style.display = "";
 
 		return html`
+      ${showLayout ? this.renderLayoutGroup() : ""}
+      ${this.renderManipulationGroup()}
+      ${this.renderMeasureGroup()}
       ${showSignal ? this.renderSignalGroup() : ""}
       ${plan.selectors.length > 0 ? this.renderDimensionsGroup(plan.selectors) : ""}
       ${plan.player ? this.renderPlaybackGroup(plan.player) : ""}
       ${showCompare ? this.renderCompareGroup() : ""}
-      ${showExport ? this.renderExportGroup() : ""}
+      ${this.has3d ? this.render3dGroup() : ""}
+      ${this.renderOutputGroup(showExport)}
     `;
 	}
 
-	private renderExportGroup() {
+	private renderLayoutGroup() {
+		return html`
+      <div class="group" data-group="layout">
+        <select
+          aria-label="Layout"
+          data-role="layout"
+          .value=${this.layout}
+          @change=${(e: Event) =>
+						this.emit<LayoutPreset>(
+							"vv-layout-change",
+							(e.target as HTMLSelectElement).value as LayoutPreset,
+						)}
+        >
+          ${this.layouts.map(
+						(l) =>
+							html`<option value=${l} ?selected=${l === this.layout}>${LAYOUT_PRESET_LABELS[l]}</option>`,
+					)}
+        </select>
+      </div>
+    `;
+	}
+
+	/** Exclusive: one active primary-button tool across Manipulation *and* Measure. */
+	private renderToolButton(id: PrimaryToolId, glyph: string) {
+		const active = this.primaryTool === id;
+		return html`
+      <button
+        data-tool=${id}
+        aria-pressed=${active}
+        aria-label=${PRIMARY_TOOL_LABELS[id]}
+        title=${PRIMARY_TOOL_LABELS[id]}
+        @click=${() => this.emit<PrimaryToolId>("vv-tool-change", id)}
+      >
+        ${glyph}
+      </button>
+    `;
+	}
+
+	private renderManipulationGroup() {
+		return html`
+      <div class="group" data-group="manipulation" role="radiogroup" aria-label="Manipulation">
+        ${MANIPULATION_TOOL_IDS.map((id: PrimaryToolId) => this.renderToolButton(id, TOOL_GLYPHS[id]))}
+      </div>
+    `;
+	}
+
+	private renderMeasureGroup() {
+		return html`
+      <div class="group" data-group="measure" aria-label="Measure">
+        ${MEASURE_TOOL_IDS.map((id: PrimaryToolId) => this.renderToolButton(id, TOOL_GLYPHS[id]))}
+        <button
+          data-role="clear-measurements"
+          title="Clear measurements (session-only; nothing is persisted)"
+          aria-label="Clear measurements"
+          @click=${() => this.emit<void>("vv-clear-measurements", undefined)}
+        >
+          ␡
+        </button>
+      </div>
+    `;
+	}
+
+	private render3dGroup() {
+		return html`
+      <div class="group" data-group="3d">
+        <select
+          aria-label="3D preset"
+          data-role="preset"
+          .value=${this.preset3d ?? ""}
+          @change=${(e: Event) =>
+						this.emit<string>(
+							"vv-preset-change",
+							(e.target as HTMLSelectElement).value,
+						)}
+        >
+          ${this.presets3d.map(
+						(p) =>
+							html`<option value=${p} ?selected=${p === this.preset3d}>${p}</option>`,
+					)}
+        </select>
+        <label title="Opacity of the preset's transfer function">
+          <span>α</span>
+          <input
+            type="range"
+            aria-label="3D opacity"
+            data-role="opacity"
+            min="0"
+            max="2"
+            step="0.05"
+            .value=${String(this.opacity3d)}
+            @input=${(e: Event) =>
+							this.emit<number>(
+								"vv-opacity-change",
+								Number((e.target as HTMLInputElement).value),
+							)}
+          />
+        </label>
+      </div>
+    `;
+	}
+
+	/**
+	 * Output (spec §10): reset view, save image, save animation. Always
+	 * present; the animation half degrades to a disabled control when the
+	 * current volume and layout offer no track to sweep.
+	 */
+	private renderOutputGroup(showExport: boolean) {
+		return html`
+      <div class="group" data-group="output">
+        <button
+          data-role="reset"
+          title="Reset view"
+          aria-label="Reset view"
+          @click=${() => this.emit<void>("vv-reset-view", undefined)}
+        >
+          ⟲
+        </button>
+        <button
+          data-role="save-image"
+          title="Save image"
+          aria-label="Save image"
+          @click=${() => this.emit<void>("vv-save-image", undefined)}
+        >
+          🖼
+        </button>
+        ${showExport ? this.renderExportControls() : ""}
+      </div>
+    `;
+	}
+
+	/** "Save animation": the track + format + record controls, inside Output. */
+	private renderExportControls() {
 		const kind = this.effectiveTrackKind();
 		const labels: Record<ExportTrackKind, string> = {
 			axis: "time",
@@ -323,8 +508,7 @@ export class VolumeToolbar extends LitElement {
 			orbit: "orbit",
 		};
 		return html`
-      <div class="group" data-group="export">
-        <span>Export</span>
+      <span class="subgroup" data-role="animation">
         <select
           aria-label="Animation track"
           .value=${kind}
@@ -359,7 +543,7 @@ export class VolumeToolbar extends LitElement {
         >
           ${this.recording ? `${Math.round(this.recordProgress)}%` : "⏺ Record"}
         </button>
-      </div>
+      </span>
     `;
 	}
 
@@ -513,10 +697,12 @@ export class VolumeToolbar extends LitElement {
 						? `${axis.name} ${value} · ${axis.labels[value]}${axis.unit ? ` ${axis.unit}` : ""}`
 						: axis.name;
 					return html`
-            <label title=${labelText}>
+            <label title=${labelText} data-axis=${axis.name}>
               <span>${axis.name}</span>
               <input
                 type="number"
+                data-axis=${axis.name}
+                aria-label=${labelText}
                 min="0"
                 max=${axis.size - 1}
                 .value=${String(value)}
@@ -545,9 +731,17 @@ export class VolumeToolbar extends LitElement {
 		const value = this.selection[player.name] ?? 0;
 		return html`
       <div class="group" data-group="playback">
-        <button aria-pressed=${this.playing} @click=${() => this.emitPlaybackToggle()}>${this.playing ? "⏸" : "▶"}</button>
+        <button
+          data-role="play"
+          aria-label=${this.playing ? "Pause" : "Play"}
+          aria-pressed=${this.playing}
+          @click=${() => this.emitPlaybackToggle()}
+        >${this.playing ? "⏸" : "▶"}</button>
         <input
           type="range"
+          data-role="frame"
+          data-axis=${player.name}
+          aria-label=${`${player.name} index`}
           min="0"
           max=${player.size - 1}
           .value=${String(value)}

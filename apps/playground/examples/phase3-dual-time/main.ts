@@ -1,4 +1,5 @@
 import "@volview/ui";
+import { installHarness } from "../../src/lib/harness";
 import { inlineSourceFromTyped, type VolumeMeta } from "@volview/core";
 import type { VolumeViewerElement } from "@volview/ui";
 
@@ -40,7 +41,7 @@ const meta: VolumeMeta = {
 const status = document.getElementById("status")!;
 const viewer = document.getElementById("viewer") as VolumeViewerElement;
 
-viewer
+const ready = viewer
 	.setSource(inlineSourceFromTyped(meta, series(0)))
 	.then(() => viewer.setComparisonSource(inlineSourceFromTyped(meta, series(3))))
 	.then(() => {
@@ -54,3 +55,5 @@ viewer
 	});
 
 (window as unknown as Record<string, unknown>).__viewer = viewer;
+
+installHarness({ ready, viewers: () => [viewer], legacyFlag: "__PHASE3_READY__" });

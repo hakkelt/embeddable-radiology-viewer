@@ -1,0 +1,11 @@
+<meta charset="utf-8" />
+<title>e2e fixture page</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; }
+  #hosts { display: flex; width: 100%; height: 100%; }
+  #hosts > volume-viewer { flex: 1 1 0; min-width: 0; height: 100%; }
+  #status { position: fixed; top: 8px; left: 8px; color: #0f0; font: 12px monospace; z-index: 10; pointer-events: none; }
+</style>
+<div id="status">loading…</div>
+<div id="hosts"></div>
+<script type="module" src="./main.ts"></script>

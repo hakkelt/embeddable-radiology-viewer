@@ -1,9 +1,12 @@
 import * as cornerstoneTools from "@cornerstonejs/tools";
 import type { Cell } from "../block/Block";
-import type {
-	AnnotationToolName,
-	MouseButton,
-	ToolConfig,
+import {
+	type AnnotationToolName,
+	isMeasureTool,
+	type MouseButton,
+	PRIMARY_TOOL_NAMES,
+	type PrimaryToolId,
+	type ToolConfig,
 } from "../model/types";
 
 const {
@@ -53,6 +56,17 @@ const ANNOTATION_TOOL_MAP: Record<AnnotationToolName, { toolName: string }> = {
 	SplineROI: { toolName: SplineROITool.toolName },
 };
 
+/**
+ * The shape the annotation read/write API deals in: cornerstone's own
+ * `Annotation`, narrowed to the one field this package needs to route a
+ * restore. Deliberately structural — annotations are session-only and are
+ * never versioned or migrated.
+ */
+export interface SessionAnnotation {
+	metadata?: { FrameOfReferenceUID?: string; toolName?: string };
+	[key: string]: unknown;
+}
+
 const DEFAULT_BINDINGS: Record<"WindowLevel" | "Pan" | "Zoom", MouseButton> = {
 	WindowLevel: "left",
 	Pan: "middle",
@@ -70,11 +84,18 @@ const DEFAULT_BINDINGS: Record<"WindowLevel" | "Pan" | "Zoom", MouseButton> = {
  */
 export class ToolBinding {
 	private toolGroupIds: string[] = [];
+	/** Tool group id -> whether its cell is a 3D viewport (different tool set). */
+	private readonly is3dGroup = new Map<string, boolean>();
 	private readonly activeAnnotations = new Set<AnnotationToolName>();
+	/** What currently owns the primary mouse button. Survives a re-layout. */
+	private primaryTool: PrimaryToolId = "wwwc";
 
 	setupToolGroups(cells: Cell[], config: ToolConfig | "default"): void {
 		this.destroyAllToolGroups();
 		for (const cell of cells) this.createToolGroupForCell(cell, config);
+		// A re-layout rebuilds every group from defaults; re-assert the user's
+		// choice so switching layout does not silently reset the active tool.
+		if (this.primaryTool !== "wwwc") this.setPrimaryTool(this.primaryTool);
 	}
 
 	private createToolGroupForCell(
@@ -86,6 +107,7 @@ export class ToolBinding {
 		const toolGroup = ToolGroupManager.createToolGroup(toolGroupId);
 		if (!toolGroup) return;
 		this.toolGroupIds.push(toolGroupId);
+		this.is3dGroup.set(toolGroupId, is3D);
 
 		if (is3D) this.setup3DTools(toolGroup);
 		else this.setupPlanarTools(toolGroup, config);
@@ -182,6 +204,94 @@ export class ToolBinding {
 		}
 	}
 
+	// ─── Primary-button tool (toolbar Manipulation + Measure groups) ─────────
+
+	/**
+	 * Give the primary mouse button to one tool, exclusively. Manipulation and
+	 * Measure are a single radio set at this level: whatever held the primary
+	 * button goes passive first, so a measure tool taking over genuinely
+	 * displaces window/level rather than stacking a second handler on it.
+	 *
+	 * 3D cells take pan and zoom; every other id leaves them on
+	 * TrackballRotate, since window/level, slice scroll and planar annotations
+	 * have no meaning in a volume-rendered viewport.
+	 */
+	setPrimaryTool(id: PrimaryToolId): void {
+		const previous = PRIMARY_TOOL_NAMES[this.primaryTool];
+		const next = PRIMARY_TOOL_NAMES[id];
+		this.primaryTool = id;
+
+		for (const tgId of this.toolGroupIds) {
+			const toolGroup = ToolGroupManager.getToolGroup(tgId);
+			if (!toolGroup) continue;
+			const is3D = this.is3dGroup.get(tgId) === true;
+
+			if (is3D) {
+				const supported = id === "pan" || id === "zoom";
+				toolGroup.setToolActive(
+					supported ? next : TrackballRotateTool.toolName,
+					{ bindings: [{ mouseButton: MouseBindings.Primary }] },
+				);
+				continue;
+			}
+
+			if (previous !== next) toolGroup.setToolPassive(previous);
+			toolGroup.setToolActive(next, {
+				bindings: [{ mouseButton: MouseBindings.Primary }],
+			});
+		}
+
+		// Keep the annotation bookkeeping honest: a measure tool on the primary
+		// button *is* the active annotation, and picking a manipulation tool
+		// retires it.
+		this.activeAnnotations.clear();
+		if (isMeasureTool(id))
+			this.activeAnnotations.add(next as AnnotationToolName);
+	}
+
+	getPrimaryTool(): PrimaryToolId {
+		return this.primaryTool;
+	}
+
+	// ─── Session annotations (read/write, never persisted) ───────────────────
+
+	/**
+	 * Every annotation currently in cornerstone's session state, as a plain
+	 * structure. Session-only by design (spec §1): this is the read half of the
+	 * API, not a persistence hook.
+	 */
+	getAnnotations(): SessionAnnotation[] {
+		const all =
+			cornerstoneTools.annotation.state.getAllAnnotations() as unknown as SessionAnnotation[];
+		return JSON.parse(JSON.stringify(all)) as SessionAnnotation[];
+	}
+
+	/**
+	 * Replace the session's annotations wholesale. Each one is filed under the
+	 * frame of reference recorded in its own metadata, which is what keeps a
+	 * restored measurement attached to the volume it was drawn on.
+	 */
+	setAnnotations(annotations: SessionAnnotation[]): void {
+		this.clearAnnotations();
+		for (const a of annotations) {
+			const frameOfReferenceUID = a?.metadata?.FrameOfReferenceUID;
+			if (!frameOfReferenceUID) continue;
+			try {
+				cornerstoneTools.annotation.state.addAnnotation(
+					// biome-ignore lint/suspicious/noExplicitAny: cornerstone's Annotation type is structural
+					JSON.parse(JSON.stringify(a)) as any,
+					frameOfReferenceUID,
+				);
+			} catch {
+				// a malformed entry must not take the rest of the restore with it
+			}
+		}
+	}
+
+	clearAnnotations(): void {
+		cornerstoneTools.annotation.state.removeAllAnnotations();
+	}
+
 	enableAnnotation(name: AnnotationToolName): void {
 		const entry = ANNOTATION_TOOL_MAP[name];
 		if (!entry) return;
@@ -208,6 +318,7 @@ export class ToolBinding {
 	destroyAllToolGroups(): void {
 		for (const id of this.toolGroupIds) ToolGroupManager.destroyToolGroup(id);
 		this.toolGroupIds = [];
+		this.is3dGroup.clear();
 		this.activeAnnotations.clear();
 	}
 }

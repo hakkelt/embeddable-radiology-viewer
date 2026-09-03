@@ -1,0 +1,107 @@
+import { expect, test } from "@playwright/test";
+import { rowPixels } from "../support/canvas";
+import { frameCountDuring } from "../support/probes";
+import { ViewerHandle } from "../support/viewer";
+
+/**
+ * Spec §5 (complex is a dtype, not an axis) and risk 4 (projection cost). The
+ * named failure this guards against is "every representation switch lands on a
+ * blank image", so the assertions are on the *pixels* after each switch, not
+ * on the menu state.
+ */
+test.describe.configure({ mode: "serial" });
+
+const REPRESENTATIONS = [
+	"magnitude",
+	"phase",
+	"real",
+	"imaginary",
+	"logMagnitude",
+] as const;
+
+test("a complex volume gets the signal group, defaulting to magnitude", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, { volume: "cplx" });
+	await expect(viewer.toolbar.group("signal")).toHaveCount(1);
+	expect(await viewer.representation()).toBe("magnitude");
+});
+
+test("a real volume gets no signal group", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, { volume: "ct" });
+	await expect(viewer.toolbar.group("signal")).toHaveCount(0);
+});
+
+test("every representation switch renders, and none throws", async ({
+	page,
+}) => {
+	const errors: string[] = [];
+	page.on("pageerror", (e) => errors.push(String(e)));
+	const viewer = await ViewerHandle.open(page, { volume: "cplx" });
+
+	const seen = new Map<string, string>();
+	for (const repr of REPRESENTATIONS) {
+		await viewer.toolbar.representationSelect.selectOption(repr);
+		await expect.poll(() => viewer.representation()).toBe(repr);
+		await expect
+			.poll(async () => (await viewer.stats("axial")).variance)
+			.toBeGreaterThan(1);
+		seen.set(repr, (await viewer.stats("axial")).hash);
+	}
+
+	// Each representation is a different picture of the same data.
+	expect(new Set(seen.values()).size).toBe(REPRESENTATIONS.length);
+	expect(errors).toEqual([]);
+});
+
+test("switching to phase re-windows onto the phase range", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, { volume: "cplx" });
+	await viewer.toolbar.representationSelect.selectOption("phase");
+	await expect.poll(() => viewer.representation()).toBe("phase");
+
+	const voi = await viewer.voi();
+	expect(voi).not.toBeNull();
+	expect(voi!.lower).toBeGreaterThanOrEqual(-Math.PI - 1e-6);
+	expect(voi!.upper).toBeLessThanOrEqual(Math.PI + 1e-6);
+	// The whole point of reading the new range: the image is not blank.
+	expect((await viewer.stats("axial")).variance).toBeGreaterThan(1);
+});
+
+test("the phase colormap has no seam at the wrap point", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, { volume: "phase-ramp" });
+	await viewer.toolbar.representationSelect.selectOption("phase");
+	await expect.poll(() => viewer.representation()).toBe("phase");
+	await expect
+		.poll(async () => (await viewer.stats("axial")).variance)
+		.toBeGreaterThan(1);
+
+	// phase-ramp sweeps −π→π across x, so a horizontal line through the middle
+	// of the image is the colormap itself. A cyclic map walks it smoothly and
+	// returns near its starting colour; a linear map ends far from where it
+	// began, and a broken one jumps mid-row.
+	const stats = await viewer.stats("axial");
+	const row = await rowPixels(
+		viewer.canvas("axial"),
+		Math.floor(stats.height / 2),
+	);
+	const lit = row.filter((p) => p[0] + p[1] + p[2] > 12);
+	expect(lit.length).toBeGreaterThan(32);
+
+	const distance = (a: number[], b: number[]) =>
+		Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+	let biggestStep = 0;
+	for (let i = 1; i < lit.length; i++)
+		biggestStep = Math.max(biggestStep, distance(lit[i - 1], lit[i]));
+	expect(biggestStep).toBeLessThan(160);
+});
+
+test("projection keeps the main thread alive", async ({ page }) => {
+	// Risk 4's mitigation, asserted: a switch on a 96×96×48 complex volume must
+	// not freeze the page while it projects.
+	const viewer = await ViewerHandle.open(page, { volume: "cplx" });
+	const switching =
+		viewer.toolbar.representationSelect.selectOption("logMagnitude");
+	const frames = await frameCountDuring(page, 500);
+	await switching;
+	expect(frames).toBeGreaterThanOrEqual(20);
+});

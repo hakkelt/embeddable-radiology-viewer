@@ -1,4 +1,5 @@
 import '@volview/ui';
+import { installHarness } from '../../src/lib/harness';
 import type { VolumeViewerElement } from '@volview/ui';
 import { inlineSourceFromTyped, type VolumeMeta } from '@volview/core';
 
@@ -35,7 +36,7 @@ const a = document.getElementById('a') as VolumeViewerElement;
 const b = document.getElementById('b') as VolumeViewerElement;
 const status = document.getElementById('status')!;
 
-Promise.all([
+const ready = Promise.all([
   a.setSource(inlineSourceFromTyped(meta(), scalarVolume(false))),
   b.setSource(inlineSourceFromTyped(meta(), scalarVolume(true))),
 ])
@@ -47,3 +48,5 @@ Promise.all([
     status.textContent = `error: ${String(err)}`;
     console.error(err);
   });
+
+installHarness({ ready, viewers: () => [a, b], legacyFlag: '__PHASE1_READY__' });

@@ -74,6 +74,7 @@ export class ComparisonCell {
 
 		const compEl = document.createElement("div");
 		compEl.style.cssText = "position:absolute;inset:0;";
+		compEl.dataset.side = "b";
 		compEl.oncontextmenu = (e) => e.preventDefault();
 		this.container.appendChild(compEl);
 		this.comparisonEl = compEl;
@@ -84,7 +85,16 @@ export class ComparisonCell {
 			"position:absolute;top:0;bottom:0;width:3px;margin-left:-1.5px;background:rgba(255,255,255,0.7);cursor:col-resize;z-index:20;touch-action:none;";
 		divider.setAttribute("role", "separator");
 		divider.setAttribute("aria-orientation", "vertical");
+		divider.setAttribute("aria-label", "Comparison divider");
+		divider.dataset.role = "divider-handle";
+		// Keyboard-operable, per spec §10 ("every control carries a keyboard
+		// shortcut and a visible focus state") — a pointer-only divider is
+		// unusable without a mouse and untestable without one.
+		divider.tabIndex = 0;
+		divider.setAttribute("aria-valuemin", String(DIVIDER_MIN));
+		divider.setAttribute("aria-valuemax", String(DIVIDER_MAX));
 		divider.addEventListener("pointerdown", (e) => this.startDrag(e));
+		divider.addEventListener("keydown", (e) => this.handleKey(e));
 		this.container.appendChild(divider);
 		this.divider = divider;
 
@@ -115,6 +125,34 @@ export class ComparisonCell {
 		this.cell.element.style.clipPath = primary;
 		this.comparisonEl.style.clipPath = comparison;
 		this.divider.style.left = `${this.position}%`;
+		this.divider.setAttribute(
+			"aria-valuenow",
+			String(Math.round(this.position)),
+		);
+	}
+
+	/** Arrows step by 1 %, PageUp/Down by 10 %, Home/End to the clamped limits. */
+	private handleKey(e: KeyboardEvent): void {
+		const step =
+			e.key === "ArrowLeft"
+				? -1
+				: e.key === "ArrowRight"
+					? 1
+					: e.key === "PageDown"
+						? -10
+						: e.key === "PageUp"
+							? 10
+							: 0;
+		let next: number | null = null;
+		if (step !== 0) next = this.position + step;
+		else if (e.key === "Home") next = DIVIDER_MIN;
+		else if (e.key === "End") next = DIVIDER_MAX;
+		if (next === null) return;
+		e.preventDefault();
+		const pct = clampDivider(next);
+		this.position = pct;
+		this.applyPosition();
+		this.opts.onDragPosition?.(pct);
 	}
 
 	private startDrag(e: PointerEvent): void {

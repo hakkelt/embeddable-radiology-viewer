@@ -131,6 +131,23 @@ export type ViewportType = ViewportOrientation | "3d";
 /** Hard ceiling of four cells; no presets that imply arbitrary grids. */
 export type LayoutPreset = "single" | "mpr" | "mpr+3d";
 
+/** Every preset the Layout menu can offer, in menu order. */
+export const LAYOUT_PRESETS = [
+	"single",
+	"mpr",
+	"mpr+3d",
+] as const satisfies readonly LayoutPreset[];
+
+export const LAYOUT_PRESET_LABELS: Record<LayoutPreset, string> = {
+	single: "Single",
+	mpr: "MPR",
+	"mpr+3d": "MPR + 3D",
+};
+
+export function isLayoutPreset(value: unknown): value is LayoutPreset {
+	return (LAYOUT_PRESETS as readonly string[]).includes(value as string);
+}
+
 export interface LayoutRow {
 	viewports: ViewportType[];
 }
@@ -166,6 +183,70 @@ export type AnnotationToolName =
 	| "SplineROI";
 
 export type ToolName = ManipulationToolName | AnnotationToolName;
+
+/**
+ * The tool bound to the primary mouse button, as the toolbar names it. One id
+ * space covers both toolbar groups because they are one radio set at the
+ * binding level: picking a measure tool takes the primary button away from the
+ * manipulation tool, which is exactly the behaviour spec §10 describes.
+ */
+export type PrimaryToolId =
+	| "pan"
+	| "zoom"
+	| "wwwc"
+	| "scroll"
+	| "length"
+	| "angle"
+	| "rect-roi"
+	| "ellipse-roi"
+	| "probe";
+
+/** Manipulation group, in toolbar order. Exclusive radio set. */
+export const MANIPULATION_TOOL_IDS = [
+	"pan",
+	"zoom",
+	"wwwc",
+	"scroll",
+] as const satisfies readonly PrimaryToolId[];
+
+/** Measure group, in toolbar order. Selecting one makes it the primary-button tool. */
+export const MEASURE_TOOL_IDS = [
+	"length",
+	"angle",
+	"rect-roi",
+	"ellipse-roi",
+	"probe",
+] as const satisfies readonly PrimaryToolId[];
+
+export function isMeasureTool(id: PrimaryToolId): boolean {
+	return (MEASURE_TOOL_IDS as readonly string[]).includes(id);
+}
+
+/** Cornerstone tool name behind each toolbar id. */
+export const PRIMARY_TOOL_NAMES: Record<PrimaryToolId, ToolName> = {
+	pan: "Pan",
+	zoom: "Zoom",
+	wwwc: "WindowLevel",
+	scroll: "StackScroll",
+	length: "Length",
+	angle: "Angle",
+	"rect-roi": "RectangleROI",
+	"ellipse-roi": "EllipticalROI",
+	probe: "Probe",
+};
+
+/** Human labels for the toolbar buttons and their `title`/`aria-label`. */
+export const PRIMARY_TOOL_LABELS: Record<PrimaryToolId, string> = {
+	pan: "Pan",
+	zoom: "Zoom",
+	wwwc: "Window/level",
+	scroll: "Slice scroll",
+	length: "Length",
+	angle: "Angle",
+	"rect-roi": "Rectangle ROI",
+	"ellipse-roi": "Ellipse ROI",
+	probe: "Probe",
+};
 
 export type MouseButton = "left" | "middle" | "right";
 

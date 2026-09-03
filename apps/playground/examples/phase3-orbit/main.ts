@@ -1,4 +1,5 @@
 import "@volview/ui";
+import { installHarness } from "../../src/lib/harness";
 import { inlineSourceFromTyped, type VolumeMeta } from "@volview/core";
 import type { VolumeViewerElement } from "@volview/ui";
 
@@ -35,7 +36,7 @@ const status = document.getElementById("status")!;
 const viewer = document.getElementById("viewer") as VolumeViewerElement;
 viewer.setLayout("mpr+3d");
 
-viewer
+const ready = viewer
 	.setSource(inlineSourceFromTyped(meta, blob()))
 	.then(() => {
 		status.textContent =
@@ -48,3 +49,5 @@ viewer
 	});
 
 (window as unknown as Record<string, unknown>).__viewer = viewer;
+
+installHarness({ ready, viewers: () => [viewer], legacyFlag: "__PHASE3_READY__" });
