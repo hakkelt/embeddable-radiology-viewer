@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import type { VolumeMeta } from "./types";
+import { defaultLinks, linkableAxes } from "./types";
+
+const meta = (
+	extra: { name: string; size: number }[],
+): Pick<VolumeMeta, "extra"> => ({ extra });
+
+describe("defaultLinks", () => {
+	it("everything linked when the two volumes share their axes", () => {
+		const links = defaultLinks(
+			meta([{ name: "echo", size: 3 }]),
+			meta([{ name: "echo", size: 3 }]),
+		);
+		expect(links).toMatchObject({
+			camera: "linked",
+			voi: "linked",
+			repr: "linked",
+			axes: { echo: "linked" },
+		});
+	});
+
+	it("a time axis defaults to offset (the timeDiff behaviour)", () => {
+		const links = defaultLinks(
+			meta([{ name: "time", size: 10 }]),
+			meta([{ name: "time", size: 10 }]),
+		);
+		expect(links.axes.time).toBe("offset");
+	});
+
+	it("an axis present on only one side is free", () => {
+		const links = defaultLinks(
+			meta([{ name: "echo", size: 3 }]),
+			meta([{ name: "channel", size: 8 }]),
+		);
+		expect(links.axes).toEqual({ echo: "free", channel: "free" });
+	});
+});
+
+describe("linkableAxes", () => {
+	it("is the intersection of the two axis-name sets", () => {
+		expect(
+			linkableAxes(
+				meta([
+					{ name: "echo", size: 3 },
+					{ name: "time", size: 4 },
+				]),
+				meta([{ name: "time", size: 4 }]),
+			),
+		).toEqual(["time"]);
+	});
+});

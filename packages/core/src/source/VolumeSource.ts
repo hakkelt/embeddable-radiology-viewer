@@ -1,18 +1,18 @@
-import type { Representation, Selection, VolumeMeta } from '../model/types';
+import type { Representation, Selection, VolumeMeta } from "../model/types";
 
 export interface GetSlabRequest {
-  /** One entry per extra dim; `extra: []` volumes pass `{}`. */
-  sel: Selection;
-  /** A single z or an inclusive [start, end] range. Omit for the whole volume. */
-  z?: number | [number, number];
-  /** Ignored when the source's `deliversComplex` is true. */
-  repr?: Representation;
-  /** Resolution pyramid level; phase 6. */
-  level?: number;
-  /** Lower is sooner. See Prefetcher for the tier convention. */
-  priority?: number;
-  /** Cancel a prefetch the user has scrolled away from. */
-  signal?: AbortSignal;
+	/** One entry per extra dim; `extra: []` volumes pass `{}`. */
+	sel: Selection;
+	/** A single z or an inclusive [start, end] range. Omit for the whole volume. */
+	z?: number | [number, number];
+	/** Ignored when the source's `deliversComplex` is true. */
+	repr?: Representation;
+	/** Resolution pyramid level; phase 6. */
+	level?: number;
+	/** Lower is sooner. See Prefetcher for the tier convention. */
+	priority?: number;
+	/** Cancel a prefetch the user has scrolled away from. */
+	signal?: AbortSignal;
 }
 
 /**
@@ -21,16 +21,16 @@ export interface GetSlabRequest {
  * `getSlab` requests keyed by `Selection`.
  */
 export interface VolumeSource {
-  readonly kind: 'inline' | 'kernel' | 'http';
-  /**
-   * true: the source ships raw complex samples (2x payload, free
-   * representation switching, survives export). false: the source accepts
-   * `repr` and returns the projection already applied.
-   */
-  readonly deliversComplex: boolean;
+	readonly kind: "inline" | "kernel" | "http";
+	/**
+	 * true: the source ships raw complex samples (2x payload, free
+	 * representation switching, survives export). false: the source accepts
+	 * `repr` and returns the projection already applied.
+	 */
+	readonly deliversComplex: boolean;
 
-  getMeta(): Promise<VolumeMeta>;
+	getMeta(): Promise<VolumeMeta>;
 
-  /** One 3D volume, or one slab of it, at a point in the extra-dimension space. */
-  getSlab(req: GetSlabRequest): Promise<ArrayBufferView>;
+	/** One 3D volume, or one slab of it, at a point in the extra-dimension space. */
+	getSlab(req: GetSlabRequest): Promise<ArrayBufferView>;
 }

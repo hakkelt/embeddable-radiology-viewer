@@ -1,28 +1,32 @@
-import { resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { resolve } from "node:path";
+import { defineConfig } from "vite";
 
-const spike = (name: string) => resolve(__dirname, 'spikes', name, 'index.html');
-const example = (name: string) => resolve(__dirname, 'examples', name, 'index.html');
+const spike = (name: string) =>
+	resolve(__dirname, "spikes", name, "index.html");
+const example = (name: string) =>
+	resolve(__dirname, "examples", name, "index.html");
 
 export default defineConfig({
-  server: { port: 5180, strictPort: true },
-  preview: { port: 4173, strictPort: true },
-  worker: { format: 'es' },
-  build: {
-    target: 'es2022',
-    rollupOptions: {
-      input: {
-        hub: resolve(__dirname, 'index.html'),
-        shadowDom: spike('shadow-dom'),
-        dual3d: spike('dual-3d'),
-        fourD: spike('4d-timepoint'),
-        projection: spike('projection-cost'),
-        lazy: spike('lazy-priority'),
-        anywidget: spike('anywidget-bundle'),
-        phase1ZeroConfig: example('phase1-zero-config'),
-        phase1Ndim: example('phase1-ndim'),
-        phase1TwoViewers: example('phase1-two-viewers'),
-      },
-    },
-  },
+	server: { port: 5180, strictPort: true },
+	preview: { port: 4173, strictPort: true },
+	worker: { format: "es" },
+	build: {
+		target: "es2022",
+		rollupOptions: {
+			input: {
+				hub: resolve(__dirname, "index.html"),
+				shadowDom: spike("shadow-dom"),
+				dual3d: spike("dual-3d"),
+				fourD: spike("4d-timepoint"),
+				projection: spike("projection-cost"),
+				lazy: spike("lazy-priority"),
+				anywidget: spike("anywidget-bundle"),
+				phase1ZeroConfig: example("phase1-zero-config"),
+				phase1Ndim: example("phase1-ndim"),
+				phase1TwoViewers: example("phase1-two-viewers"),
+				phase2Compare: example("phase2-compare"),
+				phase2CompareAxes: example("phase2-compare-axes"),
+			},
+		},
+	},
 });

@@ -461,7 +461,40 @@ interpolation invents voxel values.
 
 ---
 
-## Phase 2 — comparison
+## Phase 2 — comparison  ✅ done 2026-09-03
+
+Built as `@volview/core/link` + `ComparisonCell` + a toolbar **Compare** group, wired through
+`<volume-viewer>`'s new `setComparisonSource` / `clearComparison`. Two playground examples exercise it:
+`apps/playground/examples/phase2-compare` (two static volumes, camera + VOI linked) and
+`phase2-compare-axes` (a shared `echo` axis, link cycled linked → offset → free live).
+
+Verified: 17 new core unit tests (`link/linkMath.test.ts`, `model/links.test.ts`,
+`block/comparisonCell.test.ts`) on top of the phase-1 suites, all green; both packages and the
+playground typecheck and build clean; both examples driven live in a browser — divider drag issues
+zero cornerstone resizes (clip-path only), the primary/comparison cameras stay aligned under
+`linked`, VOI policy cycles through all three states, and stepping the primary `echo` selector moves
+the comparison side under `linked`, holds the captured gap under `offset`, and decouples under `free`.
+
+A `/code-review` pass followed the initial build; six findings were fixed in the same phase (see git
+history): a new primary was re-opening a split the user had closed (added a `compareEnabled` intent
+flag); racing `setComparisonSource` calls leaked a controller (added a `comparisonGen` token);
+toggling the split re-decoded and re-uploaded the comparison volume unnecessarily (reuse the
+controller when the source is unchanged); `LinkManager` cross-writes had no no-op guard, risking a
+float-drift chase (added `camerasClose`/`voiClose` epsilon guards); a divider-handle drag re-rendered
+the whole toolbar per frame (`dividerPosition` is now an imperative accessor, not a reactive
+property); and the link policy was mirrored across three objects (`element.links` is now the single
+canonical store, dead `LinkManager.policies` getter removed).
+
+Notes:
+- `LinkManager` covers camera + VOI live sync; axis + representation linking is volume-level and
+  lives in the element (one `VolumeController` per side). Right-click on an `offset` camera/VOI link
+  button clears its stored diff.
+- The divider position is owned by the `Block` and mirrored onto every cell; `Block.onDividerChange`
+  reports drags back so the toolbar slider tracks.
+- Comparison viewports join the primary's tool group, so one WindowLevel/Pan/Zoom/Scroll set drives
+  both sides.
+- This phase also ran `biome check --write` across the repo — tab/quote normalization only, no logic
+  change — since phase 1 had left the tree unformatted.
 
 - `ComparisonCell`: two cornerstone viewports, clipped by CSS, one divider. Replaces
   [src/core/ComparisonSlider.ts](../../image-view/src/core/ComparisonSlider.ts), which splits the whole container.
