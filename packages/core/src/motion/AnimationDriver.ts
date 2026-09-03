@@ -112,8 +112,7 @@ export class AnimationDriver {
 			this.lastStep = now;
 			this.advance();
 		}
-		if (this.running)
-			this.handle = this.clock.schedule(() => this.tick());
+		if (this.running) this.handle = this.clock.schedule(() => this.tick());
 	}
 
 	private advance(): void {

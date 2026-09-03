@@ -565,7 +565,10 @@ export class VolumeToolbar extends LitElement {
             @change=${(e: Event) => {
 							const v = Math.max(
 								1,
-								Math.min(60, Number((e.target as HTMLInputElement).value) || 10),
+								Math.min(
+									60,
+									Number((e.target as HTMLInputElement).value) || 10,
+								),
 							);
 							this.emitFpsChange(v);
 						}}

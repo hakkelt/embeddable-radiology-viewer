@@ -178,7 +178,8 @@ export async function recordWebm(
 	if (typeof MediaRecorder === "undefined")
 		throw new Error("recordWebm: MediaRecorder unavailable");
 	const stream = composer.canvas.captureStream(0);
-	const videoTrack = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
+	const videoTrack =
+		stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
 	const mimeType = pickWebmMime();
 	const rec = new MediaRecorder(stream, { mimeType });
 	const chunks: BlobPart[] = [];

@@ -1,0 +1,159 @@
+import type {
+	LayoutConfig,
+	Links,
+	Representation,
+	Selection,
+	VOIRange,
+} from "../model/types";
+import type { LoopMode } from "../motion/tracks";
+
+/**
+ * A complete, portable snapshot of what a viewer is showing: enough to reopen
+ * an exported notebook page on the same slice, window, divider position and
+ * link state the author was looking at. It is also what deep links and undo
+ * are built from — both are just "encode now, decode later".
+ *
+ * Deliberately *not* included: cornerstone camera internals (pose is derived
+ * from layout + the volume and is not stable across cornerstone versions) and
+ * session-only annotations (the spec keeps those out of every serializer).
+ */
+export interface ViewerState {
+	/** Bumped only on a breaking shape change; `migrate()` handles older values. */
+	version: 1;
+	layout: LayoutConfig;
+	/** One index per extra dim; `{}` for a plain 3D volume. */
+	selection: Selection;
+	representation: Representation;
+	/** Window/level of the primary viewport. */
+	voi?: VOIRange;
+	/** Divider percent [0, 100] when a comparison split is active. */
+	divider?: number;
+	/** Per-property link policy when a comparison split is active. */
+	links?: Links;
+	/** Comparison-side selection when it is decoupled from the primary. */
+	comparisonSelection?: Selection;
+	playback?: { fps: number; loop: LoopMode };
+}
+
+const CURRENT_VERSION = 1 as const;
+
+export class StateCodecError extends Error {}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+	return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function isIndexMap(v: unknown): v is Record<string, number> {
+	return (
+		isPlainObject(v) &&
+		Object.values(v).every((n) => typeof n === "number" && Number.isFinite(n))
+	);
+}
+
+const REPRESENTATIONS = new Set<Representation>([
+	"magnitude",
+	"real",
+	"imaginary",
+	"phase",
+	"logMagnitude",
+]);
+
+const LOOP_MODES = new Set<LoopMode>(["wrap", "pingpong", "once"]);
+
+/** Best-effort forward migration of an older/looser value to the current shape. */
+export function migrate(raw: unknown): ViewerState {
+	if (!isPlainObject(raw)) throw new StateCodecError("state is not an object");
+
+	const version = raw.version;
+	if (version !== undefined && version !== CURRENT_VERSION) {
+		throw new StateCodecError(`unsupported state version: ${String(version)}`);
+	}
+
+	const layout = (raw.layout ?? "single") as LayoutConfig;
+
+	const selection = raw.selection;
+	if (selection !== undefined && !isIndexMap(selection)) {
+		throw new StateCodecError("selection must be a name->index map");
+	}
+
+	let representation = raw.representation as Representation | undefined;
+	if (representation !== undefined && !REPRESENTATIONS.has(representation)) {
+		throw new StateCodecError(
+			`unknown representation: ${String(representation)}`,
+		);
+	}
+	representation ??= "magnitude";
+
+	const state: ViewerState = {
+		version: CURRENT_VERSION,
+		layout,
+		selection: (selection as Selection) ?? {},
+		representation,
+	};
+
+	if (
+		isPlainObject(raw.voi) &&
+		typeof raw.voi.lower === "number" &&
+		typeof raw.voi.upper === "number"
+	) {
+		state.voi = { lower: raw.voi.lower, upper: raw.voi.upper };
+	}
+	if (typeof raw.divider === "number" && Number.isFinite(raw.divider)) {
+		state.divider = Math.min(100, Math.max(0, raw.divider));
+	}
+	if (isPlainObject(raw.links)) {
+		state.links = raw.links as unknown as Links;
+	}
+	if (isIndexMap(raw.comparisonSelection)) {
+		state.comparisonSelection = raw.comparisonSelection as Selection;
+	}
+	if (
+		isPlainObject(raw.playback) &&
+		typeof raw.playback.fps === "number" &&
+		LOOP_MODES.has(raw.playback.loop as LoopMode)
+	) {
+		state.playback = {
+			fps: raw.playback.fps,
+			loop: raw.playback.loop as LoopMode,
+		};
+	}
+
+	return state;
+}
+
+/** State -> compact JSON string. */
+export function encodeState(state: ViewerState): string {
+	return JSON.stringify({ ...state, version: CURRENT_VERSION });
+}
+
+/** JSON string (or already-parsed value) -> validated, migrated state. */
+export function decodeState(json: string | unknown): ViewerState {
+	const raw = typeof json === "string" ? safeParse(json) : json;
+	return migrate(raw);
+}
+
+function safeParse(json: string): unknown {
+	try {
+		return JSON.parse(json);
+	} catch (err) {
+		throw new StateCodecError(
+			`state is not valid JSON: ${(err as Error).message}`,
+		);
+	}
+}
+
+/** URL-safe base64 of the JSON, for deep links (`?s=...`). */
+export function encodeStateToParam(state: ViewerState): string {
+	const bytes = new TextEncoder().encode(encodeState(state));
+	let bin = "";
+	for (const b of bytes) bin += String.fromCharCode(b);
+	return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function decodeStateFromParam(param: string): ViewerState {
+	const b64 = param.replace(/-/g, "+").replace(/_/g, "/");
+	const bin = atob(b64);
+	const bytes = new Uint8Array(bin.length);
+	for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+	return decodeState(new TextDecoder().decode(bytes));
+}

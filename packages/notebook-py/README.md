@@ -1,0 +1,54 @@
+# volview
+
+Embeddable N-dimensional volume viewer for Jupyter notebooks. An
+[anywidget](https://anywidget.dev) frontend over `@volview/ui`.
+
+```python
+import numpy as np
+from volview import view
+
+# plain 3D — no dims argument, nothing extra rendered
+view(ct, spacing=(1, 1, 1), layout="mpr+3d")
+
+# extra axes named positionally after x, y, z
+view(series, dims=["time"], fps=10)                    # arms the player
+view(mese,   dims=["echo"], labels={"echo": [10, 20, 30]}, unit={"echo": "ms"})
+view(raw,    dims=["echo", "channel"], select={"channel": 0}, repr="logMagnitude")
+view(pre, compare=post, split=50, links={"voi": "offset"})
+```
+
+`dims` names the axes after the first three; `len(dims)` must equal
+`array.ndim - 3` or the call fails. `"time"` is the one reserved name. Arrays
+are taken in the axis order given — nothing is transposed, reduced, or
+combined. Coil combination, repetition averaging and projection along an axis
+are the caller's job in NumPy.
+
+## Embed policy (`embed=`)
+
+| value       | behaviour |
+|-------------|-----------|
+| `"auto"`    | inline when the gzip-encoded payload is < 10 MB, else kernel-only |
+| `True`      | always inline; warns with the measured encoded size when > 10 MB |
+| `False`     | kernel-only — slabs fetched lazily while the kernel is alive |
+| `"preview"` | inline a 2×-downsampled volume, stream full resolution from the kernel |
+
+Inlined data rides in the notebook JSON, so an `nbconvert`-ed HTML stays
+interactive with the kernel dead. Complex multi-coil data embeds the raw
+complex samples (16× the real-`uint16` size), so representation switching and
+every axis position survive export.
+
+## Development
+
+The frontend is one file, `src/volview/static/widget.js`, built from
+`packages/ui`:
+
+```bash
+pnpm --filter @volview/ui build:widget
+```
+
+`pip install .` / `hatch build` run that automatically (see `hatch_build.py`);
+set `VOLVIEW_SKIP_JS_BUILD=1` to skip it when iterating on Python only.
+
+```bash
+uv run --extra dev pytest
+```

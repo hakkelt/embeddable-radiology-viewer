@@ -36,7 +36,9 @@ describe("axisTrack", () => {
 	});
 
 	it("has no upcoming when no prefetch hook is given", () => {
-		expect(axisTrack("t", { size: 3, apply: vi.fn() }).upcoming).toBeUndefined();
+		expect(
+			axisTrack("t", { size: 3, apply: vi.fn() }).upcoming,
+		).toBeUndefined();
 	});
 });
 

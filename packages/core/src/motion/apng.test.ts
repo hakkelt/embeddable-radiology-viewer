@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { type ApngFrame, encodeApng } from "./apng";
 
-function solidFrame(w: number, h: number, rgba: [number, number, number, number]): ApngFrame {
+function solidFrame(
+	w: number,
+	h: number,
+	rgba: [number, number, number, number],
+): ApngFrame {
 	const data = new Uint8Array(w * h * 4);
 	for (let i = 0; i < w * h; i++) data.set(rgba, i * 4);
 	return { data, width: w, height: h };
@@ -68,10 +72,9 @@ describe("encodeApng", () => {
 	it("is deterministic for identical input", async () => {
 		const f = [solidFrame(8, 8, [10, 20, 30, 255])];
 		const a = await encodeApng(f, { fps: 24 });
-		const b = await encodeApng(
-			[{ ...f[0], data: f[0].data.slice() }],
-			{ fps: 24 },
-		);
+		const b = await encodeApng([{ ...f[0], data: f[0].data.slice() }], {
+			fps: 24,
+		});
 		expect(Array.from(a)).toEqual(Array.from(b));
 	});
 

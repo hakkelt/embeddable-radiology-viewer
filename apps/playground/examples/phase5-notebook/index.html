@@ -1,0 +1,16 @@
+<meta charset="utf-8" />
+<title>phase 5 — notebook data paths (inline + kernel) + StateCodec</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 12px monospace; }
+  .row { display: flex; height: 60%; gap: 2px; }
+  .row > div { flex: 1; position: relative; }
+  volume-viewer { width: 100%; height: 100%; }
+  #log { height: 40%; overflow: auto; padding: 6px; white-space: pre-wrap; border-top: 1px solid #333; }
+  .tag { position: absolute; top: 6px; left: 6px; z-index: 5; color: #0f0; }
+</style>
+<div class="row">
+  <div><span class="tag">inline (embed=True path)</span><volume-viewer id="a"></volume-viewer></div>
+  <div><span class="tag">kernel (embed=False path)</span><volume-viewer id="b"></volume-viewer></div>
+</div>
+<div id="log">loading…</div>
+<script type="module" src="./main.ts"></script>

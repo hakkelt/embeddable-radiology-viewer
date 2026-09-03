@@ -1,0 +1,93 @@
+import base64
+import gzip
+
+import numpy as np
+import pytest
+
+from volview._encode import EMBED_WARN_BYTES, encode, slab_bytes
+
+
+def _decode(enc):
+    blob = base64.b64decode(enc.base64)
+    return np.frombuffer(gzip.decompress(blob), dtype=np.float32 if "float32" in enc.encoding else None)
+
+
+def test_plain_3d_has_no_extra_and_round_trips_layout():
+    # voxel value encodes its own flat F-order index, so a stride mistake is visible
+    x, y, z = 4, 3, 2
+    arr = np.arange(x * y * z, dtype=np.uint16).reshape((x, y, z), order="F")
+    enc = encode(arr, dims=[])
+    assert enc.meta["extra"] == []
+    assert enc.meta["dims"] == [4, 3, 2]
+    raw = gzip.decompress(base64.b64decode(enc.base64))
+    got = np.frombuffer(raw, dtype=np.uint16)
+    assert np.array_equal(got, np.arange(x * y * z))
+
+
+def test_extra_axis_declared_order_is_slowest():
+    # group index = e0 + size0*e1 ; within a group x fastest (F order of X,Y,Z,S0,S1)
+    x, y, z, s0, s1 = 2, 2, 2, 3, 2
+    arr = np.arange(x * y * z * s0 * s1, dtype=np.float32).reshape(
+        (x, y, z, s0, s1), order="F"
+    )
+    enc = encode(arr, dims=["echo", "channel"])
+    assert [d["name"] for d in enc.meta["extra"]] == ["echo", "channel"]
+    got = np.frombuffer(gzip.decompress(base64.b64decode(enc.base64)), dtype=np.float32)
+    assert np.array_equal(got, np.arange(arr.size))
+
+
+def test_dims_length_mismatch_fails_loudly():
+    arr = np.zeros((4, 4, 4, 5), dtype=np.uint16)
+    with pytest.raises(ValueError):
+        encode(arr, dims=[])
+    with pytest.raises(ValueError):
+        encode(arr, dims=["time", "echo"])
+
+
+def test_complex_is_interleaved_re_im_and_delivers_complex():
+    arr = (np.arange(8) + 1j * np.arange(8)).astype(np.complex128).reshape((2, 2, 2), order="F")
+    enc = encode(arr, dims=[])
+    assert enc.delivers_complex
+    assert enc.meta["dtype"] == "complex128"
+    assert enc.meta["valueRanges"]["phase"] == {"lower": pytest.approx(-np.pi), "upper": pytest.approx(np.pi)}
+    got = np.frombuffer(gzip.decompress(base64.b64decode(enc.base64)), dtype=np.float32)
+    assert np.array_equal(got[0::2], arr.ravel(order="F").real)
+    assert np.array_equal(got[1::2], arr.ravel(order="F").imag)
+
+
+def test_embed_auto_falls_back_to_kernel_when_large(monkeypatch):
+    monkeypatch.setattr("volview._encode.EMBED_WARN_BYTES", 8)
+    arr = np.zeros((16, 16, 16), dtype=np.uint16)
+    enc = encode(arr, dims=[], embed="auto")
+    assert enc.base64 is None and enc.encoding is None
+
+
+def test_embed_true_warns_but_still_embeds(monkeypatch):
+    monkeypatch.setattr("volview._encode.EMBED_WARN_BYTES", 8)
+    arr = np.zeros((16, 16, 16), dtype=np.uint16)
+    with pytest.warns(UserWarning, match="embedding"):
+        enc = encode(arr, dims=[], embed=True)
+    assert enc.base64 is not None
+
+
+def test_embed_false_keeps_raw_for_slab_server():
+    arr = np.arange(2 * 2 * 2 * 3, dtype=np.float32).reshape((2, 2, 2, 3), order="F")
+    enc = encode(arr, dims=["time"], embed=False)
+    assert enc.base64 is None
+    b = slab_bytes(enc.raw, {"time": 1}, ["time"])
+    got = np.frombuffer(b, dtype=np.float32)
+    assert np.array_equal(got, arr[:, :, :, 1].ravel(order="F"))
+
+
+def test_slab_server_projects_complex_when_repr_given():
+    arr = (np.ones((2, 2, 2)) + 1j * np.ones((2, 2, 2))).astype(np.complex64)
+    b = slab_bytes(arr, {}, [], repr_="phase")
+    got = np.frombuffer(b, dtype=np.float32)
+    assert np.allclose(got, np.pi / 4)
+
+
+def test_preview_downsamples_spatial_axes():
+    arr = np.zeros((8, 8, 8, 2), dtype=np.uint16)
+    enc = encode(arr, dims=["time"], embed="preview")
+    assert enc.meta["dims"] == [4, 4, 4]
+    assert enc.base64 is not None
