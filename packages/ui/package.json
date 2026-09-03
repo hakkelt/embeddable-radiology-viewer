@@ -11,9 +11,11 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": ["dist", "custom-elements.json"],
+  "customElements": "custom-elements.json",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && vite build",
+    "analyze": "custom-elements-manifest analyze",
     "test": "vitest run --project unit",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
@@ -23,6 +25,7 @@
     "lit": "^3.2.0"
   },
   "devDependencies": {
+    "@custom-elements-manifest/analyzer": "^0.10.0",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
