@@ -1,0 +1,288 @@
+import { Enums, StreamingDynamicImageVolume, imageLoader, utilities, volumeLoader } from '@cornerstonejs/core';
+import type { IImage, IImageVolume, Mat3, Metadata, Point3 as CsPoint3 } from '@cornerstonejs/core/types';
+import { groupCount, groupIndexFromSelection, selectionFromGroupIndex } from '../model/group';
+import { DEFAULT_DIRECTION, type Representation, type Selection, type VolumeMeta } from '../model/types';
+import { project } from '../signal/SignalTransform';
+import type { VolumeSource } from '../source/VolumeSource';
+
+const DEFAULT_REPR: Representation = 'magnitude';
+
+function buildMetadata(meta: VolumeMeta): Metadata {
+  const range = meta.valueRanges.magnitude ?? meta.valueRanges.real ?? { lower: 0, upper: 1600 };
+  return {
+    BitsAllocated: 16,
+    BitsStored: 16,
+    SamplesPerPixel: 1,
+    HighBit: 15,
+    PhotometricInterpretation: 'MONOCHROME2',
+    PixelRepresentation: 0,
+    Modality: 'OT',
+    ImageOrientationPatient: [1, 0, 0, 0, 1, 0],
+    PixelSpacing: [meta.spacing[1], meta.spacing[0]],
+    FrameOfReferenceUID: 'volview_FOR',
+    Columns: meta.dims[0],
+    Rows: meta.dims[1],
+    voiLut: [{ windowWidth: range.upper - range.lower, windowCenter: (range.upper + range.lower) / 2 }],
+    VOILUTFunction: 'LINEAR',
+  } as unknown as Metadata;
+}
+
+function dataTypeName(samples: ArrayBufferView): string {
+  if (samples instanceof Uint8Array) return 'Uint8Array';
+  if (samples instanceof Int16Array) return 'Int16Array';
+  if (samples instanceof Uint16Array) return 'Uint16Array';
+  return 'Float32Array';
+}
+
+let controllerSeq = 0;
+
+/**
+ * Bridges a `VolumeSource` to cornerstone3D. Two paths, chosen by whether the
+ * volume has extra dimensions:
+ *
+ * - `extra: []` (the common, zero-config case): one static local volume via
+ *   `volumeLoader.createLocalVolume`. A representation switch creates a
+ *   second cached local volume under its own id (cheap: one CPU projection,
+ *   no streaming machinery) rather than mutating cornerstone's cache in
+ *   place — the caller re-sets it on the viewport.
+ * - `extra.length > 0`: a single `StreamingDynamicImageVolume` whose
+ *   `dimensionGroupNumber` (1-based) walks every extra-dim combination,
+ *   flattened per model/group.ts. Per the `4d-timepoint` spike there is no
+ *   `createLocalVolume` equivalent for 4D — the source must expose itself as
+ *   a registered cornerstone image loader over synthetic per-slice imageIds.
+ *   A representation switch rebuilds the dynamic volume (its imageId list is
+ *   fixed at creation), same "new id, caller re-sets" contract as the static
+ *   path.
+ */
+export class VolumeController {
+  readonly meta: VolumeMeta;
+  readonly isDynamic: boolean;
+  readonly groupCount: number;
+  private readonly source: VolumeSource;
+  private readonly instanceId = `vv-${++controllerSeq}`;
+  private readonly scheme = `vv-scheme-${this.instanceId}`;
+  private registered = false;
+  private currentRepr: Representation = DEFAULT_REPR;
+  private currentGroup = 0;
+  /** volumeId cache keyed by representation (and, for the dynamic path, doubling as the only volume). */
+  private readonly volumeIds = new Map<Representation, string>();
+  private dynamicVolume: IImageVolume | null = null;
+
+  private constructor(source: VolumeSource, meta: VolumeMeta) {
+    this.source = source;
+    this.meta = meta;
+    this.groupCount = groupCount(meta.extra);
+    this.isDynamic = meta.extra.length > 0;
+  }
+
+  static async create(source: VolumeSource): Promise<VolumeController> {
+    const meta = await source.getMeta();
+    const controller = new VolumeController(source, meta);
+    if (meta.extra.length === 0) {
+      await controller.buildStaticVolume(controller.currentRepr);
+    } else {
+      controller.registerDynamicLoader();
+      await controller.buildDynamicVolume(controller.currentRepr);
+    }
+    return controller;
+  }
+
+  /** The volumeId to hand to `viewport.setVolumes([{ volumeId }])` right now. */
+  get activeVolumeId(): string {
+    const id = this.volumeIds.get(this.currentRepr);
+    if (!id) throw new Error('VolumeController used before create() resolved');
+    return id;
+  }
+
+  get representation(): Representation {
+    return this.currentRepr;
+  }
+
+  get selection(): Selection {
+    return selectionFromGroupIndex(this.meta, this.currentGroup);
+  }
+
+  get deliversComplex(): boolean {
+    return this.source.deliversComplex;
+  }
+
+  /** The VOI range for whatever representation is active right now — see Block.setVolume for why this must be applied explicitly. */
+  get voiRange(): { lower: number; upper: number } {
+    return this.meta.valueRanges[this.currentRepr] ?? { lower: 0, upper: 1600 };
+  }
+
+  // ─── Static (extra: []) path ────────────────────────────────────────────
+
+  private async buildStaticVolume(repr: Representation): Promise<string> {
+    const cached = this.volumeIds.get(repr);
+    if (cached) return cached;
+
+    const raw = (await this.source.getSlab({ sel: {} })) as Float32Array | Uint8Array | Int16Array | Uint16Array;
+    const scalarData = this.source.deliversComplex ? project(raw as Float32Array, repr) : raw;
+
+    const volumeId = `${this.instanceId}__static__${repr}`;
+    volumeLoader.createLocalVolume(volumeId, {
+      scalarData: scalarData as never,
+      metadata: buildMetadata(this.meta),
+      dimensions: this.meta.dims as unknown as CsPoint3,
+      spacing: this.meta.spacing as unknown as CsPoint3,
+      origin: (this.meta.origin ?? [0, 0, 0]) as unknown as CsPoint3,
+      direction: (this.meta.direction ?? DEFAULT_DIRECTION) as unknown as Mat3,
+    });
+    this.volumeIds.set(repr, volumeId);
+    return volumeId;
+  }
+
+  // ─── Dynamic (extra.length > 0) path ────────────────────────────────────
+
+  private imageId(group: number, z: number, repr: Representation): string {
+    return `${this.scheme}:g${group}/s${z}/r${repr}`;
+  }
+
+  private parseImageId(imageId: string): { group: number; z: number; repr: Representation } {
+    const m = /^.+:g(\d+)\/s(\d+)\/r(\w+)$/.exec(imageId);
+    if (!m) throw new Error(`Unparseable volview imageId: ${imageId}`);
+    return { group: Number(m[1]), z: Number(m[2]), repr: m[3] as Representation };
+  }
+
+  private registerDynamicLoader(): void {
+    if (this.registered) return;
+    this.registered = true;
+
+    imageLoader.registerImageLoader(this.scheme, ((imageId: string) => {
+      const { group, z, repr } = this.parseImageId(imageId);
+      const promise = (async (): Promise<IImage> => {
+        const sel = selectionFromGroupIndex(this.meta, group);
+        const raw = (await this.source.getSlab({ sel, z })) as Float32Array | Uint8Array | Int16Array | Uint16Array;
+        const scalarData = this.source.deliversComplex ? project(raw as Float32Array, repr) : raw;
+        const [x, y] = this.meta.dims;
+        const voxelManager = utilities.VoxelManager.createImageVoxelManager({
+          width: x,
+          height: y,
+          numberOfComponents: 1,
+          scalarData: scalarData as never,
+          id: imageId,
+        });
+        const range = this.meta.valueRanges[repr] ?? { lower: 0, upper: 1600 };
+        return {
+          imageId,
+          intercept: this.meta.intercept ?? 0,
+          slope: this.meta.slope ?? 1,
+          windowCenter: (range.upper + range.lower) / 2,
+          windowWidth: range.upper - range.lower,
+          color: false,
+          numberOfComponents: 1,
+          dataType: dataTypeName(scalarData),
+          minPixelValue: range.lower,
+          maxPixelValue: range.upper,
+          rows: y,
+          columns: x,
+          height: y,
+          width: x,
+          columnPixelSpacing: this.meta.spacing[0],
+          rowPixelSpacing: this.meta.spacing[1],
+          FrameOfReferenceUID: 'volview_FOR',
+          invert: false,
+          getPixelData: () => voxelManager.getScalarData(),
+          voxelManager,
+          sizeInBytes: scalarData.byteLength,
+          imageQualityStatus: Enums.ImageQualityStatus.FULL_RESOLUTION,
+        } as unknown as IImage;
+      })();
+
+      return {
+        promise,
+        cancelFn: () => undefined,
+        decache: () => undefined,
+      };
+    }) as never);
+
+    volumeLoader.registerVolumeLoader(this.scheme, ((
+      volumeId: string,
+      options: { imageIdGroups: string[][] }
+    ) => {
+      const { imageIdGroups } = options;
+      const flat = imageIdGroups.flat();
+      const voxelManager = utilities.VoxelManager.createScalarDynamicVolumeVoxelManager({
+        dimensions: this.meta.dims as unknown as CsPoint3,
+        imageIdGroups,
+        dimensionGroupNumber: 1,
+        numberOfComponents: 1,
+      });
+      const [x, y, z] = this.meta.dims;
+      const volume = new StreamingDynamicImageVolume(
+        {
+          volumeId,
+          metadata: buildMetadata(this.meta),
+          dimensions: this.meta.dims as unknown as CsPoint3,
+          spacing: this.meta.spacing as unknown as CsPoint3,
+          origin: (this.meta.origin ?? [0, 0, 0]) as unknown as CsPoint3,
+          direction: (this.meta.direction ?? DEFAULT_DIRECTION) as unknown as Mat3,
+          sizeInBytes: x * y * z * 4,
+          imageIds: flat,
+          imageIdGroups,
+          splittingTag: 'VolviewExtraDims',
+          voxelManager,
+          numberOfComponents: 1,
+          dataType: 'Float32Array',
+        } as never,
+        {
+          imageIds: flat,
+          loadStatus: { loaded: false, loading: false, cancelled: false, cachedFrames: [], callbacks: [] },
+        } as never
+      );
+      return {
+        promise: Promise.resolve(volume),
+        decache: () => volume.destroy?.(),
+        cancel: () => (volume as unknown as { cancelLoading?: () => void }).cancelLoading?.(),
+      };
+    }) as never);
+  }
+
+  private async buildDynamicVolume(repr: Representation): Promise<string> {
+    // cornerstone's volumeLoader dispatches by the scheme prefix (before the
+    // first ':') of the volumeId — without it, createAndCacheVolume silently
+    // falls through to the default streaming loader instead of the one
+    // registered above, and that loader rejects for want of imageIds.
+    const volumeId = `${this.scheme}:${this.instanceId}__dyn__${repr}`;
+    const [, , z] = this.meta.dims;
+    const imageIdGroups = Array.from({ length: this.groupCount }, (_, g) =>
+      Array.from({ length: z }, (_, zi) => this.imageId(g, zi, repr))
+    );
+    const volume = await volumeLoader.createAndCacheVolume(volumeId, { imageIdGroups } as never);
+    this.dynamicVolume = volume;
+    this.volumeIds.set(repr, volumeId);
+    (volume as unknown as { load: () => void }).load();
+    return volumeId;
+  }
+
+  /** Advances `dimensionGroupNumber` in place — per the phase-0 spike, this issues zero new requests when the group is already resident. */
+  setSelection(sel: Selection): void {
+    if (!this.isDynamic) throw new Error('setSelection is only meaningful for volumes with extra dims');
+    const group = groupIndexFromSelection(this.meta, sel);
+    this.currentGroup = group;
+    const volume = this.dynamicVolume as unknown as { dimensionGroupNumber: number } | null;
+    if (volume) volume.dimensionGroupNumber = group + 1; // 1-based
+  }
+
+  /** Rebuilds under a new id; caller must re-set the returned id on every viewport showing this volume. */
+  async setRepresentation(repr: Representation): Promise<string> {
+    if (!this.source.deliversComplex) {
+      this.currentRepr = repr;
+      return this.activeVolumeIdFallback();
+    }
+    this.currentRepr = repr;
+    return this.isDynamic ? this.buildDynamicVolume(repr) : this.buildStaticVolume(repr);
+  }
+
+  private activeVolumeIdFallback(): string {
+    const existing = this.volumeIds.values().next();
+    if (!existing.done) return existing.value;
+    throw new Error('No volume built yet');
+  }
+
+  destroy(): void {
+    this.dynamicVolume = null;
+    this.volumeIds.clear();
+  }
+}
