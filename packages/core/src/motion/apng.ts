@@ -32,8 +32,7 @@ const CRC_TABLE = (() => {
 	const t = new Uint32Array(256);
 	for (let n = 0; n < 256; n++) {
 		let c = n;
-		for (let k = 0; k < 8; k++)
-			c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+		for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
 		t[n] = c >>> 0;
 	}
 	return t;
@@ -79,7 +78,9 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
 
 async function zlibDeflate(data: Uint8Array): Promise<Uint8Array> {
 	if (typeof CompressionStream === "undefined")
-		throw new Error("encodeApng needs CompressionStream (browser or Node >= 18)");
+		throw new Error(
+			"encodeApng needs CompressionStream (browser or Node >= 18)",
+		);
 	const cs = new CompressionStream("deflate");
 	const writer = cs.writable.getWriter();
 	void writer.write(data as unknown as BufferSource);
@@ -95,7 +96,11 @@ async function zlibDeflate(data: Uint8Array): Promise<Uint8Array> {
 }
 
 /** Prepend the mandatory per-scanline filter byte (0 = none) to each row. */
-function filterRows(rgba: Uint8Array, width: number, height: number): Uint8Array {
+function filterRows(
+	rgba: Uint8Array,
+	width: number,
+	height: number,
+): Uint8Array {
 	const stride = width * 4;
 	const out = new Uint8Array(height * (stride + 1));
 	for (let y = 0; y < height; y++) {
@@ -111,8 +116,7 @@ export async function encodeApng(
 ): Promise<Uint8Array> {
 	if (frames.length === 0) throw new Error("encodeApng: no frames");
 	const { width, height } = frames[0];
-	if (width <= 0 || height <= 0)
-		throw new Error("encodeApng: zero-size frame");
+	if (width <= 0 || height <= 0) throw new Error("encodeApng: zero-size frame");
 	const delayNum = Math.max(1, Math.round(1000 / Math.max(1, opts.fps)));
 
 	const pieces: Uint8Array[] = [SIGNATURE];
@@ -122,7 +126,9 @@ export async function encodeApng(
 			concat([u32(width), u32(height), new Uint8Array([8, 6, 0, 0, 0])]),
 		),
 	);
-	pieces.push(chunk("acTL", concat([u32(frames.length), u32(opts.plays ?? 0)])));
+	pieces.push(
+		chunk("acTL", concat([u32(frames.length), u32(opts.plays ?? 0)])),
+	);
 
 	let seq = 0;
 	for (let i = 0; i < frames.length; i++) {

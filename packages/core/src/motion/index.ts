@@ -1,25 +1,25 @@
-export { AnimationDriver } from "./AnimationDriver";
 export type { DriverClock, DriverConfig } from "./AnimationDriver";
-export { encodeApng } from "./apng";
+export { AnimationDriver } from "./AnimationDriver";
 export type { ApngFrame, ApngOptions } from "./apng";
+export { encodeApng } from "./apng";
 export {
 	type CanvasLayer,
 	FrameComposer,
+	type RecordOptions,
 	recordApng,
 	recordWebm,
-	type RecordOptions,
 } from "./Recorder";
 export {
 	type AnimationTrack,
-	axisTrack,
 	type AxisTrackOptions,
+	axisTrack,
 	type LoopMode,
 	type MotionTrack,
-	orbitTrack,
 	type OrbitTrackOptions,
-	sliceTrack,
+	orbitTrack,
 	type SliceTrackOptions,
-	splitTrack,
 	type SplitTrackOptions,
+	sliceTrack,
+	splitTrack,
 	wrapFrame,
 } from "./tracks";

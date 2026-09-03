@@ -1,12 +1,12 @@
 import {
-	type AnimationTrack,
 	AnimationDriver,
+	type AnimationTrack,
 	axisTrack,
 	Block,
 	type CanvasLayer,
 	defaultLinks,
-	findTimeAxis,
 	FrameComposer,
+	findTimeAxis,
 	type LayoutConfig,
 	LinkManager,
 	type LinkPolicy,
@@ -14,15 +14,16 @@ import {
 	type LoopMode,
 	type MotionTrack,
 	orbitTrack,
+	type Representation,
 	recordApng,
 	recordWebm,
-	sliceTrack,
-	type Representation,
 	resolveAxisIndex,
 	type Selection,
+	sliceTrack,
 	splitTrack,
 	ToolBinding,
 	type ToolConfig,
+	type ViewerState,
 	VolumeController,
 	type VolumeSource,
 } from "@volview/core";
@@ -105,6 +106,7 @@ export class VolumeViewerElement extends HTMLElement {
 		});
 		this.toolbar.addEventListener("vv-divider-change", (e) => {
 			this.block.setDividerPosition((e as CustomEvent<number>).detail);
+			this.emitState();
 		});
 		this.block.onDividerChange = (pct) => {
 			this.toolbar.dividerPosition = pct;
@@ -120,9 +122,11 @@ export class VolumeViewerElement extends HTMLElement {
 		});
 		this.toolbar.addEventListener("vv-fps-change", (e) => {
 			this.driver.configure({ fps: (e as CustomEvent<number>).detail });
+			this.emitState();
 		});
 		this.toolbar.addEventListener("vv-loop-change", (e) => {
 			this.driver.configure({ loop: (e as CustomEvent<LoopMode>).detail });
+			this.emitState();
 		});
 		this.toolbar.addEventListener("vv-record", (e) => {
 			void this.runRecording((e as CustomEvent<RecordDetail>).detail);
@@ -207,6 +211,7 @@ export class VolumeViewerElement extends HTMLElement {
 
 		if (this.comparisonSource && this.compareEnabled)
 			await this.activateComparison();
+		this.emitState();
 	}
 
 	/**
@@ -330,6 +335,7 @@ export class VolumeViewerElement extends HTMLElement {
 		this.compareEnabled = false;
 		this.teardownComparison();
 		this.toolbar.compareActive = false;
+		this.emitState();
 	}
 
 	private async onLinkChange(detail: LinkChangeDetail): Promise<void> {
@@ -354,6 +360,7 @@ export class VolumeViewerElement extends HTMLElement {
 			this.syncComparisonSelection();
 		}
 		this.toolbar.links = { ...this.links };
+		this.emitState();
 	}
 
 	private onClearDiff(target: ClearDiffDetail): void {
@@ -371,6 +378,7 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar.selection = { ...sel };
 		this.syncComparisonSelection();
 		this.block.getRenderingEngine().render();
+		this.emitState();
 	}
 
 	private syncComparisonSelection(): void {
@@ -415,6 +423,7 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar.representation = repr;
 		if (this.links?.repr === "linked")
 			await this.syncComparisonRepresentation(repr);
+		this.emitState();
 	}
 
 	private async syncComparisonRepresentation(
@@ -465,7 +474,10 @@ export class VolumeViewerElement extends HTMLElement {
 		if (!this.controller?.isDynamic) return;
 		const timeAxis = findTimeAxis(this.controller.meta.extra);
 		if (!timeAxis) return;
-		const sel: Selection = { ...this.controller.selection, [timeAxis.name]: frame };
+		const sel: Selection = {
+			...this.controller.selection,
+			[timeAxis.name]: frame,
+		};
 		this.controller.setSelection(sel);
 		this.toolbar.selection = sel;
 		this.toolbar.buffering = !this.controller.isSelectionResident(sel);
@@ -530,7 +542,8 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar.motionCapabilities = {
 			orbit: this.block.volume3dViewportIds.length > 0,
 			slice:
-				this.block.orthoViewportIds.length > 0 && this.block.getSliceCount() > 1,
+				this.block.orthoViewportIds.length > 0 &&
+				this.block.getSliceCount() > 1,
 		};
 	}
 
@@ -548,22 +561,18 @@ export class VolumeViewerElement extends HTMLElement {
 			this.axisOffsets[detail.name] = detail.value - prim;
 		}
 		this.block.getRenderingEngine().render();
+		this.emitState();
 	}
 
 	/** Cornerstone viewport canvases, positioned within the composed frame. */
-	private composeLayers(
-		stageRect: DOMRect,
-		scale: number,
-	): CanvasLayer[] {
+	private composeLayers(stageRect: DOMRect, scale: number): CanvasLayer[] {
 		const engine = this.block.getRenderingEngine();
 		const layers: CanvasLayer[] = [];
 		const dividerFrac = this.block.comparisonEnabled
 			? this.block.getDividerPosition() / 100
 			: 1;
 		for (const cell of this.block.getCells()) {
-			const primary = engine
-				.getViewport(cell.primaryViewportId)
-				?.getCanvas?.();
+			const primary = engine.getViewport(cell.primaryViewportId)?.getCanvas?.();
 			if (primary) {
 				const r = primary.getBoundingClientRect();
 				const dx = (r.left - stageRect.left) * scale;
@@ -698,6 +707,78 @@ export class VolumeViewerElement extends HTMLElement {
 		a.rel = "noopener";
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(url), 10_000);
+	}
+
+	// ─── State snapshot / restore (phase 5) ─────────────────────────────────
+
+	/**
+	 * A portable snapshot of what is on screen — the input to `StateCodec` and
+	 * the thing that lets an exported notebook page reopen on the same slice,
+	 * window and divider. Camera pose is deliberately omitted (see ViewerState).
+	 */
+	getState(): ViewerState {
+		const state: ViewerState = {
+			version: 1,
+			layout: this.layout,
+			selection: this.controller?.isDynamic
+				? { ...this.controller.selection }
+				: {},
+			representation: this.controller?.representation ?? "magnitude",
+		};
+		if (this.controller) state.voi = { ...this.controller.voiRange };
+		if (this.block.comparisonEnabled) {
+			state.divider = this.block.getDividerPosition();
+			if (this.links) state.links = structuredClone(this.links);
+			if (this.comparisonController?.isDynamic)
+				state.comparisonSelection = { ...this.comparisonController.selection };
+		}
+		state.playback = { fps: this.toolbar.fps, loop: this.toolbar.loop };
+		return state;
+	}
+
+	/** Best-effort restore. Missing pieces (no comparison, no time axis) are skipped. */
+	async applyState(state: ViewerState): Promise<void> {
+		if (state.layout !== this.layout) this.setLayout(state.layout);
+		if (state.playback) {
+			this.toolbar.fps = state.playback.fps;
+			this.toolbar.loop = state.playback.loop;
+			this.driver.configure(state.playback);
+		}
+		if (
+			this.controller &&
+			state.representation !== this.controller.representation
+		)
+			await this.applyRepresentation(state.representation);
+		if (this.controller?.isDynamic && state.selection)
+			await this.applySelection(state.selection);
+		if (this.block.comparisonEnabled) {
+			if (typeof state.divider === "number")
+				this.block.setDividerPosition(state.divider);
+			if (state.links && this.links) {
+				const next: Links = structuredClone(state.links);
+				this.links = next;
+				this.linkManager?.setPolicy("camera", next.camera);
+				this.linkManager?.setPolicy("voi", next.voi);
+				this.toolbar.links = { ...next };
+			}
+			if (state.comparisonSelection && this.comparisonController?.isDynamic) {
+				this.comparisonController.setSelection(state.comparisonSelection);
+				this.toolbar.comparisonSelection = { ...state.comparisonSelection };
+				this.block.getRenderingEngine().render();
+			}
+		}
+		this.emitState();
+	}
+
+	/** Fired after any state-affecting interaction; the widget bridges it to the kernel. */
+	private emitState(): void {
+		this.dispatchEvent(
+			new CustomEvent<ViewerState>("vv-state-change", {
+				detail: this.getState(),
+				bubbles: true,
+				composed: true,
+			}),
+		);
 	}
 
 	get currentController(): VolumeController | null {

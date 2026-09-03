@@ -15,6 +15,7 @@
   "customElements": "custom-elements.json",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && vite build",
+    "build:widget": "vite build -c vite.widget.config.ts",
     "analyze": "custom-elements-manifest analyze",
     "test": "vitest run --project unit",
     "test:watch": "vitest",

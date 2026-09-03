@@ -30,6 +30,7 @@ export default defineConfig({
 				phase3DividerSweep: example("phase3-divider-sweep"),
 				phase3DualTime: example("phase3-dual-time"),
 				phase3Orbit: example("phase3-orbit"),
+				phase5Notebook: example("phase5-notebook"),
 			},
 		},
 	},

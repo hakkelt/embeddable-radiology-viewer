@@ -1,10 +1,11 @@
 export type {
 	LayoutConfig,
-	ToolConfig,
 	Representation,
 	Selection,
-	VolumeSource,
+	ToolConfig,
+	ViewerState,
 	VolumeMeta,
+	VolumeSource,
 } from "@volview/core";
 export * from "./toolbar/axisControls";
 export * from "./toolbar/compareControls";

@@ -687,7 +687,51 @@ Deviations from the original plan:
 
 ---
 
-## Phase 5 — Python notebooks
+## Phase 5 — Python notebooks  ✅ done 2026-09-03
+
+Built as `@volview/core/state` (`StateCodec`) + a real `KernelSource` + a single-file `@volview/ui` widget
+bundle + `packages/notebook-py` (the `volview` PyPI package).
+
+- **`StateCodec`** — `packages/core/src/state/StateCodec.ts`. `ViewerState` (layout, selection,
+  representation, voi, divider, links, comparisonSelection, playback) ↔ JSON, plus `encodeStateToParam`/
+  `decodeStateFromParam` (URL-safe base64) for deep links. `migrate()` validates and fills defaults;
+  camera pose is deliberately excluded (not stable across cornerstone versions). 9 unit tests.
+- **`KernelSource`** — now implemented over a host-agnostic `KernelComm` interface (`request(payload,
+  {signal})` → `{ data, buffers }`); core never imports anywidget. Lazy per-slab, honours `z`/`level`,
+  omits `repr` when it ships complex. 6 unit tests.
+- **`<volume-viewer>` state API** — `getState()` / `applyState()` / a `vv-state-change` event fired after
+  every state-affecting interaction. The widget bridges the event to a `_state` traitlet and back.
+- **Single-file bundle** — `packages/ui/vite.widget.config.ts` → `packages/notebook-py/src/volview/static/
+  widget.js` (one file, ~2.3 MB / 523 kB gzip). `inlineDynamicImports`, `assetsInlineLimit: Infinity`, and
+  an `assertSingleFile` plugin that fails the build if rollup emits a second file. The stray
+  `assets/computeWorker-*.js` the spike predicted **did** appear — an `inlineComputeWorker` plugin swaps
+  cornerstone's `new URL(…, import.meta.url)` worker for a `?worker&inline` blob. Verified: zero
+  `import.meta.url` in the output, only `new Worker(<blobURL>)`.
+- **`packages/notebook-py`** — hatchling + a `hatch_build.py` hook that runs `pnpm --filter @volview/ui
+  build:widget` (skippable with `VOLVIEW_SKIP_JS_BUILD=1`). `_encode.py` maps a NumPy array to
+  `VolumeMeta` + a gzip/base64 inline payload, F-order (`x` fastest … extra last) matching
+  `model/group.ts`, complex interleaved `[re, im]`. Embed policy `auto`/`True`/`False`/`preview` with the
+  measured-size warning. `_widget.py` is the `anywidget.AnyWidget` with the `view(...)` entry point and an
+  `on_msg` slab server for kernel mode. 15 pytest tests (encode stride/complex/embed, widget config,
+  kernel-mode round trip, **static export**).
+- **Static export** — `tests/test_static_export.py`: nbclient executes a notebook, nbconvert → standalone
+  HTML, Playwright opens it over `file://` with no kernel and asserts `<volume-viewer>` mounts from the
+  embedded state and cornerstone initialises a renderer. Passes in ~9 s.
+- **Playground** — `apps/playground/examples/phase5-notebook` renders the inline path and the kernel path
+  (fake in-page `KernelComm`) as two `<volume-viewer>`s on one page; both paint, the kernel side lazily
+  fetches per-z slabs, and `StateCodec` round-trips the left viewer's state on every echo step. Driven
+  live in a browser.
+
+Verified: core 76/76 unit tests, ui typecheck + all five package builds clean, playground typecheck +
+build clean, notebook-py 15/15 pytest green.
+
+**Open risks carried forward:**
+- **anywidget/ipywidgets manager is still CDN-loaded.** The `widget.js` bundle is genuinely single-file,
+  but `nbconvert`'s HTML embeds the widget *manager* from jsdelivr and anywidget's own runtime falls back
+  to `cdn.jsdelivr.net`. A fully air-gapped export would need those vendored — not done here.
+- **VS Code notebooks** remain unverified (unchanged from the spec).
+
+### Original plan
 
 - `packages/notebook-py`, anywidget, rides the ipywidgets comm protocol (raw Jupyter comms would need a
   frontend extension; ipywidgets is already installed everywhere).

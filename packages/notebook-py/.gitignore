@@ -1,0 +1,10 @@
+.venv/
+dist/
+# built by packages/ui (vite.widget.config.ts, emptyOutDir wipes this dir)
+src/volview/static/
+
+build/
+*.egg-info/
+__pycache__/
+.pytest_cache/
+exported_probe.html
