@@ -91,6 +91,14 @@ export class ProjectionWorkerPool {
    * `samples` is transferred (not copied) whenever `transferable` is true —
    * the copy, not the transfer, dominates the round trip, so give up
    * ownership whenever the caller can.
+   *
+   * `samples` may itself be a *view* onto a larger backing buffer (e.g. one
+   * group's slice of a multi-group InlineSource buffer) — `.buffer` on a
+   * TypedArray ignores byteOffset/length and names the *entire* backing
+   * ArrayBuffer, so sending it as-is would leak neighbouring groups' data
+   * into the worker and, if transferred, detach the shared buffer out from
+   * under every other view onto it. Always hand the worker a right-sized
+   * copy; only the copy's buffer is ever transferred.
    */
   async project(samples: Float32Array, repr: Representation, transferable = false): Promise<Float32Array> {
     const voxelCount = samples.length >> 1;
@@ -99,11 +107,11 @@ export class ProjectionWorkerPool {
     }
     const worker = this.ensureWorker();
     const id = this.nextId++;
-    const buffer = samples.buffer;
+    const copy = samples.slice();
     return new Promise<Float32Array>((resolve) => {
       this.pending.set(id, resolve);
-      const transfer = transferable ? [buffer] : [];
-      worker.postMessage({ id, repr, samples: buffer }, transfer as Transferable[]);
+      const transfer = transferable ? [copy.buffer] : [];
+      worker.postMessage({ id, repr, samples: copy.buffer }, transfer as Transferable[]);
     });
   }
 
