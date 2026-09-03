@@ -62,6 +62,20 @@ def test_embed_auto_falls_back_to_kernel_when_large(monkeypatch):
     assert enc.base64 is None and enc.encoding is None
 
 
+def test_embed_auto_skips_gzip_above_the_raw_ceiling(monkeypatch):
+    monkeypatch.setattr("volview._encode.EMBED_AUTO_RAW_CEILING", 8)
+    calls = []
+    real_compress = __import__("gzip").compress
+    monkeypatch.setattr(
+        "volview._encode.gzip.compress",
+        lambda *a, **k: (calls.append(1), real_compress(*a, **k))[1],
+    )
+    arr = np.zeros((16, 16, 16), dtype=np.uint16)
+    enc = encode(arr, dims=[], embed="auto")
+    assert enc.base64 is None
+    assert calls == []  # never gzipped
+
+
 def test_embed_true_warns_but_still_embeds(monkeypatch):
     monkeypatch.setattr("volview._encode.EMBED_WARN_BYTES", 8)
     arr = np.zeros((16, 16, 16), dtype=np.uint16)

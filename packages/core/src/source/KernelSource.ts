@@ -61,12 +61,20 @@ export class KernelSource implements VolumeSource {
 	getMeta(): Promise<VolumeMeta> {
 		if (this.meta) return Promise.resolve(this.meta);
 		if (!this.metaPromise) {
-			this.metaPromise = this.comm.request({ op: "getMeta" }).then((res) => {
-				const meta = res.data.meta as VolumeMeta | undefined;
-				if (!meta) throw new Error("kernel getMeta returned no meta");
-				this.meta = meta;
-				return meta;
-			});
+			this.metaPromise = this.comm
+				.request({ op: "getMeta" })
+				.then((res) => {
+					const meta = res.data.meta as VolumeMeta | undefined;
+					if (!meta) throw new Error("kernel getMeta returned no meta");
+					this.meta = meta;
+					return meta;
+				})
+				.catch((err) => {
+					// Do not cache a transient failure — the next call must retry
+					// rather than replay this rejection forever.
+					this.metaPromise = null;
+					throw err;
+				});
 		}
 		return this.metaPromise;
 	}

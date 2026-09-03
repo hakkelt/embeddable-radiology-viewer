@@ -244,6 +244,34 @@ export class Block {
 		}
 	}
 
+	/** The live VOI (window/level) of the primary viewport — what the user set with the WindowLevel tool, not the metadata default. */
+	getPrimaryVoi(): VOIRange | undefined {
+		if (!this.renderingEngine) return undefined;
+		const cell = this.cells[0];
+		if (!cell) return undefined;
+		const viewport = this.renderingEngine.getViewport(cell.primaryViewportId) as
+			| Types.IVolumeViewport
+			| undefined;
+		const voiRange = viewport?.getProperties?.()?.voiRange;
+		return voiRange &&
+			typeof voiRange.lower === "number" &&
+			typeof voiRange.upper === "number"
+			? { lower: voiRange.lower, upper: voiRange.upper }
+			: undefined;
+	}
+
+	/** Apply a VOI to every primary viewport without re-attaching the volume (cheap; no GPU re-upload). */
+	setPrimaryVoi(voiRange: VOIRange): void {
+		if (!this.renderingEngine) return;
+		for (const cell of this.cells) {
+			const viewport = this.renderingEngine.getViewport(cell.primaryViewportId);
+			if (viewport && "setProperties" in viewport) {
+				(viewport as Types.IVolumeViewport).setProperties({ voiRange });
+				viewport.render();
+			}
+		}
+	}
+
 	// ─── Comparison (phase 2) ────────────────────────────────────────────────
 
 	get comparisonEnabled(): boolean {

@@ -149,6 +149,8 @@ export class VolumeViewerElement extends HTMLElement {
 
 	disconnectedCallback(): void {
 		this.comparisonGen++;
+		if (this.statePending) cancelAnimationFrame(this.statePending);
+		this.statePending = 0;
 		this.driver.pause();
 		this.toolBinding.destroyAllToolGroups();
 		this.linkManager?.destroy();
@@ -725,7 +727,10 @@ export class VolumeViewerElement extends HTMLElement {
 				: {},
 			representation: this.controller?.representation ?? "magnitude",
 		};
-		if (this.controller) state.voi = { ...this.controller.voiRange };
+		// The live window/level the user set with the WindowLevel tool, falling
+		// back to the representation's default range only before the viewport exists.
+		if (this.controller)
+			state.voi = this.block.getPrimaryVoi() ?? { ...this.controller.voiRange };
 		if (this.block.comparisonEnabled) {
 			state.divider = this.block.getDividerPosition();
 			if (this.links) state.links = structuredClone(this.links);
@@ -751,6 +756,7 @@ export class VolumeViewerElement extends HTMLElement {
 			await this.applyRepresentation(state.representation);
 		if (this.controller?.isDynamic && state.selection)
 			await this.applySelection(state.selection);
+		if (state.voi && this.controller) this.block.setPrimaryVoi(state.voi);
 		if (this.block.comparisonEnabled) {
 			if (typeof state.divider === "number")
 				this.block.setDividerPosition(state.divider);
@@ -770,15 +776,25 @@ export class VolumeViewerElement extends HTMLElement {
 		this.emitState();
 	}
 
-	/** Fired after any state-affecting interaction; the widget bridges it to the kernel. */
+	private statePending = 0;
+
+	/**
+	 * Fired after any state-affecting interaction; the widget bridges it to the
+	 * kernel. Coalesced to one event per frame so a slider drag (per-pointermove
+	 * `@input`) does not snapshot + serialize on every frame.
+	 */
 	private emitState(): void {
-		this.dispatchEvent(
-			new CustomEvent<ViewerState>("vv-state-change", {
-				detail: this.getState(),
-				bubbles: true,
-				composed: true,
-			}),
-		);
+		if (this.statePending) return;
+		this.statePending = requestAnimationFrame(() => {
+			this.statePending = 0;
+			this.dispatchEvent(
+				new CustomEvent<ViewerState>("vv-state-change", {
+					detail: this.getState(),
+					bubbles: true,
+					composed: true,
+				}),
+			);
+		});
 	}
 
 	get currentController(): VolumeController | null {

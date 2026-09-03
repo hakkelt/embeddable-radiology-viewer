@@ -698,9 +698,15 @@ bundle + `packages/notebook-py` (the `volview` PyPI package).
   camera pose is deliberately excluded (not stable across cornerstone versions). 9 unit tests.
 - **`KernelSource`** — now implemented over a host-agnostic `KernelComm` interface (`request(payload,
   {signal})` → `{ data, buffers }`); core never imports anywidget. Lazy per-slab, honours `z`/`level`,
-  omits `repr` when it ships complex. 6 unit tests.
+  omits `repr` when it ships complex. A failed `getMeta` is **not** cached — the next call retries rather
+  than replaying the rejection. 7 unit tests.
 - **`<volume-viewer>` state API** — `getState()` / `applyState()` / a `vv-state-change` event fired after
-  every state-affecting interaction. The widget bridges the event to a `_state` traitlet and back.
+  every state-affecting interaction. `getState().voi` is the **live** window/level read from the primary
+  viewport (`Block.getPrimaryVoi`), and `applyState` restores it via `Block.setPrimaryVoi` (no GPU
+  re-upload); it falls back to the representation's default range only before the viewport exists.
+  `vv-state-change` is `requestAnimationFrame`-coalesced so a slider drag emits once per frame, not once
+  per pointermove. The widget bridges the event to a `_state` traitlet and back, deduping its own writes
+  (`change:_state` fires synchronously on a local `set`) and debouncing the `save_changes` sync ~80 ms.
 - **Single-file bundle** — `packages/ui/vite.widget.config.ts` → `packages/notebook-py/src/volview/static/
   widget.js` (one file, ~2.3 MB / 523 kB gzip). `inlineDynamicImports`, `assetsInlineLimit: Infinity`, and
   an `assertSingleFile` plugin that fails the build if rollup emits a second file. The stray
@@ -711,9 +717,10 @@ bundle + `packages/notebook-py` (the `volview` PyPI package).
   build:widget` (skippable with `VOLVIEW_SKIP_JS_BUILD=1`). `_encode.py` maps a NumPy array to
   `VolumeMeta` + a gzip/base64 inline payload, F-order (`x` fastest … extra last) matching
   `model/group.ts`, complex interleaved `[re, im]`. Embed policy `auto`/`True`/`False`/`preview` with the
-  measured-size warning. `_widget.py` is the `anywidget.AnyWidget` with the `view(...)` entry point and an
-  `on_msg` slab server for kernel mode. 15 pytest tests (encode stride/complex/embed, widget config,
-  kernel-mode round trip, **static export**).
+  measured-size warning; `auto` skips the transpose-copy + gzip for a volume whose decoded size exceeds
+  `EMBED_AUTO_RAW_CEILING` (256 MB) and goes straight to kernel-only. `_widget.py` is the
+  `anywidget.AnyWidget` with the `view(...)` entry point and an `on_msg` slab server for kernel mode.
+  16 pytest tests (encode stride/complex/embed, widget config, kernel-mode round trip, **static export**).
 - **Static export** — `tests/test_static_export.py`: nbclient executes a notebook, nbconvert → standalone
   HTML, Playwright opens it over `file://` with no kernel and asserts `<volume-viewer>` mounts from the
   embedded state and cornerstone initialises a renderer. Passes in ~9 s.
@@ -722,8 +729,15 @@ bundle + `packages/notebook-py` (the `volview` PyPI package).
   fetches per-z slabs, and `StateCodec` round-trips the left viewer's state on every echo step. Driven
   live in a browser.
 
-Verified: core 76/76 unit tests, ui typecheck + all five package builds clean, playground typecheck +
-build clean, notebook-py 15/15 pytest green.
+Verified: core 77/77 unit tests, ui typecheck + all five package builds clean, playground typecheck +
+build clean, notebook-py 16/16 pytest green. A `/code-review` pass (medium) followed the initial build;
+seven findings were fixed in the same phase (see git history): `getState().voi` recorded the metadata
+default instead of the live window/level and `applyState` never restored it; the widget's `_state` write
+echoed synchronously into a full `applyState`; `vv-state-change` + the `save_changes` sync fired once per
+pointermove during a slider drag; `KernelSource.getMeta` cached a transient rejection forever;
+`encode(embed="auto")` copied and gzipped a multi-GB array before deciding it was too big to inline; the
+comm bridge read `DataView.buffer` ignoring `byteOffset`/`byteLength`; and `_widget.py` carried a dead
+`_RESERVED_TIME` constant.
 
 **Open risks carried forward:**
 - **anywidget/ipywidgets manager is still CDN-loaded.** The `widget.js` bundle is genuinely single-file,

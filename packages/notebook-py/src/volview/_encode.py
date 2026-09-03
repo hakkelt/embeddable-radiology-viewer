@@ -37,6 +37,18 @@ _REAL_DTYPES = {
 
 EMBED_WARN_BYTES = 10 * 1024 * 1024
 
+# `embed="auto"` never inlines a volume whose *decoded* payload exceeds this,
+# regardless of how well it gzips: InlineSource holds the decoded buffer
+# resident in the page, so a highly compressible multi-GB array would still
+# blow the browser. Above this the gzip pass is skipped entirely and the
+# volume is served from the kernel.
+EMBED_AUTO_RAW_CEILING = 256 * 1024 * 1024
+
+
+def _wire_nbytes(arr: np.ndarray, is_complex: bool, wire_dtype) -> int:
+    per = 8 if is_complex else np.dtype(wire_dtype).itemsize
+    return int(arr.size) * per
+
 
 @dataclass
 class EncodedVolume:
@@ -173,6 +185,14 @@ def encode(
         )
 
     if embed is False:
+        return EncodedVolume(meta, None, None, delivers_complex, arr)
+
+    # Cheap pre-check: skip the full transposed copy + gzip of a volume that
+    # `auto` could never inline anyway.
+    if (
+        embed == "auto"
+        and _wire_nbytes(arr, is_complex, wire_dtype) > EMBED_AUTO_RAW_CEILING
+    ):
         return EncodedVolume(meta, None, None, delivers_complex, arr)
 
     raw_bytes = _flatten(arr, is_complex, wire_dtype)
