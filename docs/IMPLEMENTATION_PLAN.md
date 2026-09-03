@@ -794,7 +794,30 @@ NumPy; `view()` displays whatever array it is handed.
 
 ---
 
-## Phase 6 — server backing
+## Phase 6 — server backing  ✅ done 2026-09-03
+
+Built as `HttpSource` (`packages/core/src/source/`) + `packages/server` (the `volview-server`
+FastAPI package). `HttpSource` is a fetch-based `VolumeSource` over the namespaced slab API —
+`sel.<axis>=<i>`, `z` single or `a-b` range, `repr`, `level` — with meta cached and retried
+after a transient failure (same contract as `KernelSource`), `AbortSignal` and a `Priority`
+header + `fetch` priority hint carrying the `Prefetcher`'s tiers, and `slabByteLength` doing a
+`HEAD` for client-side budgeting. `packages/server` is `create_app(store)` over an `ArrayVolume`
+(F-order slabs, complex interleaved `[re, im]`, per-`repr` projection, `level` pyramid by
+`2**level` spatial striding), a pluggable `VolumeStore`, and a `volview-server` demo script with
+`ct` / `mese` / `raw` synthetic volumes. An unknown axis, an out-of-range index or a bad `repr`
+is a 400, never a silent index 0. A non-complex volume's slab is always float32 (the contract
+`KernelSource`, `HttpSource` and `notebook-py` all share); `meta.dtype` still reports source
+precision.
+
+Verified: 9 new core unit tests (`HttpSource.test.ts`, stubbed `fetch` — URL construction,
+retry, view dtype, abort, HEAD) + 12 pytest (`test_api.py` — stride, complex, projection,
+400s, HEAD, z-range, level); core 86/86 green, core + ui + playground typecheck and build
+clean. `apps/playground/examples/phase6-server` (two viewers on one page, `ct` + `raw` over
+HTTP) driven live in a browser against the running server — lazy per-z slab fetches with
+namespaced params, complex delivered without `repr`, plain 3D `ct` renders with no dimension
+controls.
+
+### Original plan
 
 `packages/server`, fresh. FastAPI is fine (matches `dataServer`'s stack) but shares no code.
 
@@ -821,7 +844,37 @@ full-resolution slab arrives. Test under throttled network, not just localhost.
 
 ---
 
-## Phase 7 — Julia
+## Phase 7 — Julia  ✅ done 2026-09-03
+
+Checked: **no `AnyWidget.jl` in the General registry**, so the shim talks the ipywidgets wire
+protocol directly. Built as `packages/notebook-jl` (`VolView.jl`):
+
+- **`src/encode.jl`** — the Julia twin of `notebook-py/_encode.py`. Julia is column-major, so an
+  `(X, Y, Z, extra...)` array's memory order already *is* the x-fastest F-order buffer; complex
+  is `reinterpret(Float32, vec(ComplexF32.(A)))` (component fastest). `embed` `auto`/`true`/
+  `false`/`preview` with the same 10 MB warn / 256 MB auto-ceiling thresholds, and `slab_bytes`
+  for the kernel-mode server (real → float32, complex → interleaved or projected).
+- **`src/widget.jl`** — an `IJulia.CommManager.Comm` on target `jupyter.widget` carrying the
+  anywidget model state (`_model_module: "anywidget"`, `_esm` = the bundle text, `_config`,
+  `_state`). Handles `request_state` / `update` (tracks `_state` for static export) / `custom`
+  (the `getMeta` + `getSlab` binary slab server, byte-for-byte the `_handle_msg` logic).
+  `Base.show(::MIME"application/vnd.jupyter.widget-view+json")` opens the comm and emits the
+  view model id. Bundle located via `ENV["VOLVIEW_WIDGET_JS"]` → `assets/widget.js` (vendored
+  by `deps/build.jl`) → the `notebook-py` static tree.
+- **`src/VolView.jl`** — `view(array; dims, spacing, …, compare, split, links, embed)`, same
+  surface as the Python `view()`. `Base` also exports `view`, so callers use `VolView.view` or
+  `import VolView: view`.
+- **`test/runtests.jl`** — 45 assertions / 13 testsets, all green under Julia 1.12: F-order
+  stride, declared extra-axis order, complex interleave, value ranges, embed policy, preview
+  downsample, `slab_bytes` group/z/repr, and `view` building config/state/sides without opening
+  a comm.
+
+The frontend half is still anywidget's own runtime — a notebook host needs `anywidget`
+installed. That, and VS Code notebooks, are the open risks (unchanged from phase 5). A live
+IJulia-in-Jupyter round trip was not run (no Jupyter frontend on this machine); the wire
+protocol mirrors the verified phase-5 Python path message-for-message.
+
+### Original plan
 
 `IJulia.Comm` shim (~300 lines) speaking the same ipywidgets protocol, reusing the phase-5 frontend bundle
 unchanged. `HTTP.jl` as fallback — with the caveat that a localhost port fails in Colab and some remote Lab
