@@ -23,7 +23,10 @@ const complexMeta: VolumeMeta = {
 
 /** A fetch stub that records every call and answers by URL. */
 function stubFetch(
-	responder: (url: string, init?: RequestInit) => Partial<Response> & {
+	responder: (
+		url: string,
+		init?: RequestInit,
+	) => Partial<Response> & {
 		ok?: boolean;
 	},
 ) {
@@ -61,7 +64,9 @@ describe("HttpSource", () => {
 		let n = 0;
 		const { impl } = stubFetch(() => {
 			n++;
-			return n === 1 ? { ok: false, status: 503 } : { json: async () => realMeta };
+			return n === 1
+				? { ok: false, status: 503 }
+				: { json: async () => realMeta };
 		});
 		const src = new HttpSource("http://h", "v", {
 			deliversComplex: false,
@@ -130,9 +135,9 @@ describe("HttpSource", () => {
 			deliversComplex: false,
 			fetchImpl: impl,
 		});
-		await expect(
-			src.getSlab({ sel: { echo: 9, channel: 0 } }),
-		).rejects.toThrow(/out-of-range/);
+		await expect(src.getSlab({ sel: { echo: 9, channel: 0 } })).rejects.toThrow(
+			/out-of-range/,
+		);
 		expect(calls).toHaveLength(1); // meta only, no slab request
 	});
 
@@ -152,9 +157,9 @@ describe("HttpSource", () => {
 		});
 		const ac = new AbortController();
 		ac.abort();
-		await expect(
-			src.getSlab({ sel: {}, signal: ac.signal }),
-		).rejects.toThrow(/abort/i);
+		await expect(src.getSlab({ sel: {}, signal: ac.signal })).rejects.toThrow(
+			/abort/i,
+		);
 	});
 
 	it("sends a Priority header and fetch priority hint for tiered requests", async () => {
