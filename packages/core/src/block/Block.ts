@@ -65,6 +65,25 @@ export function mapOrientation(vt: ViewportType): Enums.OrientationAxis {
 	}
 }
 
+/** Rotate vector `v` about unit-ish `axis` by `rad` (Rodrigues' formula). */
+function rotateAboutAxis(v: Point3, axis: Point3, rad: number): Point3 {
+	const len = Math.hypot(axis[0], axis[1], axis[2]) || 1;
+	const k: Point3 = [axis[0] / len, axis[1] / len, axis[2] / len];
+	const cos = Math.cos(rad);
+	const sin = Math.sin(rad);
+	const dot = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+	const cross: Point3 = [
+		k[1] * v[2] - k[2] * v[1],
+		k[2] * v[0] - k[0] * v[2],
+		k[0] * v[1] - k[1] * v[0],
+	];
+	return [
+		v[0] * cos + cross[0] * sin + k[0] * dot * (1 - cos),
+		v[1] * cos + cross[1] * sin + k[1] * dot * (1 - cos),
+		v[2] * cos + cross[2] * sin + k[2] * dot * (1 - cos),
+	];
+}
+
 let blockSeq = 0;
 
 /**
@@ -314,6 +333,109 @@ export class Block {
 					(viewport as Types.IVolumeViewport).setProperties({ voiRange });
 				viewport.render();
 			}
+		}
+	}
+
+	// ─── Motion helpers (phase 3) ───────────────────────────────────────────
+
+	/** Viewport ids of every 3D cell — the ones an orbit track drives. */
+	get volume3dViewportIds(): string[] {
+		return this.cells
+			.filter((c) => c.viewportType === "3d")
+			.map((c) => c.primaryViewportId);
+	}
+
+	/** Viewport ids of every 2D (orthographic) cell — the ones a slice cine drives. */
+	get orthoViewportIds(): string[] {
+		return this.cells
+			.filter((c) => c.viewportType !== "3d")
+			.map((c) => c.primaryViewportId);
+	}
+
+	private orbitBaseline: Map<string, Types.ICamera> | null = null;
+
+	/** Capture the current camera of every 3D viewport as the orbit's zero. */
+	beginOrbit(): void {
+		if (!this.renderingEngine) return;
+		this.orbitBaseline = new Map();
+		for (const id of this.volume3dViewportIds) {
+			const vp = this.renderingEngine.getViewport(id) as
+				| Types.IVolumeViewport
+				| undefined;
+			if (vp) this.orbitBaseline.set(id, { ...vp.getCamera() });
+		}
+	}
+
+	/**
+	 * Orbit every 3D viewport `degrees` about its view-up axis, measured from
+	 * the pose captured by {@link beginOrbit}. Per the `dual-3d` spike a camera
+	 * move issues zero texture uploads, so a full turn is cheap.
+	 */
+	orbitTo(degrees: number): void {
+		if (!this.renderingEngine || !this.orbitBaseline) return;
+		const rad = (degrees * Math.PI) / 180;
+		for (const [id, base] of this.orbitBaseline) {
+			const vp = this.renderingEngine.getViewport(id) as
+				| Types.IVolumeViewport
+				| undefined;
+			if (!vp || !base.position || !base.focalPoint || !base.viewUp) continue;
+			const f = base.focalPoint;
+			const rel: Point3 = [
+				base.position[0] - f[0],
+				base.position[1] - f[1],
+				base.position[2] - f[2],
+			];
+			const rotated = rotateAboutAxis(rel, base.viewUp, rad);
+			vp.setCamera({
+				...base,
+				position: [f[0] + rotated[0], f[1] + rotated[1], f[2] + rotated[2]],
+			});
+			vp.render();
+		}
+	}
+
+	/** Restore every 3D viewport to the pose {@link beginOrbit} captured, then drop the baseline. */
+	endOrbit(): void {
+		if (this.renderingEngine && this.orbitBaseline) {
+			for (const [id, base] of this.orbitBaseline) {
+				const vp = this.renderingEngine.getViewport(id) as
+					| Types.IVolumeViewport
+					| undefined;
+				if (!vp) continue;
+				vp.setCamera({ ...base });
+				vp.render();
+			}
+		}
+		this.orbitBaseline = null;
+	}
+
+	/** Number of slices in the first orthographic viewport, or 1. */
+	getSliceCount(): number {
+		const id = this.orthoViewportIds[0];
+		if (!id || !this.renderingEngine) return 1;
+		const vp = this.renderingEngine.getViewport(id) as
+			| (Types.IVolumeViewport & { getNumberOfSlices?: () => number })
+			| undefined;
+		return Math.max(1, vp?.getNumberOfSlices?.() ?? 1);
+	}
+
+	/** Jump every orthographic viewport to absolute slice `index`. */
+	setSliceIndex(index: number): void {
+		if (!this.renderingEngine) return;
+		for (const id of this.orthoViewportIds) {
+			const vp = this.renderingEngine.getViewport(id) as
+				| (Types.IVolumeViewport & {
+						getNumberOfSlices?: () => number;
+						getCurrentImageIdIndex?: () => number;
+						scroll?: (delta: number) => void;
+				  })
+				| undefined;
+			if (!vp) continue;
+			const count = vp.getNumberOfSlices?.() ?? 1;
+			const target = Math.max(0, Math.min(count - 1, Math.round(index)));
+			const current = vp.getCurrentImageIdIndex?.() ?? 0;
+			if (vp.scroll && target !== current) vp.scroll(target - current);
+			vp.render();
 		}
 	}
 

@@ -10,7 +10,8 @@
     "spikes": "node scripts/run-spikes.mjs",
     "spikes:widget": "vite build -c vite.widget.config.ts",
     "spikes:notebook": "pnpm spikes:widget && node scripts/run-notebook-spike.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@cornerstonejs/core": "catalog:",

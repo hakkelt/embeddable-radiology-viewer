@@ -1,7 +1,9 @@
 import {
+	type AnimationTrack,
 	isComplexDtype,
 	type LinkPolicy,
 	type Links,
+	type LoopMode,
 	type Representation,
 	type Selection,
 	type VolumeMeta,
@@ -16,6 +18,18 @@ export interface LinkChangeDetail {
 	policy: LinkPolicy;
 }
 export type ClearDiffDetail = "camera" | "voi" | { axis: string };
+
+export interface RecordDetail {
+	track: AnimationTrack;
+	format: "apng" | "webm";
+}
+
+export type ExportTrackKind = "axis" | "split" | "slice" | "orbit";
+
+export interface ComparisonSelectionDetail {
+	name: string;
+	value: number;
+}
 
 /**
  * The floating toolbar: Tools (host provides the buttons via slots in a
@@ -85,6 +99,25 @@ export class VolumeToolbar extends LitElement {
 	@property({ attribute: false }) selection: Selection = {};
 	@property({ attribute: false }) representation: Representation = "magnitude";
 	@property({ type: Boolean }) playing = false;
+	/** Set by the element during playback when the shown frame's slices are not yet resident. */
+	@property({ type: Boolean }) buffering = false;
+
+	// ─── Motion / export (phase 3) ────────────────────────────────────────
+	@property({ type: Number }) fps = 10;
+	@property({ attribute: false }) loop: LoopMode = "wrap";
+	/** Set true by the element while a recording runs; the Record button shows progress. */
+	@property({ type: Boolean }) recording = false;
+	/** 0–100. */
+	@property({ type: Number }) recordProgress = 0;
+	@property({ attribute: false }) exportFormat: "apng" | "webm" = "apng";
+	@property({ attribute: false }) exportTrackKind: ExportTrackKind = "axis";
+	/** Which non-axis motion tracks the current layout can drive — set by the element. */
+	@property({ attribute: false }) motionCapabilities: {
+		orbit?: boolean;
+		slice?: boolean;
+	} = {};
+	/** Comparison-side selection, for the dual time sliders under a split. */
+	@property({ attribute: false }) comparisonSelection: Selection = {};
 
 	// ─── Comparison (phase 2) ──────────────────────────────────────────────
 	/** Set by the element once a comparison source is attached; absent means "no compare available". */
@@ -178,6 +211,78 @@ export class VolumeToolbar extends LitElement {
 		);
 	}
 
+	private emitFpsChange(fps: number): void {
+		this.fps = fps;
+		this.dispatchEvent(
+			new CustomEvent<number>("vv-fps-change", {
+				detail: fps,
+				bubbles: true,
+				composed: true,
+			}),
+		);
+	}
+
+	private emitLoopChange(loop: LoopMode): void {
+		this.loop = loop;
+		this.dispatchEvent(
+			new CustomEvent<LoopMode>("vv-loop-change", {
+				detail: loop,
+				bubbles: true,
+				composed: true,
+			}),
+		);
+	}
+
+	private emitComparisonSelectionChange(name: string, value: number): void {
+		this.dispatchEvent(
+			new CustomEvent<ComparisonSelectionDetail>(
+				"vv-comparison-selection-change",
+				{ detail: { name, value }, bubbles: true, composed: true },
+			),
+		);
+	}
+
+	private emitRecord(): void {
+		const kind = this.effectiveTrackKind();
+		const track: AnimationTrack =
+			kind === "split"
+				? { kind: "split" }
+				: kind === "slice"
+					? { kind: "slice" }
+					: kind === "orbit"
+						? { kind: "orbit" }
+						: { kind: "axis", name: this.timeAxisName() ?? "time" };
+		this.dispatchEvent(
+			new CustomEvent<RecordDetail>("vv-record", {
+				detail: { track, format: this.exportFormat },
+				bubbles: true,
+				composed: true,
+			}),
+		);
+	}
+
+	private timeAxisName(): string | undefined {
+		const t = this.meta?.extra.find((d) => d.name.toLowerCase() === "time");
+		return t?.name;
+	}
+
+	/** Every track kind the current state can actually export, in menu order. */
+	private availableTrackKinds(): ExportTrackKind[] {
+		const kinds: ExportTrackKind[] = [];
+		if (this.timeAxisName()) kinds.push("axis");
+		if (this.comparisonMeta && this.compareActive) kinds.push("split");
+		if (this.motionCapabilities.slice) kinds.push("slice");
+		if (this.motionCapabilities.orbit) kinds.push("orbit");
+		return kinds;
+	}
+
+	/** The user's track preference, corrected for what is actually available. */
+	private effectiveTrackKind(): ExportTrackKind {
+		const kinds = this.availableTrackKinds();
+		if (kinds.includes(this.exportTrackKind)) return this.exportTrackKind;
+		return kinds[0] ?? "axis";
+	}
+
 	render() {
 		if (!this.meta) {
 			this.style.display = "none";
@@ -186,8 +291,13 @@ export class VolumeToolbar extends LitElement {
 		const plan = planDimensions(this.meta);
 		const showSignal = isComplexDtype(this.meta.dtype);
 		const showCompare = !!this.comparisonMeta;
+		const showExport = this.availableTrackKinds().length > 0;
 		const hasAnyGroup =
-			showSignal || plan.selectors.length > 0 || !!plan.player || showCompare;
+			showSignal ||
+			plan.selectors.length > 0 ||
+			!!plan.player ||
+			showCompare ||
+			showExport;
 
 		// `extra: []` (and a real dtype) must render as nothing — no empty
 		// pill, no disabled controls. Toggle the host itself, not just its
@@ -200,6 +310,56 @@ export class VolumeToolbar extends LitElement {
       ${plan.selectors.length > 0 ? this.renderDimensionsGroup(plan.selectors) : ""}
       ${plan.player ? this.renderPlaybackGroup(plan.player) : ""}
       ${showCompare ? this.renderCompareGroup() : ""}
+      ${showExport ? this.renderExportGroup() : ""}
+    `;
+	}
+
+	private renderExportGroup() {
+		const kind = this.effectiveTrackKind();
+		const labels: Record<ExportTrackKind, string> = {
+			axis: "time",
+			split: "divider",
+			slice: "slice",
+			orbit: "orbit",
+		};
+		return html`
+      <div class="group" data-group="export">
+        <span>Export</span>
+        <select
+          aria-label="Animation track"
+          .value=${kind}
+          ?disabled=${this.recording}
+          @change=${(e: Event) => {
+						this.exportTrackKind = (e.target as HTMLSelectElement)
+							.value as ExportTrackKind;
+					}}
+        >
+          ${this.availableTrackKinds().map(
+						(k) =>
+							html`<option value=${k} ?selected=${kind === k}>${labels[k]}</option>`,
+					)}
+        </select>
+        <select
+          aria-label="Export format"
+          .value=${this.exportFormat}
+          ?disabled=${this.recording}
+          @change=${(e: Event) => {
+						this.exportFormat = (e.target as HTMLSelectElement).value as
+							| "apng"
+							| "webm";
+					}}
+        >
+          <option value="apng">APNG</option>
+          <option value="webm">WebM</option>
+        </select>
+        <button
+          data-role="record"
+          ?disabled=${this.recording}
+          @click=${() => this.emitRecord()}
+        >
+          ${this.recording ? `${Math.round(this.recordProgress)}%` : "⏺ Record"}
+        </button>
+      </div>
     `;
 	}
 
@@ -251,10 +411,48 @@ export class VolumeToolbar extends LitElement {
 										: undefined,
 								),
 							)}
+              ${this.renderDualTimeSliders()}
             `
 						: ""
 				}
       </div>
+    `;
+	}
+
+	/**
+	 * The `dataClient2 FrameSelector` parity control: when both series carry a
+	 * `time` axis, a second slider for the comparison series plus a live
+	 * `timeDiff` readout. The 🔗/↔/⊘ button for the `time` axis (rendered above)
+	 * is the lock: `↔` holds the diff, `⊘` frees the two sliders entirely.
+	 */
+	private renderDualTimeSliders() {
+		const name = this.timeAxisName();
+		if (!name) return "";
+		const primDim = this.meta?.extra.find((d) => d.name === name);
+		const compDim = this.comparisonMeta?.extra.find((d) => d.name === name);
+		if (!primDim || !compDim) return "";
+		const prim = this.selection[name] ?? 0;
+		const comp = this.comparisonSelection[name] ?? 0;
+		const policy = this.links?.axes[name] ?? "linked";
+		return html`
+      <label title="Comparison series time" style="opacity:${policy === "linked" ? 0.5 : 1}">
+        <span>t₂</span>
+        <input
+          type="range"
+          aria-label="Comparison time"
+          min="0"
+          max=${compDim.size - 1}
+          ?disabled=${policy === "linked"}
+          .value=${String(comp)}
+          @input=${(e: Event) =>
+						this.emitComparisonSelectionChange(
+							name,
+							Number((e.target as HTMLInputElement).value),
+						)}
+        />
+        <span>${comp + 1} / ${compDim.size}</span>
+      </label>
+      <span title="Comparison minus primary frame">Δt ${comp - prim >= 0 ? "+" : ""}${comp - prim}</span>
     `;
 	}
 
@@ -356,6 +554,33 @@ export class VolumeToolbar extends LitElement {
           @input=${(e: Event) => this.emitSelectionChange(player.name, Number((e.target as HTMLInputElement).value))}
         />
         <span>${value + 1} / ${player.size}</span>
+        ${this.buffering ? html`<span data-role="buffering" title="Waiting for frames to load">⏳</span>` : ""}
+        <label title="Frames per second">
+          <input
+            type="number"
+            aria-label="Frames per second"
+            min="1"
+            max="60"
+            .value=${String(this.fps)}
+            @change=${(e: Event) => {
+							const v = Math.max(
+								1,
+								Math.min(60, Number((e.target as HTMLInputElement).value) || 10),
+							);
+							this.emitFpsChange(v);
+						}}
+          />
+          <span>fps</span>
+        </label>
+        <select
+          aria-label="Loop mode"
+          .value=${this.loop}
+          @change=${(e: Event) => this.emitLoopChange((e.target as HTMLSelectElement).value as LoopMode)}
+        >
+          <option value="wrap" ?selected=${this.loop === "wrap"}>wrap</option>
+          <option value="pingpong" ?selected=${this.loop === "pingpong"}>ping-pong</option>
+          <option value="once" ?selected=${this.loop === "once"}>once</option>
+        </select>
       </div>
     `;
 	}

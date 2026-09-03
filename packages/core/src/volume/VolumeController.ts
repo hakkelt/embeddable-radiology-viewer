@@ -411,6 +411,55 @@ export class VolumeController {
 		this.enqueueNeighbourPrefetch(group);
 	}
 
+	/**
+	 * Warm the groups named by `sels` at tier 2 — the playback look-ahead path.
+	 * The {@link AnimationDriver} hands the axis track the next N positions in
+	 * the sweep direction on every frame; this maps each to its flattened group
+	 * and enqueues a slab fetch. Positions already resident cost nothing (the
+	 * slab cache short-circuits); a job for a group already queued is deduped by
+	 * id inside the {@link Prefetcher}.
+	 */
+	prefetchSelections(sels: Selection[]): void {
+		if (!this.isDynamic) return;
+		const [, , z] = this.meta.dims;
+		for (const sel of sels) {
+			const g = groupIndexFromSelection(this.meta, sel);
+			if (g < 0 || g >= this.groupCount) continue;
+			if (g === this.currentGroup) continue;
+			const id = `${this.scheme}:g${g}`;
+			if (this.prefetcher.hasPending(id)) continue;
+			this.prefetcher.enqueue({
+				id: `${this.scheme}:g${g}`,
+				tier: 2,
+				run: async (signal) => {
+					const groupSel = selectionFromGroupIndex(this.meta, g);
+					for (let zi = 0; zi < z; zi++) {
+						if (signal.aborted) return;
+						await this.loadSlab(groupSel, zi, this.currentRepr);
+					}
+				},
+			});
+		}
+	}
+
+	/** True once every z slab of the group `sel` resolves to is in the slab cache. */
+	isSelectionResident(sel: Selection): boolean {
+		if (!this.isDynamic) return true;
+		const [, , z] = this.meta.dims;
+		const g = groupIndexFromSelection(this.meta, sel);
+		const groupSel = selectionFromGroupIndex(this.meta, g);
+		for (let zi = 0; zi < z; zi++) {
+			const key = cacheKey({
+				volumeId: this.scheme,
+				sel: groupSel,
+				repr: this.currentRepr,
+				level: zi,
+			});
+			if (!this.slabCache.get(key)) return false;
+		}
+		return true;
+	}
+
 	private enqueueNeighbourPrefetch(group: number): void {
 		const [, , z] = this.meta.dims;
 		const neighbours = [group - 1, group + 1].filter(

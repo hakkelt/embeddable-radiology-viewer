@@ -1,0 +1,210 @@
+import { type ApngFrame, encodeApng } from "./apng";
+import type { LoopMode, MotionTrack } from "./tracks";
+
+/**
+ * Frame capture, per the spec: compose the cornerstone canvases (plus any
+ * overlay) directly onto one offscreen canvas per frame. Never `html2canvas`
+ * — it rasterizes the DOM and drops WebGL content (the `dataClient2` bug this
+ * phase exists to escape). Short sequences encode to animated PNG; long or
+ * large ones go to WebM via `MediaRecorder`, which streams rather than
+ * buffering every frame.
+ *
+ * The recorder walks the {@link MotionTrack} by index — it does not touch the
+ * {@link AnimationDriver}'s clock — so an export is deterministic regardless
+ * of render load.
+ */
+
+export interface CanvasLayer {
+	canvas: CanvasImageSource & { width: number; height: number };
+	/** Source crop (defaults to the whole canvas). */
+	sx?: number;
+	sy?: number;
+	sw?: number;
+	sh?: number;
+	/** Destination rect in the composed frame. */
+	dx: number;
+	dy: number;
+	dw: number;
+	dh: number;
+	/** Optional clip rect in the composed frame (the comparison side of a divider). */
+	clip?: { x: number; y: number; w: number; h: number };
+}
+
+export class FrameComposer {
+	readonly canvas: HTMLCanvasElement;
+	private readonly ctx: CanvasRenderingContext2D;
+
+	constructor(
+		readonly width: number,
+		readonly height: number,
+		private readonly background = "#000",
+	) {
+		this.canvas = document.createElement("canvas");
+		this.canvas.width = Math.max(1, Math.round(width));
+		this.canvas.height = Math.max(1, Math.round(height));
+		const ctx = this.canvas.getContext("2d", { willReadFrequently: true });
+		if (!ctx) throw new Error("FrameComposer: no 2d context");
+		this.ctx = ctx;
+	}
+
+	compose(layers: CanvasLayer[]): void {
+		const { ctx } = this;
+		ctx.save();
+		ctx.globalCompositeOperation = "source-over";
+		ctx.fillStyle = this.background;
+		ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+		for (const l of layers) {
+			ctx.save();
+			if (l.clip) {
+				ctx.beginPath();
+				ctx.rect(l.clip.x, l.clip.y, l.clip.w, l.clip.h);
+				ctx.clip();
+			}
+			const sw = l.sw ?? l.canvas.width;
+			const sh = l.sh ?? l.canvas.height;
+			try {
+				ctx.drawImage(
+					l.canvas,
+					l.sx ?? 0,
+					l.sy ?? 0,
+					sw,
+					sh,
+					l.dx,
+					l.dy,
+					l.dw,
+					l.dh,
+				);
+			} catch {
+				// a zero-size or not-yet-painted source canvas — skip it
+			}
+			ctx.restore();
+		}
+		ctx.restore();
+	}
+
+	rgba(): Uint8Array {
+		const d = this.ctx.getImageData(
+			0,
+			0,
+			this.canvas.width,
+			this.canvas.height,
+		).data;
+		return new Uint8Array(d.buffer.slice(0));
+	}
+}
+
+export interface RecordOptions {
+	fps: number;
+	loop?: LoopMode;
+	/** rAF waits between `seek` and capture, for render settle. Default 2. */
+	settleFrames?: number;
+	onProgress?: (done: number, total: number) => void;
+	signal?: AbortSignal;
+}
+
+/**
+ * Wait `n` render frames. rAF is preferred (it lands right after paint), but a
+ * throttled or background tab — and some notebook hosts — never fire it, so
+ * every wait races a timeout fallback: a slightly early capture beats a hang.
+ */
+async function settle(n: number): Promise<void> {
+	for (let i = 0; i < n; i++) {
+		await new Promise<void>((resolve) => {
+			let done = false;
+			const finish = () => {
+				if (done) return;
+				done = true;
+				resolve();
+			};
+			if (typeof requestAnimationFrame !== "undefined")
+				requestAnimationFrame(() => finish());
+			setTimeout(finish, 50);
+		});
+	}
+}
+
+function aborted(signal?: AbortSignal): boolean {
+	return !!signal?.aborted;
+}
+
+/** Walk `track`, compose each frame with `layersFor`, return an animated PNG. */
+export async function recordApng(
+	track: MotionTrack,
+	composer: FrameComposer,
+	layersFor: (frame: number) => CanvasLayer[],
+	opts: RecordOptions,
+): Promise<Uint8Array> {
+	const frames: ApngFrame[] = [];
+	const total = track.length;
+	for (let i = 0; i < total; i++) {
+		if (aborted(opts.signal)) throw new DOMException("aborted", "AbortError");
+		await track.seek(i);
+		await settle(opts.settleFrames ?? 2);
+		composer.compose(layersFor(i));
+		frames.push({
+			data: composer.rgba(),
+			width: composer.width,
+			height: composer.height,
+		});
+		opts.onProgress?.(i + 1, total);
+	}
+	return encodeApng(frames, {
+		fps: opts.fps,
+		plays: opts.loop === "once" ? 1 : 0,
+	});
+}
+
+function pickWebmMime(): string {
+	const candidates = [
+		"video/webm;codecs=vp9",
+		"video/webm;codecs=vp8",
+		"video/webm",
+	];
+	const supported =
+		typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported;
+	return (
+		(supported && candidates.find((c) => MediaRecorder.isTypeSupported(c))) ||
+		"video/webm"
+	);
+}
+
+/** Walk `track`, streaming each composed frame into a WebM via `MediaRecorder`. */
+export async function recordWebm(
+	track: MotionTrack,
+	composer: FrameComposer,
+	layersFor: (frame: number) => CanvasLayer[],
+	opts: RecordOptions,
+): Promise<Blob> {
+	if (typeof MediaRecorder === "undefined")
+		throw new Error("recordWebm: MediaRecorder unavailable");
+	const stream = composer.canvas.captureStream(0);
+	const videoTrack = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
+	const mimeType = pickWebmMime();
+	const rec = new MediaRecorder(stream, { mimeType });
+	const chunks: BlobPart[] = [];
+	rec.ondataavailable = (e) => {
+		if (e.data.size) chunks.push(e.data);
+	};
+	const stopped = new Promise<void>((res) => {
+		rec.onstop = () => res();
+	});
+	rec.start();
+
+	const total = track.length;
+	const frameMs = 1000 / opts.fps;
+	try {
+		for (let i = 0; i < total; i++) {
+			if (aborted(opts.signal)) break;
+			await track.seek(i);
+			await settle(opts.settleFrames ?? 2);
+			composer.compose(layersFor(i));
+			videoTrack.requestFrame?.();
+			opts.onProgress?.(i + 1, total);
+			await new Promise((r) => setTimeout(r, frameMs));
+		}
+	} finally {
+		rec.stop();
+		await stopped;
+	}
+	return new Blob(chunks, { type: mimeType });
+}

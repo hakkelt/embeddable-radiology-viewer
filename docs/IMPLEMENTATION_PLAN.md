@@ -528,7 +528,72 @@ in one split viewport.
 
 ---
 
-## Phase 3 — motion
+## Phase 3 — motion  ✅ done 2026-09-03
+
+Built so far, as `@volview/core/motion` (`packages/core/src/motion/`) plus toolbar +
+`<volume-viewer>` wiring:
+
+- **`tracks.ts`** — the `MotionTrack` interface (a discrete, seekable sweep: `length` frames,
+  `seek(i)`) and builders `axisTrack` / `splitTrack` / `orbitTrack` / `sliceTrack`. `AnimationTrack`
+  is the `{ kind }` union from the spec. `axisTrack` implements `upcoming(frame, count)` for the
+  Prefetcher hand-off; the geometry tracks do not need it.
+- **`AnimationDriver.ts`** — the one clock. A single scheduled loop (injectable `DriverClock`, so
+  the recorder and the tests are deterministic) drives whatever track is loaded; `wrap` / `pingpong`
+  / `once` loop modes; `fps` and `prefetch`-depth configurable live. `onFrame` / `onStop`. The
+  recorder never touches it — it walks the track by index.
+- **`apng.ts`** — a dependency-free animated-PNG encoder (the plan named `upng-js`; not used —
+  DEFLATE is `CompressionStream('deflate')`, everything else is a short chunk stream, and zero
+  external assets keeps phase 5's single-file bundle honest). Full-frame RGBA, no inter-frame diff.
+- **`Recorder.ts`** — `FrameComposer` (composites cornerstone canvases + clip rects onto one
+  offscreen canvas — never `html2canvas`), `recordApng` (buffers, encodes) and `recordWebm`
+  (streams via `MediaRecorder`). `settle()` races rAF against a 50 ms timeout so a throttled or
+  notebook-hosted tab cannot hang an export.
+- **Toolbar** — the Playback group gained an fps input and a loop selector; a new **Export** group
+  (track select · APNG/WebM · Record-with-progress) appears whenever there is a `time` axis or an
+  active comparison split. Events: `vv-playback-toggle` (now handled), `vv-fps-change`,
+  `vv-loop-change`, `vv-record`.
+- **`<volume-viewer>`** — owns an `AnimationDriver`; ▶ arms an `axisTrack` over the `time` axis and
+  drives the primary selection (comparison side follows through the existing `syncComparisonSelection`).
+  `runRecording` builds the track, sizes a `FrameComposer` to the stage × dpr, composites every
+  cell (primary + divider-clipped comparison), encodes, and downloads the blob; emits
+  `vv-recording-complete`. Playback pauses on teardown and on a new source.
+
+- **Playback ↔ Prefetcher** — `axisTrack` takes a `prefetch(indices)` closure; the element passes
+  one that maps each look-ahead `time` index to a selection and calls
+  `VolumeController.prefetchSelections`, which flattens to a group and enqueues a tier-2 slab fetch
+  (deduped via `Prefetcher.hasPending`, skips the current group). The driver hands the track the
+  next `prefetch`-depth positions in sweep direction on every `emit()`. Degrade-visibly, not
+  buffer-first: `VolumeController.isSelectionResident` drives a `buffering` flag on the toolbar (a
+  ⏳ in the Playback group) while a shown frame's slices are still loading; playback never blocks.
+- **Dual time sliders** — when a comparison split has a `time` axis on both series, the Compare
+  group shows a second range (`aria-label="Comparison time"`) plus a live `Δt` readout. The
+  existing `time` axis link button (🔗/↔/⊘) is the lock: `↔` holds the frame gap (a manual nudge
+  of the second slider re-captures the offset), `⊘` frees the two. Event
+  `vv-comparison-selection-change` → `onComparisonSelectionChange`.
+- **`sliceTrack` / `orbitTrack` wired** — the Export track menu is now built from
+  `availableTrackKinds()` (`motionCapabilities` set by the element from the layout: `orbit` when a
+  3D cell exists, `slice` when a 2D cell has >1 slice). `Block` gained `beginOrbit` /`orbitTo`
+  (Rodrigues rotation about the view-up axis — zero texture upload per the `dual-3d` spike) /
+  `endOrbit` (restores the captured pose) and `getSliceCount` / `setSliceIndex`. `runRecording`
+  brackets an orbit export with `beginOrbit` / `endOrbit`.
+
+Four playground examples, all in `vite.config.ts`: `phase3-playback` (time series, play/pause,
+fps/loop, APNG export), `phase3-divider-sweep` (comparison split, divider-sweep APNG),
+`phase3-dual-time` (two time series, the t₂ slider), `phase3-orbit` (mpr+3d, orbit APNG).
+
+Verified: 26 new core unit tests + the existing suites green (core 61/61, ui 5/5); core + ui +
+playground typecheck and build clean. **Real-browser E2E** — `apps/playground/playwright.config.ts`
++ `tests/e2e/phase3.spec.ts` (its own Vite server on :5199, `pnpm --filter @volview/playground
+test:e2e`), 5/5 in Chromium: play advances `selection.time` and pause halts it; APNG export
+downloads `volview-axis-*.png` and restores the selection; divider-sweep export restores the
+divider; the t₂ slider moves only the comparison series; orbit export downloads
+`volview-orbit-*.png` and restores the 3D camera to < 1e-6.
+
+Deviations from the original plan: dependency-free APNG encoder instead of `upng-js` (DEFLATE is
+`CompressionStream`); `stepPercent`/`limitPercent`/`delay` live on the track builders rather than
+one flat driver config; `loop` gained an `once` mode.
+
+### Original plan
 
 - `AnimationDriver`: **one** clock; tracks are `split`, `slice`, `orbit`, plus **any extra axis by name**
   (`{ kind: 'axis', name: 'time' }`, `{ kind: 'axis', name: 'echo' }`). Sweeping a non-time axis costs

@@ -1,13 +1,26 @@
 import {
+	type AnimationTrack,
+	AnimationDriver,
+	axisTrack,
 	Block,
+	type CanvasLayer,
 	defaultLinks,
+	findTimeAxis,
+	FrameComposer,
 	type LayoutConfig,
 	LinkManager,
 	type LinkPolicy,
 	type Links,
+	type LoopMode,
+	type MotionTrack,
+	orbitTrack,
+	recordApng,
+	recordWebm,
+	sliceTrack,
 	type Representation,
 	resolveAxisIndex,
 	type Selection,
+	splitTrack,
 	ToolBinding,
 	type ToolConfig,
 	VolumeController,
@@ -16,7 +29,9 @@ import {
 import "./toolbar/Toolbar";
 import type {
 	ClearDiffDetail,
+	ComparisonSelectionDetail,
 	LinkChangeDetail,
+	RecordDetail,
 	VolumeToolbar,
 } from "./toolbar/Toolbar";
 
@@ -58,6 +73,10 @@ export class VolumeViewerElement extends HTMLElement {
 	/** comparison-index minus primary-index, captured when an axis switches to `offset`. */
 	private readonly axisOffsets: Record<string, number> = {};
 
+	// ─── Motion (phase 3) ────────────────────────────────────────────────────
+	private readonly driver = new AnimationDriver();
+	private recording = false;
+
 	constructor() {
 		super();
 		const root = this.attachShadow({ mode: "open" });
@@ -96,6 +115,28 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar.addEventListener("vv-clear-diff", (e) => {
 			this.onClearDiff((e as CustomEvent<ClearDiffDetail>).detail);
 		});
+		this.toolbar.addEventListener("vv-playback-toggle", (e) => {
+			this.onPlaybackToggle((e as CustomEvent<boolean>).detail);
+		});
+		this.toolbar.addEventListener("vv-fps-change", (e) => {
+			this.driver.configure({ fps: (e as CustomEvent<number>).detail });
+		});
+		this.toolbar.addEventListener("vv-loop-change", (e) => {
+			this.driver.configure({ loop: (e as CustomEvent<LoopMode>).detail });
+		});
+		this.toolbar.addEventListener("vv-record", (e) => {
+			void this.runRecording((e as CustomEvent<RecordDetail>).detail);
+		});
+		this.toolbar.addEventListener("vv-comparison-selection-change", (e) => {
+			this.onComparisonSelectionChange(
+				(e as CustomEvent<ComparisonSelectionDetail>).detail,
+			);
+		});
+
+		this.driver.onFrame = (frame) => this.onDriverFrame(frame);
+		this.driver.onStop = () => {
+			this.toolbar.playing = false;
+		};
 	}
 
 	connectedCallback(): void {
@@ -104,6 +145,7 @@ export class VolumeViewerElement extends HTMLElement {
 
 	disconnectedCallback(): void {
 		this.comparisonGen++;
+		this.driver.pause();
 		this.toolBinding.destroyAllToolGroups();
 		this.linkManager?.destroy();
 		this.linkManager = null;
@@ -116,7 +158,19 @@ export class VolumeViewerElement extends HTMLElement {
 
 	setLayout(layout: LayoutConfig): void {
 		this.layout = layout;
-		if (this.block.getCells().length > 0) this.block.setLayout(layout);
+		if (this.block.getCells().length > 0) {
+			this.block.setLayout(layout);
+			this.updateMotionCapabilities();
+		} else if (this.attachPromise) {
+			// Called before the initial attach resolved — attach captured the old
+			// layout, so re-apply once it is up.
+			void this.attachPromise.then(() => {
+				if (this.layout === layout) {
+					this.block.setLayout(layout);
+					this.updateMotionCapabilities();
+				}
+			});
+		}
 	}
 
 	setToolConfig(config: ToolConfig | "default"): void {
@@ -131,7 +185,9 @@ export class VolumeViewerElement extends HTMLElement {
 		else this.attachPromise = this.block.attach(this.stage, this.layout);
 		await this.attachPromise;
 
-		// A new primary invalidates any existing comparison.
+		// A new primary invalidates any existing comparison and stops playback.
+		this.driver.pause();
+		this.toolbar.playing = false;
 		this.teardownComparison();
 
 		this.controller?.destroy();
@@ -147,6 +203,7 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar.meta = this.controller.meta;
 		this.toolbar.selection = this.controller.selection;
 		this.toolbar.representation = this.controller.representation;
+		this.updateMotionCapabilities();
 
 		if (this.comparisonSource && this.compareEnabled)
 			await this.activateComparison();
@@ -233,6 +290,9 @@ export class VolumeViewerElement extends HTMLElement {
 				await this.syncComparisonRepresentation(this.controller.representation);
 			if (gen !== this.comparisonGen) return;
 
+			this.toolbar.comparisonSelection = comparison.isDynamic
+				? { ...comparison.selection }
+				: {};
 			this.toolbar.comparisonMeta = comparison.meta;
 			this.toolbar.links = { ...this.links };
 			this.toolbar.compareActive = true;
@@ -342,6 +402,9 @@ export class VolumeViewerElement extends HTMLElement {
 			this.comparisonController.setSelection(next);
 			this.block.getRenderingEngine().render();
 		}
+		this.toolbar.comparisonSelection = {
+			...this.comparisonController.selection,
+		};
 	}
 
 	private async applyRepresentation(repr: Representation): Promise<void> {
@@ -364,6 +427,277 @@ export class VolumeViewerElement extends HTMLElement {
 			this.comparisonController.voiRange,
 		);
 		this.block.setNearestInterpolation();
+	}
+
+	// ─── Motion (phase 3) ────────────────────────────────────────────────────
+
+	/**
+	 * Play/pause the `time` axis. The player UI only appears for a `time`-named
+	 * axis (see the toolbar), but the underlying driver accepts any axis track —
+	 * a swept `echo` exported as an APNG goes through the same `axisTrack` path
+	 * in `runRecording`.
+	 */
+	private onPlaybackToggle(active: boolean): void {
+		if (!this.controller?.isDynamic) {
+			this.toolbar.playing = false;
+			return;
+		}
+		const timeAxis = findTimeAxis(this.controller.meta.extra);
+		if (!timeAxis) {
+			this.toolbar.playing = false;
+			return;
+		}
+		if (active) {
+			this.driver.load(this.buildAxisTrack(timeAxis.name), {
+				fps: this.toolbar.fps,
+				loop: this.toolbar.loop,
+			});
+			this.driver.seek(this.controller.selection[timeAxis.name] ?? 0);
+			this.driver.play();
+		} else {
+			this.driver.pause();
+			this.toolbar.buffering = false;
+		}
+		this.toolbar.playing = this.driver.playing;
+	}
+
+	private onDriverFrame(frame: number): void {
+		if (!this.controller?.isDynamic) return;
+		const timeAxis = findTimeAxis(this.controller.meta.extra);
+		if (!timeAxis) return;
+		const sel: Selection = { ...this.controller.selection, [timeAxis.name]: frame };
+		this.controller.setSelection(sel);
+		this.toolbar.selection = sel;
+		this.toolbar.buffering = !this.controller.isSelectionResident(sel);
+		this.syncComparisonSelection();
+		this.block.getRenderingEngine().render();
+	}
+
+	/** An axis track whose `seek` drives the primary selection and re-renders. */
+	private buildAxisTrack(name: string): MotionTrack {
+		const dim = this.controller?.meta.extra.find((d) => d.name === name);
+		return axisTrack(name, {
+			size: dim?.size ?? 1,
+			apply: (index) => {
+				if (!this.controller?.isDynamic) return;
+				const sel: Selection = { ...this.controller.selection, [name]: index };
+				this.controller.setSelection(sel);
+				this.toolbar.selection = sel;
+				this.toolbar.buffering = !this.controller.isSelectionResident(sel);
+				this.syncComparisonSelection();
+				this.block.getRenderingEngine().render();
+			},
+			// Playback ↔ Prefetcher: on every frame the driver hands us the next
+			// N positions in the sweep direction; warm them at tier 2 so the step
+			// after this one is already resident.
+			prefetch: (indices) => {
+				const c = this.controller;
+				if (!c?.isDynamic) return;
+				c.prefetchSelections(
+					indices.map((i) => ({ ...c.selection, [name]: i })),
+				);
+			},
+		});
+	}
+
+	private buildTrack(t: AnimationTrack): MotionTrack | null {
+		if (t.kind === "axis") return this.buildAxisTrack(t.name);
+		if (t.kind === "split") {
+			if (!this.block.comparisonEnabled) return null;
+			return splitTrack({
+				apply: (pct) => {
+					this.block.setDividerPosition(pct);
+					this.toolbar.dividerPosition = pct;
+				},
+			});
+		}
+		if (t.kind === "orbit") {
+			if (this.block.volume3dViewportIds.length === 0) return null;
+			return orbitTrack({ apply: (deg) => this.block.orbitTo(deg) });
+		}
+		if (t.kind === "slice") {
+			if (this.block.orthoViewportIds.length === 0) return null;
+			return sliceTrack({
+				count: this.block.getSliceCount(),
+				apply: (i) => this.block.setSliceIndex(i),
+			});
+		}
+		return null;
+	}
+
+	/** Non-axis motion tracks the current layout supports — feeds the Export menu. */
+	private updateMotionCapabilities(): void {
+		this.toolbar.motionCapabilities = {
+			orbit: this.block.volume3dViewportIds.length > 0,
+			slice:
+				this.block.orthoViewportIds.length > 0 && this.block.getSliceCount() > 1,
+		};
+	}
+
+	/** Drag of the comparison-side time slider under a split (dual time sliders). */
+	private onComparisonSelectionChange(detail: ComparisonSelectionDetail): void {
+		const comp = this.comparisonController;
+		if (!comp?.isDynamic || !this.controller) return;
+		const next: Selection = { ...comp.selection, [detail.name]: detail.value };
+		comp.setSelection(next);
+		this.toolbar.comparisonSelection = next;
+		// Keep a manual nudge sticky: if the axis is held at a fixed offset,
+		// re-capture that offset from the value the user just set.
+		if (this.links?.axes[detail.name] === "offset") {
+			const prim = this.controller.selection[detail.name] ?? 0;
+			this.axisOffsets[detail.name] = detail.value - prim;
+		}
+		this.block.getRenderingEngine().render();
+	}
+
+	/** Cornerstone viewport canvases, positioned within the composed frame. */
+	private composeLayers(
+		stageRect: DOMRect,
+		scale: number,
+	): CanvasLayer[] {
+		const engine = this.block.getRenderingEngine();
+		const layers: CanvasLayer[] = [];
+		const dividerFrac = this.block.comparisonEnabled
+			? this.block.getDividerPosition() / 100
+			: 1;
+		for (const cell of this.block.getCells()) {
+			const primary = engine
+				.getViewport(cell.primaryViewportId)
+				?.getCanvas?.();
+			if (primary) {
+				const r = primary.getBoundingClientRect();
+				const dx = (r.left - stageRect.left) * scale;
+				const dy = (r.top - stageRect.top) * scale;
+				const dw = r.width * scale;
+				const dh = r.height * scale;
+				layers.push(
+					this.block.comparisonEnabled
+						? {
+								canvas: primary,
+								dx,
+								dy,
+								dw,
+								dh,
+								clip: { x: dx, y: dy, w: dw * dividerFrac, h: dh },
+							}
+						: { canvas: primary, dx, dy, dw, dh },
+				);
+			}
+			if (this.block.comparisonEnabled) {
+				const comparison = engine
+					.getViewport(cell.comparisonViewportId)
+					?.getCanvas?.();
+				if (comparison) {
+					const r = comparison.getBoundingClientRect();
+					const dx = (r.left - stageRect.left) * scale;
+					const dy = (r.top - stageRect.top) * scale;
+					const dw = r.width * scale;
+					const dh = r.height * scale;
+					layers.push({
+						canvas: comparison,
+						dx,
+						dy,
+						dw,
+						dh,
+						clip: {
+							x: dx + dw * dividerFrac,
+							y: dy,
+							w: dw * (1 - dividerFrac),
+							h: dh,
+						},
+					});
+				}
+			}
+		}
+		return layers;
+	}
+
+	private async runRecording(detail: RecordDetail): Promise<void> {
+		if (!this.controller || this.recording) return;
+		const wasPlaying = this.driver.playing;
+		this.driver.pause();
+		this.toolbar.playing = false;
+
+		const track = this.buildTrack(detail.track);
+		if (!track) return;
+
+		if (detail.track.kind === "orbit") this.block.beginOrbit();
+
+		this.recording = true;
+		this.toolbar.recording = true;
+		this.toolbar.recordProgress = 0;
+
+		const savedSelection = this.controller.isDynamic
+			? { ...this.controller.selection }
+			: null;
+		const savedDivider = this.block.comparisonEnabled
+			? this.block.getDividerPosition()
+			: null;
+
+		try {
+			const stageRect = this.stage.getBoundingClientRect();
+			const scale = window.devicePixelRatio || 1;
+			const composer = new FrameComposer(
+				stageRect.width * scale,
+				stageRect.height * scale,
+			);
+			const layersFor = () => this.composeLayers(stageRect, scale);
+			const opts = {
+				fps: this.toolbar.fps,
+				loop: this.toolbar.loop,
+				onProgress: (done: number, total: number) => {
+					this.toolbar.recordProgress = (done / total) * 100;
+				},
+			};
+
+			let blob: Blob;
+			let ext: string;
+			if (detail.format === "webm") {
+				blob = await recordWebm(track, composer, layersFor, opts);
+				ext = "webm";
+			} else {
+				const bytes = await recordApng(track, composer, layersFor, opts);
+				blob = new Blob([bytes as BlobPart], { type: "image/png" });
+				ext = "png";
+			}
+
+			this.downloadBlob(
+				blob,
+				`volview-${detail.track.kind}-${Date.now()}.${ext}`,
+			);
+			this.dispatchEvent(
+				new CustomEvent("vv-recording-complete", {
+					detail: { blob, format: detail.format },
+					bubbles: true,
+					composed: true,
+				}),
+			);
+		} finally {
+			this.recording = false;
+			this.toolbar.recording = false;
+			if (detail.track.kind === "orbit") this.block.endOrbit();
+			if (savedSelection && this.controller?.isDynamic) {
+				this.controller.setSelection(savedSelection);
+				this.toolbar.selection = savedSelection;
+				this.syncComparisonSelection();
+			}
+			if (savedDivider !== null) {
+				this.block.setDividerPosition(savedDivider);
+				this.toolbar.dividerPosition = savedDivider;
+			}
+			this.block.getRenderingEngine().render();
+			if (wasPlaying) this.onPlaybackToggle(true);
+		}
+	}
+
+	private downloadBlob(blob: Blob, filename: string): void {
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = filename;
+		a.rel = "noopener";
+		a.click();
+		setTimeout(() => URL.revokeObjectURL(url), 10_000);
 	}
 
 	get currentController(): VolumeController | null {
