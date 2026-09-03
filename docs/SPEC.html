@@ -367,6 +367,7 @@
     font-weight: 600;
   }
   .risk p { font-size: 15px; color: var(--ink-soft); }
+  .risk p.verdict { color: var(--ink); font-weight: 600; margin-bottom: .35em; }
 
   /* ---- decision ledger ---- */
 
@@ -534,7 +535,7 @@
       <p>Correct dependencies and correct instincts: cornerstone 4.20, a framework-agnostic core, data supplied in-page as typed arrays or base64. It becomes the base repository. Four things must change before it can carry the feature set.</p>
       <ul class="notes">
         <li><strong>No toolbar exists.</strong> The primary requirement is unimplemented.</li>
-        <li><strong>Playback creates one volume per time frame</strong> and swaps <code>setVolumes()</code> to advance. That re-uploads to the GPU every frame. The first prototype had this right: one 4D volume, advance <code>timePointIndex</code>.</li>
+        <li><strong>Playback creates one volume per time frame</strong> and swaps <code>setVolumes()</code> to advance. That re-uploads to the GPU every frame. The first prototype had this right: one 4D volume, advanced along its time axis (<code>dimensionGroupNumber</code> in cornerstone 4.20).</li>
         <li><strong>Comparison wraps the whole container</strong> rather than each viewport, which is a different product from the one specified here.</li>
         <li><strong>Four hand-written framework adapters</strong> each reimplement lifecycle over the core class — four copies of every bug. Section 11 inverts this.</li>
       </ul>
@@ -810,7 +811,7 @@ interface AnimationConfig {
   loop:          'wrap' | 'pingpong'
 }</code></pre>
       <ul class="notes">
-        <li>The <code>time</code> axis advances <code>timePointIndex</code> on one volume. It never swaps volumes, and never re-uploads to the GPU.</li>
+        <li>The <code>time</code> axis advances <code>dimensionGroupNumber</code> on one volume. It never swaps volumes, so texture memory stays at one volume rather than one per position &mdash; but the <code>4d-timepoint</code> spike found that it does re-upload that one volume’s texture on every step, because the setter invalidates every slice. The saving is memory, not upload traffic.</li>
         <li>Any axis can be a track, not only <code>time</code>. The player <em class="term">UI</em> appears for a time axis alone, but a swept echo dimension exported as an animated PNG is a legitimate figure, and costs nothing extra once the axis list is data.</li>
         <li>A track asks the prefetcher for its next positions before it needs them, and stalls visibly rather than silently dropping frames when they have not arrived.</li>
         <li>The split track with <code>pingpong</code> reproduces the sweep from the first prototype; its step, limit and delay controls map onto <code>stepPercent</code>, <code>limitPercent</code> and <code>fps</code>.</li>
@@ -943,12 +944,12 @@ view(img, compare=img, links={"repr": "free"})       # magnitude beside phase</c
     <div class="num">15</div>
     <div class="body">
       <h2>Roadmap</h2>
-      <p>Phase 0 is genuinely blocking: five of its six spikes can invalidate a structural decision made above, and all six are cheap relative to what they de-risk.</p>
+      <p>Phase 0 is genuinely blocking: five of its six spikes can invalidate a structural decision made above, and all six are cheap relative to what they de-risk. <strong>All six have now been run</strong> &mdash; the verdicts are folded into the risks below, and the raw output is in <code>docs/SPIKE_RESULTS.md</code>.</p>
       <ol class="phases">
         <li>
           <span class="phase-id">Phase 0</span>
           <span class="phase-name">Spikes</span>
-          <span class="phase-detail">Cornerstone inside a shadow root — pointer events, bounding rects, tool hit-testing. Two <code>VOLUME_3D</code> viewports side by side, CSS-clipped, with synchronized orbit. A 4D volume advancing by <code>timePointIndex</code> with no per-frame GPU upload. Timing of magnitude and phase projection on a realistic complex volume, on the main thread and in a worker, against risk 4. Steering cornerstone's request pool to load the displayed volume first with cancellable prefetches, against risk 6. The bundle loading under anywidget in both Lab and VS Code.</span>
+          <span class="phase-detail">Cornerstone inside a shadow root — pointer events, bounding rects, tool hit-testing. Two <code>VOLUME_3D</code> viewports side by side, CSS-clipped, with synchronized orbit. A 4D volume advancing by <code>dimensionGroupNumber</code> (cornerstone 4.20's name for what was <code>timePointIndex</code>) and what that costs in texture uploads. Timing of magnitude and phase projection on a realistic complex volume, on the main thread and in a worker, against risk 4. Steering cornerstone's request pool to load the displayed volume first with cancellable prefetches, against risk 6. The bundle loading under anywidget in both Lab and VS Code.</span>
         </li>
         <li>
           <span class="phase-id">Phase 1</span>
@@ -996,10 +997,12 @@ view(img, compare=img, links={"repr": "free"})       # magnitude beside phase</c
       <div class="risks">
         <div class="risk">
           <h4>1 &middot; Cornerstone inside a shadow root</h4>
+          <p class="verdict">Resolved by the <code>shadow-dom</code> spike: cornerstone works unchanged in an open shadow root — canvas creation, bounding rects, window/level, Length hit-testing and TrackballRotate all respond to a trusted, retargeted mouse. The shadow root stays; the light-DOM fallback is dropped.</p>
           <p>Shadow DOM is what keeps host application CSS from breaking the viewer, and it is what makes the web component safe to drop into an unknown page. If event retargeting or coordinate mapping misbehaves, the fallback is light DOM with strictly namespaced styles — a real loss, so this spike gates the UI layer.</p>
         </div>
         <div class="risk">
           <h4>2 &middot; Cost of 3D comparison</h4>
+          <p class="verdict">Narrowed by the <code>dual-3d</code> spike: the clipped split and the linked orbit work, and orbiting issues zero texture upload, so the cost is pure rasterization of a resident texture. Measured at 13 fps for two 128&times;128&times;96 volumes on a software rasterizer — a floor. Still to be measured on a real GPU before phase 2 closes.</p>
           <p>Two <code>VOLUME_3D</code> viewports each render the full volume and are then clipped, so the divider costs twice the volume rendering. On a laptop GPU this may not hold an interactive frame rate, in which case 3D comparison becomes an A/B toggle rather than a split.</p>
         </div>
         <div class="risk">
@@ -1008,11 +1011,18 @@ view(img, compare=img, links={"repr": "free"})       # magnitude beside phase</c
         </div>
         <div class="risk">
           <h4>4 &middot; Cost of client-side projection</h4>
+          <p class="verdict">Quantified by the <code>projection-cost</code> spike: on a 256&sup3; complex volume, phase costs 1.10 s and log-magnitude 0.45 s on the main thread; phase already blows a frame at 128&sup3; (141 ms). Phase 1 therefore ships the worker path, not a synchronous one — and that worker must be inlinable, per risk 7.</p>
           <p>Deriving magnitude or phase runs per voxel on the CPU. For a large volume that is a visible stall on every representation change, and prohibitive if it must run per frame during playback. Dropping cross-axis reduction shrinks this risk — the transform is now per-sample and touches one volume, never a stack of them — but does not remove it. Mitigations in order: cache aggressively, compute off the main thread, precompute the projection for the track being played, and fall back to pushing the work server-side where a source supports it. Doing the projection in a shader is the real answer but is not phase 1 work.</p>
         </div>
         <div class="risk">
           <h4>5 &middot; Steerability of the request pool</h4>
+          <p class="verdict">Resolved by the <code>lazy-priority</code> spike, with conditions: priority totally orders requests only within one <code>RequestType</code>; the pool starts draining on the first <code>addRequest</code>, so the displayed slab must be enqueued first rather than prioritized past what is already in flight; <code>filterRequests</code> cancels the queue but not the flight (63 of 64 dropped); cornerstone's own dynamic-volume order puts the displayed group last and is bypassed. Swapping axis position on a loaded volume issued zero requests and kept the same actor.</p>
           <p>The prefetch tiers assume cornerstone's streaming loader and request pool can be driven to load the displayed volume first and to cancel work for positions the user has scrolled past, and that changing axis position reuses the same loader rather than tearing the volume down. If it cannot, the fallback is a request queue of our own in front of a plain image loader — more code for the same behaviour, but it changes the shape of the prefetcher rather than the design above it.</p>
+        </div>
+        <div class="risk">
+          <h4>7 &middot; Notebook hosts serve the bundle from a <code>blob:</code> URL</h4>
+          <p class="verdict">Found by the <code>anywidget-bundle</code> spike. The viewer renders correctly under anywidget in JupyterLab, but <code>import.meta.url</code> is a <code>blob:</code> URL there, so <code>new URL('./x', import.meta.url)</code> throws and module workers created from a URL fail. Blob workers, WASM and WebGL2 all work.</p>
+          <p>The notebook bundle must therefore be genuinely single-file: workers inlined and constructed from blobs, no code splitting, no separately emitted assets. The spike's own <code>vite build --lib</code> emitted a sibling worker chunk for cornerstone, which anywidget has no way to serve — the trap is live, not hypothetical. VS Code notebooks render widgets in a webview with its own CSP and remain <strong>unverified</strong>.</p>
         </div>
         <div class="risk">
           <h4>6 &middot; Unverified Julia ecosystem</h4>

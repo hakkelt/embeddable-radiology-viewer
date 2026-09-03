@@ -17,6 +17,7 @@ from a live notebook kernel.
 |---|---|
 | [docs/SPEC.html](docs/SPEC.html) | Architecture spec. Also published at <https://claude.ai/code/artifact/ac877c6c-4878-4fb8-be73-349af79743c8> |
 | [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Phased plan, from the phase 0 spikes onward |
+| [docs/SPIKE_RESULTS.md](docs/SPIKE_RESULTS.md) | What the six phase 0 spikes answered, and what changed because of them |
 
 ## Layout
 
@@ -44,4 +45,11 @@ deliberately not tracked here.
 
 ## Status
 
-Pre-phase-0. Nothing is implemented yet.
+Phase 0 complete. The six blocking spikes have been run and answered — see
+[docs/SPIKE_RESULTS.md](docs/SPIKE_RESULTS.md). Nothing in `packages/` is implemented yet; phase 1 is next.
+
+```bash
+pnpm install
+pnpm spikes                                        # the five browser spikes
+pnpm --filter @volview/playground spikes:notebook  # the JupyterLab half (needs uv)
+```

@@ -176,33 +176,49 @@ artifact.
 `for (const frame of data.frames) { await loadVolume(frame) }`, and `ImageViewer` swaps them with
 `setVolumes()`. That both re-uploads to the GPU every frame *and* materializes every frame before the first
 paint — untenable once the extra axes are unbounded. Replace with: a single 4D volume advanced by
-`volume.timePointIndex` along the `time` axis (the `dataClient2` approach, in
+`volume.dimensionGroupNumber` along the `time` axis (the `dataClient2` approach, where it was still
+called `timePointIndex`, in
 [dataClient2/src/components/viewports/SingleViewport.vue](../../dataClient2/src/components/viewports/SingleViewport.vue)),
-and lazy per-position loading driven by the `Prefetcher` (1d) for every axis. Both are phase 0 spikes
-(`4d-timepoint`, `lazy-priority`) before they are phase 1 code.
+and lazy per-position loading driven by the `Prefetcher` (1d) for every axis.
+
+The `4d-timepoint` spike settled the details: the property is `volume.dimensionGroupNumber` (1-based) on a
+`StreamingDynamicImageVolume`, the volume must be backed by per-slice `imageId`s served by a registered
+image loader, and advancing the axis re-uploads the whole texture rather than none of it. The decision
+stands anyway, because the per-frame path holds N volumes in texture memory where this one holds one
+(25 MB vs 50 MB for eight 128×128×96 frames, and linear from there).
 
 ---
 
-## Phase 0 — spikes (blocking)
+## Phase 0 — spikes (blocking)  ✅ done 2026-09-03
 
-Five throwaway spikes in `apps/playground/spikes/`. Four can invalidate a structural decision. Do not start
-phase 1 until each has a yes/no answer written into the spec's risk section.
+Six throwaway spikes in `apps/playground/spikes/`, all run and answered. Full write-up in
+[docs/SPIKE_RESULTS.md](SPIKE_RESULTS.md); raw output in `docs/spike-results.json` and
+`docs/spike-anywidget-notebook.json`, regenerated with `pnpm --filter @volview/playground spikes`.
 
-| Spike | Question | Fallback if it fails |
+Measured on a **software rasterizer** (SwiftShader), so frame rates are floors. The findings the plan
+leans on — texture upload counts, request order, memory — are hardware independent.
+
+| Spike | Verdict | Answer |
 |---|---|---|
-| `shadow-dom` | Does cornerstone work inside an open shadow root — pointer events, `getBoundingClientRect`, tool hit-testing, `TrackballRotate` drag? | Light DOM with namespaced styles. Loses CSS isolation; gates the whole UI layer. |
-| `dual-3d` | Two `VOLUME_3D` viewports side by side, CSS-clipped, orbit synchronized. Frame rate on a laptop GPU. | 3D comparison becomes an A/B toggle, not a split. |
-| `4d-timepoint` | A 4D volume advancing via `timePointIndex` with no per-frame GPU upload. Measure with a frame-time trace. | Per-frame `setVolumes()`, capped fps, small volumes only. |
-| `projection-cost` | Time magnitude / phase / logMagnitude on a realistic complex64 volume (e.g. 256³), main thread vs worker. | Determines whether phase 1 ships a worker or a sync path. |
-| `anywidget-bundle` | Does the ESM bundle load under anywidget in JupyterLab **and** VS Code notebooks? Check `import.meta`, workers, WASM paths. | Inline everything; drop worker-based projection in notebooks. |
-| `lazy-priority` | Can cornerstone's streaming volume loader + `imageLoadPoolManager` be driven to load the displayed slab first, then the rest, with in-flight prefetches cancellable? Does swapping the displayed volume along an extra axis reuse the same loader without a full teardown? | Own request queue in front of a plain `imageId` loader; more code, same behaviour. |
+| `shadow-dom` | ✅ | Works unchanged in an open shadow root, including trusted-mouse tool interaction. The shadow root stays. |
+| `dual-3d` | ✅ | Clipped split and linked orbit work; orbiting issues **zero** texture upload. 13 fps for two 128×128×96 volumes in software. |
+| `4d-timepoint` | ⚠️ | The 4D path is `dimensionGroupNumber` (1-based), needs per-slice `imageId`s and a registered loader, and **does** re-upload the texture per step. It wins on memory (1× vs N×), not on upload traffic. |
+| `projection-cost` | ✅ | Phase costs 1.10 s on 256³ complex and 141 ms on 128³ — over a frame either way. Phase 1 ships the worker. |
+| `lazy-priority` | ✅ | The pool is steerable within one `RequestType`; the displayed slab must be enqueued first; `filterRequests` cancels the queue but not the flight; an axis swap on a loaded volume issues zero requests. |
+| `anywidget-bundle` | ✅ | Renders under anywidget in JupyterLab. `import.meta.url` is a `blob:` URL, so sibling assets and URL-based module workers are unavailable. VS Code notebooks **unverified**. |
 
-Six spikes, not five. `lazy-priority` is added by the N-dimensional model: with arbitrary extra axes the
-full hypervolume is routinely larger than memory, so the loading order is structural — if cornerstone's
-pool cannot be steered, the `Prefetcher` design in 1d changes shape.
+Six consequences, applied to the phases below:
 
-The `projection-cost` and `4d-timepoint` results together decide whether playback of complex data
-precomputes projections per track or is disallowed above some size.
+1. `timePointIndex` → `dimensionGroupNumber` (1-based); `numTimePoints` is deprecated.
+2. `InlineSource` must register a cornerstone image loader over synthetic per-slice `imageId`s — a scalar
+   array alone cannot back a 4D volume.
+3. `SignalTransform` ships a worker in phase 1, and that worker must be **inlinable** for phase 5.
+4. `Prefetcher` owns ordering end to end rather than trusting cornerstone's.
+5. Phase 3 playback budgets one full texture re-upload per axis step.
+6. Phase 5 needs a genuinely single-file bundle; VS Code notebook support is an open risk.
+
+The one remaining open question from phase 0 is the frame rate of `dual-3d` on real hardware, which
+cannot be answered on this machine and does not block phase 1.
 
 ---
 
@@ -299,7 +315,13 @@ them from its own `VolumeMeta`.
 
 Phase 1 implements `InlineSource` only (typed array or base64 blob already in the page). Keep the existing
 base64 + `DecompressionStream('gzip')` decode path from `DataLoader.ts` — it works and is the reason static
-export is possible. `KernelSource` lands in phase 5, `HttpSource` in phase 6; write both stubs now so the
+export is possible.
+
+Per the `4d-timepoint` spike, `InlineSource` cannot simply hand cornerstone a scalar array once an axis is
+present: a dynamic volume is built from per-slice `imageId`s resolved by a **registered image loader**. So
+the source registers a loader under its own scheme and serves slices out of the resident buffer. The
+spike's [`synthLoader.ts`](../apps/playground/src/lib/synthLoader.ts) is the working shape of that —
+including the custom volume loader needed to supply axis groups without DICOM 4D tags. `KernelSource` lands in phase 5, `HttpSource` in phase 6; write both stubs now so the
 interface is exercised by more than one implementation.
 
 `deliversComplex` is the bandwidth negotiation: a source that says `true` ships complex samples (2× the
@@ -316,7 +338,13 @@ New module; this work was server-side in `dataServer`
 - Quantization for transport: quantize re and im **with a shared scale**; do not quantize magnitude and
   phase independently — the reconstruction error is then anisotropic in the complex plane.
 - Phase gets a cyclic colormap by default, or the ±π wrap reads as a false anatomical edge.
-Runs in a worker if `projection-cost` says it must. Results are cached (1d).
+Runs in a worker: `projection-cost` measured 1.10 s for phase and 0.45 s for log-magnitude on a 256³
+complex volume, and 141 ms for phase at 128³ — over a frame at every size tested. The worker must be
+**inlinable** (constructed from a blob, no `new URL(…, import.meta.url)`), because `anywidget-bundle`
+found that a notebook host serves the module from a `blob:` URL where sibling assets are unreachable.
+Keep a synchronous path for small volumes, and transfer rather than copy the samples whenever the caller
+can give up ownership — the copy, not the transfer, dominates the round trip (~85 ms at 256³).
+Results are cached (1d).
 
 ### 1d. `VolumeCache` and lazy loading — `packages/core/src/cache/`
 
@@ -343,6 +371,24 @@ with per-request priority — and the viewer drives it rather than reimplementin
 Requests carry an `AbortSignal`. When the selection changes, in-flight prefetches from tier 2/3 for the
 abandoned position are cancelled — otherwise a fast scrub queues hundreds of requests the user has already
 passed. Tier 1 is never cancelled.
+
+Four rules come straight out of the `lazy-priority` spike, and the implementation is wrong without them:
+
+- **One `RequestType` for all tiers.** The pool keeps a queue per type and drains them concurrently, so
+  priority totally orders only requests that share a type. Split the tiers across types and tier 3 runs
+  beside tier 1.
+- **Enqueue tier 1 first.** The pool starts draining on the first `addRequest`; priority cannot overtake
+  what has already been released.
+- **`filterRequests` cancels the queue, not the flight.** It dropped 63 of 64 queued prefetches; the one
+  already released ran to completion. Real cancellation is the source's own `AbortSignal` — and an
+  aborted request must *settle*, not reject, or it surfaces as an unhandled rejection from cornerstone's
+  cache.
+- **Do not trust cornerstone's own order.** `volume.load()` on a dynamic volume issued groups
+  `[2, 3, 1, 0]` with group 0 displayed: `loadImages` reverses the list and enqueues everything at one
+  fixed priority.
+
+Swapping position along an axis on an already-loaded volume issued zero requests and kept the same actor,
+so tier promotion after a scrub costs nothing when the data is resident.
 
 Playback interacts with this: starting the player over a `time` axis that is not fully resident must
 either buffer first or degrade visibly (drop to the frames it has, show a loading state). Deciding which
@@ -449,8 +495,12 @@ in one split viewport.
   APNG via `upng-js`, WebM via `MediaRecorder`.
 - Divider sweep with APNG export is the specific `dataClient2` feature to reach parity with: `delay` ms,
   `stepSize` %, `limit` %.
-- Time playback uses `timePointIndex` per the phase 0 result; dual time sliders with a `timeDiff` + locked
-  toggle, from [dataClient2 FrameSelector.vue](../../dataClient2/src/components/viewports/FrameSelector.vue).
+- Time playback uses `volume.dimensionGroupNumber` (1-based) per the phase 0 result — cornerstone 4.20's
+  name for what `dataClient2` called `timePointIndex`. Budget one **full texture re-upload per step**:
+  advancing the axis calls `invalidateVolume()`, which marks every slice dirty (6.3 MB per step for a
+  2.36 MB volume at 128×128×96). That is what decides whether large-volume playback precomputes or
+  degrades. Dual time sliders with a `timeDiff` + locked toggle, from
+  [dataClient2 FrameSelector.vue](../../dataClient2/src/components/viewports/FrameSelector.vue).
 
 ---
 
@@ -473,6 +523,14 @@ adapters small (~120 lines total).
 
 - `packages/notebook-py`, anywidget, rides the ipywidgets comm protocol (raw Jupyter comms would need a
   frontend extension; ipywidgets is already installed everywhere).
+- **The bundle must be a single file.** `anywidget-bundle` confirmed the viewer renders in JupyterLab, and
+  also that `import.meta.url` is a `blob:` URL there: `new URL('./x', import.meta.url)` throws and module
+  workers created from a URL fail. Blob workers, WASM and WebGL2 all work. So: workers inlined and built
+  from blobs, no code splitting, no separately emitted assets. A stock `vite build --lib` of the viewer
+  emits a sibling chunk for cornerstone's compute worker, which anywidget cannot serve — check for that
+  in CI, do not assume it.
+- **VS Code notebooks are unverified**; they render widgets in a webview with its own CSP. The recipe for
+  checking by hand is in [docs/SPIKE_RESULTS.md](SPIKE_RESULTS.md).
 - `KernelSource` implements `VolumeSource` over that comm.
 - API:
 
@@ -568,6 +626,9 @@ Per phase, not at the end.
   unlock, assert it stops; run a sweep and assert an APNG lands with the expected frame count.
 - **Visual.** Playwright screenshot comparison on one canonical volume per phase — window/level and
   projection bugs are invisible to assertions but obvious in a diff.
+- **The spike harness stays.** `apps/playground/scripts/run-spikes.mjs` and the WebGL upload probe it uses
+  are the measurement rig for phase 3's playback budget and for re-running `dual-3d` on real hardware;
+  they are not throwaway even though the spike pages are.
 - **Two viewers on one page** in the playground, from phase 1 onward. This is the single test that would
   have caught the `dataClient2` architecture failure.
 - **Notebook (phase 5).** Papermill-execute a notebook, `nbconvert --to html`, open the HTML offline in

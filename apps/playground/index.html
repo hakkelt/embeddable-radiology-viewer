@@ -1,0 +1,17 @@
+<meta charset="utf-8" />
+<title>volumetric-viewer spikes</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 2rem; max-width: 46rem; }
+  li { margin: .4rem 0; }
+  code { background: #eee; padding: 0 .2em; }
+</style>
+<h1>Phase 0 spikes</h1>
+<p>Each page runs itself on load and writes its verdict to <code>window.__SPIKE_RESULT__</code>.</p>
+<ul>
+  <li><a href="/spikes/shadow-dom/">shadow-dom</a> — cornerstone inside an open shadow root</li>
+  <li><a href="/spikes/dual-3d/">dual-3d</a> — two clipped VOLUME_3D viewports, synchronized orbit</li>
+  <li><a href="/spikes/4d-timepoint/">4d-timepoint</a> — 4D volume advanced without a per-frame GPU upload</li>
+  <li><a href="/spikes/projection-cost/">projection-cost</a> — complex projection, main thread vs worker</li>
+  <li><a href="/spikes/lazy-priority/">lazy-priority</a> — steering the cornerstone request pool</li>
+  <li><a href="/spikes/anywidget-bundle/">anywidget-bundle</a> — ESM bundle probe under a notebook host</li>
+</ul>
