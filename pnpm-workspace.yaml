@@ -1,0 +1,15 @@
+packages:
+  - 'packages/core'
+  - 'packages/ui'
+  - 'packages/angular'
+  - 'packages/react'
+  - 'packages/vue'
+  - 'apps/*'
+
+catalog:
+  '@cornerstonejs/core': ^4.20.0
+  '@cornerstonejs/tools': ^4.20.0
+  '@kitware/vtk.js': '>=30.0.0'
+  typescript: ^5.7.0
+  vite: ^6.2.0
+  vitest: ^3.0.0

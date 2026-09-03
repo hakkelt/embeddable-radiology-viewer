@@ -1,0 +1,36 @@
+# JavaScript
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+
+# Test output
+coverage/
+test-results/
+playwright-report/
+blob-report/
+*.snapshot.png.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Julia
+Manifest.toml
+
+# Fixtures — regenerate with fixtures/generate.py, never commit the arrays
+fixtures/*.bin
+fixtures/*.npy
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
