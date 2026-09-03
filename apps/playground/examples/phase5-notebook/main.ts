@@ -1,4 +1,5 @@
 import "@volview/ui";
+import { installHarness } from "../../src/lib/harness";
 import {
 	decodeState,
 	encodeState,
@@ -81,7 +82,7 @@ a.addEventListener("vv-state-change", (e) => {
 			`| StateCodec round-trip ${JSON.stringify(round) === JSON.stringify(state) ? "ok" : "MISMATCH"}`,
 	);
 });
-void a.setSource(inlineSourceFromTyped(meta, buffer)).then(() => {
+const readyA = a.setSource(inlineSourceFromTyped(meta, buffer)).then(() => {
 	write("left: InlineSource ready (step the echo selector)");
 	(window as unknown as Record<string, unknown>).__A_READY__ = true;
 });
@@ -109,7 +110,9 @@ const fakeComm: KernelComm = {
 
 const b = document.getElementById("b") as VolumeViewerElement;
 b.setLayout("single");
-void b.setSource(new KernelSource(fakeComm, false, meta)).then(() => {
+const readyB = b.setSource(new KernelSource(fakeComm, false, meta)).then(() => {
 	write("right: KernelSource ready (lazy — watch the slab log)");
 	(window as unknown as Record<string, unknown>).__B_READY__ = true;
 });
+
+installHarness({ ready: Promise.all([readyA, readyB]).then(() => undefined), viewers: () => [a, b] });

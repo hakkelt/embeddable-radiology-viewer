@@ -21,7 +21,9 @@
     "@volview/ui": "workspace:*"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
     "@playwright/test": "^1.50.0",
+    "@types/node": "^26.0.0",
     "typescript": "catalog:",
     "vite": "catalog:"
   }

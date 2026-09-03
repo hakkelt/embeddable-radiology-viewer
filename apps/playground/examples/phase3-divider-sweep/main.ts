@@ -1,4 +1,5 @@
 import "@volview/ui";
+import { installHarness } from "../../src/lib/harness";
 import { inlineSourceFromTyped, type VolumeMeta } from "@volview/core";
 import type { VolumeViewerElement } from "@volview/ui";
 
@@ -48,7 +49,7 @@ viewer.addEventListener("vv-recording-complete", (e) => {
 
 (window as unknown as Record<string, unknown>).__viewer = viewer;
 
-viewer
+const ready = viewer
 	.setSource(pre)
 	.then(() => viewer.setComparisonSource(post))
 	.then(() => {
@@ -60,3 +61,5 @@ viewer
 		status.textContent = `error: ${String(err)}`;
 		console.error(err);
 	});
+
+installHarness({ ready, viewers: () => [viewer], legacyFlag: "__PHASE3_READY__" });

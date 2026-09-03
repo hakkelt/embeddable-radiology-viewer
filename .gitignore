@@ -7,6 +7,8 @@ dist/
 # Test output
 coverage/
 test-results/
+# Exported notebook HTML the offline project builds on demand
+apps/playground/.artifacts/
 playwright-report/
 blob-report/
 *.snapshot.png.tmp

@@ -1,4 +1,5 @@
 import "@volview/ui";
+import { installHarness } from "../../src/lib/harness";
 import { HttpSource } from "@volview/core";
 import type { VolumeViewerElement } from "@volview/ui";
 
@@ -40,5 +41,15 @@ async function mount(id: string, volumeId: string, deliversComplex: boolean) {
 	}
 }
 
-void mount("ct", "ct", false);
-void mount("raw", "raw", true);
+const ready = Promise.all([
+	mount("ct", "ct", false),
+	mount("raw", "raw", true),
+]).then(() => undefined);
+
+installHarness({
+	ready,
+	viewers: () =>
+		["ct", "raw"]
+			.map((id) => document.getElementById(id) as VolumeViewerElement | null)
+			.filter((el): el is VolumeViewerElement => el !== null),
+});

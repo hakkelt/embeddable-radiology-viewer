@@ -7,18 +7,22 @@ import {
 	defaultLinks,
 	FrameComposer,
 	findTimeAxis,
+	isLayoutPreset,
 	type LayoutConfig,
+	type LayoutPreset,
 	LinkManager,
 	type LinkPolicy,
 	type Links,
 	type LoopMode,
 	type MotionTrack,
 	orbitTrack,
+	type PrimaryToolId,
 	type Representation,
 	recordApng,
 	recordWebm,
 	resolveAxisIndex,
 	type Selection,
+	type SessionAnnotation,
 	sliceTrack,
 	splitTrack,
 	ToolBinding,
@@ -136,12 +140,63 @@ export class VolumeViewerElement extends HTMLElement {
 				(e as CustomEvent<ComparisonSelectionDetail>).detail,
 			);
 		});
+		this.toolbar.addEventListener("vv-layout-change", (e) => {
+			this.setLayout((e as CustomEvent<LayoutPreset>).detail);
+			this.emitState();
+		});
+		this.toolbar.addEventListener("vv-tool-change", (e) => {
+			this.setPrimaryTool((e as CustomEvent<PrimaryToolId>).detail);
+		});
+		this.toolbar.addEventListener("vv-clear-measurements", () => {
+			this.toolBinding.clearAnnotations();
+			this.block.getRenderingEngine().render();
+		});
+		this.toolbar.addEventListener("vv-reset-view", () => this.resetView());
+		this.toolbar.addEventListener("vv-save-image", () => {
+			void this.saveImage();
+		});
+		this.toolbar.addEventListener("vv-preset-change", (e) => {
+			this.setVolume3dPreset((e as CustomEvent<string>).detail);
+		});
+		this.toolbar.addEventListener("vv-opacity-change", (e) => {
+			this.setVolume3dOpacityScale((e as CustomEvent<number>).detail);
+		});
 
 		this.driver.onFrame = (frame) => this.onDriverFrame(frame);
 		this.driver.onStop = () => {
 			this.toolbar.playing = false;
 		};
 	}
+
+	/** The one reflected attribute — everything else is a property or a method. */
+	static get observedAttributes(): string[] {
+		return ["layout"];
+	}
+
+	attributeChangedCallback(
+		name: string,
+		_previous: string | null,
+		value: string | null,
+	): void {
+		if (name !== "layout") return;
+		if (value === null) return;
+		if (isLayoutPreset(value)) {
+			this.setLayout(value);
+			return;
+		}
+		// Spec §10: an unusable value falls back to the documented default and
+		// says so once — it never throws past the element and never renders a
+		// layout the host did not ask for without a word.
+		if (!this.warnedLayoutAttribute) {
+			this.warnedLayoutAttribute = true;
+			console.warn(
+				`<volume-viewer>: unknown layout "${value}" — falling back to "single"`,
+			);
+		}
+		this.setLayout("single");
+	}
+
+	private warnedLayoutAttribute = false;
 
 	connectedCallback(): void {
 		this.attachPromise = this.block.attach(this.stage, this.layout);
@@ -162,10 +217,21 @@ export class VolumeViewerElement extends HTMLElement {
 		this.comparisonController = null;
 	}
 
+	/**
+	 * Restrict the Layout menu. One entry hides the menu entirely (spec §10:
+	 * "hidden when only one layout is permitted").
+	 */
+	setLayouts(layouts: LayoutPreset[]): void {
+		this.toolbar.layouts = layouts.length > 0 ? layouts : ["single"];
+	}
+
 	setLayout(layout: LayoutConfig): void {
+		const previous = this.layout;
 		this.layout = layout;
+		if (isLayoutPreset(layout)) this.toolbar.layout = layout;
 		if (this.block.getCells().length > 0) {
 			this.block.setLayout(layout);
+			this.afterLayoutChange(previous);
 			this.updateMotionCapabilities();
 		} else if (this.attachPromise) {
 			// Called before the initial attach resolved — attach captured the old
@@ -173,10 +239,127 @@ export class VolumeViewerElement extends HTMLElement {
 			void this.attachPromise.then(() => {
 				if (this.layout === layout) {
 					this.block.setLayout(layout);
+					this.afterLayoutChange(previous);
 					this.updateMotionCapabilities();
 				}
 			});
 		}
+	}
+
+	/**
+	 * A layout change rebuilds every cell, so the volume, tool groups, VOI and
+	 * comparison have to be re-established on the new viewports — otherwise
+	 * switching from `single` to `mpr+3d` yields three empty panes.
+	 */
+	private afterLayoutChange(previous: LayoutConfig): void {
+		if (previous === this.layout || !this.controller) {
+			this.refreshToolbar3d();
+			return;
+		}
+		const controller = this.controller;
+		this.toolBinding.setupToolGroups(this.block.getCells(), this.toolConfig);
+		this.layoutPending = (async () => {
+			await this.block.setVolume(
+				controller.activeVolumeId,
+				this.block.getPrimaryVoi() ?? controller.voiRange,
+			);
+			this.block.setNearestInterpolation();
+			this.refreshToolbar3d();
+			if (this.comparisonSource && this.compareEnabled)
+				await this.activateComparison();
+			this.updateMotionCapabilities();
+		})();
+		void this.layoutPending;
+	}
+
+	/**
+	 * The tail of the last layout change. Re-establishing the volume and the
+	 * comparison split is asynchronous, so anything that reads or writes those
+	 * right after a layout change — `applyState` in particular — has to wait for
+	 * it, or it writes a divider position onto a split that is not up yet.
+	 */
+	private layoutPending: Promise<void> | null = null;
+
+	/** Push 3D-group state (presence, preset list, current values) to the toolbar. */
+	private refreshToolbar3d(): void {
+		const has3d = this.block.getCells().some((c) => c.viewportType === "3d");
+		this.toolbar.has3d = has3d;
+		if (!has3d) return;
+		if (this.toolbar.presets3d.length === 0)
+			this.toolbar.presets3d = Block.volume3dPresetNames();
+		this.toolbar.preset3d =
+			this.block.getVolume3dPreset() ?? this.toolbar.presets3d[0] ?? null;
+		this.toolbar.opacity3d = this.block.getVolume3dOpacityScale();
+	}
+
+	// ─── Manipulation / Measure / 3D / Output actions (spec §10) ────────────
+
+	/** Give the primary mouse button to one tool — Manipulation and Measure are one radio set. */
+	setPrimaryTool(id: PrimaryToolId): void {
+		this.toolBinding.setPrimaryTool(id);
+		this.toolbar.primaryTool = id;
+	}
+
+	getPrimaryTool(): PrimaryToolId {
+		return this.toolBinding.getPrimaryTool();
+	}
+
+	/** Session annotations: readable and writable, never persisted (spec §1). */
+	getAnnotations(): SessionAnnotation[] {
+		return this.toolBinding.getAnnotations();
+	}
+
+	setAnnotations(annotations: SessionAnnotation[]): void {
+		this.toolBinding.setAnnotations(annotations);
+		this.block.getRenderingEngine().render();
+	}
+
+	clearAnnotations(): void {
+		this.toolBinding.clearAnnotations();
+		this.block.getRenderingEngine().render();
+	}
+
+	setVolume3dPreset(name: string): void {
+		this.block.setVolume3dPreset(name);
+		this.toolbar.preset3d = name;
+		this.emitState();
+	}
+
+	setVolume3dOpacityScale(scale: number): void {
+		this.block.setVolume3dOpacityScale(scale);
+		this.toolbar.opacity3d = this.block.getVolume3dOpacityScale();
+		this.emitState();
+	}
+
+	/**
+	 * Reset view: cameras back to their default framing and the window back to
+	 * the value range of the representation *currently* shown — reading the
+	 * live representation's range is the whole point (spec §5: reset after a
+	 * representation change must not land on a blank image).
+	 */
+	resetView(): void {
+		this.block.resetCameras();
+		if (this.controller) this.block.setPrimaryVoi(this.controller.voiRange);
+		this.block.getRenderingEngine().render();
+		this.emitState();
+	}
+
+	/**
+	 * Save the composed frame — every viewport canvas, clipped by the divider,
+	 * exactly as the recorder composes an animation frame. Downloaded as a PNG.
+	 */
+	async saveImage(): Promise<Blob | null> {
+		if (!this.controller) return null;
+		const stageRect = this.stage.getBoundingClientRect();
+		const scale = window.devicePixelRatio || 1;
+		const composer = new FrameComposer(
+			stageRect.width * scale,
+			stageRect.height * scale,
+		);
+		composer.compose(this.composeLayers(stageRect, scale));
+		const blob = await composer.toBlob("image/png");
+		if (blob) this.downloadBlob(blob, `volview-${Date.now()}.png`);
+		return blob;
 	}
 
 	setToolConfig(config: ToolConfig | "default"): void {
@@ -209,6 +392,11 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar.meta = this.controller.meta;
 		this.toolbar.selection = this.controller.selection;
 		this.toolbar.representation = this.controller.representation;
+		// A layout chosen before the first source (the `layout` attribute, or
+		// `setLayout` on a not-yet-connected element) never went through
+		// `afterLayoutChange`, so the 3D group would otherwise stay hidden on a
+		// `mpr+3d` viewer until something else changed the layout.
+		this.refreshToolbar3d();
 		this.updateMotionCapabilities();
 
 		if (this.comparisonSource && this.compareEnabled)
@@ -743,7 +931,13 @@ export class VolumeViewerElement extends HTMLElement {
 
 	/** Best-effort restore. Missing pieces (no comparison, no time axis) are skipped. */
 	async applyState(state: ViewerState): Promise<void> {
-		if (state.layout !== this.layout) this.setLayout(state.layout);
+		if (state.layout !== this.layout) {
+			this.setLayout(state.layout);
+			// The rebuild re-attaches the volume and the comparison split; without
+			// waiting, the divider and link policies below land on a split that
+			// does not exist yet and are silently dropped.
+			await this.layoutPending;
+		}
 		if (state.playback) {
 			this.toolbar.fps = state.playback.fps;
 			this.toolbar.loop = state.playback.loop;

@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 /**
  * Phase 3 — motion. These checks need a real WebGL context and a live
@@ -27,13 +27,17 @@ async function waitReady(page: Page) {
 /** Current `time` index the primary controller is displaying. */
 function timeIndex(page: Page) {
 	// biome-ignore lint/suspicious/noExplicitAny: window reach-in
-	return page.evaluate(() => (window as any).__viewer?.currentController?.selection?.time ?? -1);
+	return page.evaluate(
+		() => (window as any).__viewer?.currentController?.selection?.time ?? -1,
+	);
 }
 
 /** Divider percent the block is currently at. */
 function dividerPos(page: Page) {
 	// biome-ignore lint/suspicious/noExplicitAny: window reach-in
-	return page.evaluate(() => (window as any).__viewer?.block?.getDividerPosition?.() ?? -1);
+	return page.evaluate(
+		() => (window as any).__viewer?.block?.getDividerPosition?.() ?? -1,
+	);
 }
 
 test("play advances the time axis, pause halts it", async ({ page }) => {
@@ -141,8 +145,8 @@ test("orbit export spins the 3D camera and restores it", async ({ page }) => {
 
 	const after = await camPos();
 	for (let i = 0; i < 3; i++) {
-		expect(Math.abs((after as number[])[i] - (before as number[])[i])).toBeLessThan(
-			1e-6,
-		);
+		expect(
+			Math.abs((after as number[])[i] - (before as number[])[i]),
+		).toBeLessThan(1e-6);
 	}
 });

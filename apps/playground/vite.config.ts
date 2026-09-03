@@ -21,6 +21,7 @@ export default defineConfig({
 				projection: spike("projection-cost"),
 				lazy: spike("lazy-priority"),
 				anywidget: spike("anywidget-bundle"),
+				fixture: example("fixture"),
 				phase1ZeroConfig: example("phase1-zero-config"),
 				phase1Ndim: example("phase1-ndim"),
 				phase1TwoViewers: example("phase1-two-viewers"),

@@ -82,6 +82,11 @@ export class FrameComposer {
 		ctx.restore();
 	}
 
+	/** The composed frame as an encoded image — the "save image" path. */
+	toBlob(type = "image/png"): Promise<Blob | null> {
+		return new Promise((resolve) => this.canvas.toBlob(resolve, type));
+	}
+
 	rgba(): Uint8Array {
 		const d = this.ctx.getImageData(
 			0,
