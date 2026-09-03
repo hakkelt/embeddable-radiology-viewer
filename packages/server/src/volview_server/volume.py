@@ -1,0 +1,200 @@
+"""A server-side volume: metadata + lazy slab extraction.
+
+The flat slab buffer follows the one documented layout rule, shared with
+`packages/core/src/model/group.ts` and `packages/notebook-py/_encode.py`:
+**x fastest, then y, z** — i.e. ``numpy.ravel(order="F")`` of an ``(X, Y, Z)``
+block. Complex data is interleaved ``[re, im]`` with the component the very
+fastest axis. Nothing is transposed, reduced, or combined across an axis.
+"""
+
+from __future__ import annotations
+
+from typing import Iterable, Protocol
+
+import numpy as np
+
+REPRESENTATIONS = ("magnitude", "real", "imaginary", "phase", "logMagnitude")
+
+_REAL_WIRE = {
+    "uint8": np.uint8,
+    "int16": np.int16,
+    "uint16": np.uint16,
+    "float32": np.float32,
+}
+
+
+class BadRequest(ValueError):
+    """Raised for an unknown axis, out-of-range index, or bad repr — maps to HTTP 400."""
+
+
+class Volume(Protocol):
+    def meta(self) -> dict: ...
+
+    def slab(
+        self,
+        sel: dict[str, int],
+        z: int | tuple[int, int] | None = None,
+        repr_: str | None = None,
+        level: int = 0,
+    ) -> bytes: ...
+
+
+def _project(block: np.ndarray, repr_: str) -> np.ndarray:
+    if repr_ == "real":
+        return block.real
+    if repr_ == "imaginary":
+        return block.imag
+    if repr_ == "magnitude":
+        return np.abs(block)
+    if repr_ == "logMagnitude":
+        return np.log1p(np.abs(block))
+    if repr_ == "phase":
+        return np.angle(block)
+    raise BadRequest(f"unknown representation: {repr_!r}")
+
+
+def _value_ranges(arr: np.ndarray, is_complex: bool) -> dict:
+    if is_complex:
+        mag = np.abs(arr)
+        lo, hi = float(mag.min()), float(mag.max())
+        logmag = np.log1p(mag)
+        return {
+            "magnitude": {"lower": lo, "upper": hi if hi > lo else lo + 1.0},
+            "phase": {"lower": -float(np.pi), "upper": float(np.pi)},
+            "real": {"lower": float(arr.real.min()), "upper": float(arr.real.max())},
+            "imaginary": {"lower": float(arr.imag.min()), "upper": float(arr.imag.max())},
+            "logMagnitude": {"lower": float(logmag.min()), "upper": float(logmag.max())},
+        }
+    lo, hi = float(np.min(arr)), float(np.max(arr))
+    if hi <= lo:
+        hi = lo + 1.0
+    return {"magnitude": {"lower": lo, "upper": hi}}
+
+
+class ArrayVolume:
+    """A `Volume` backed by an in-memory NumPy array.
+
+    `array` is `(X, Y, Z, *extra_sizes)` in the axis order given — the first
+    three axes are spatial, `dims` names the rest. `len(dims)` must equal
+    `array.ndim - 3`.
+    """
+
+    def __init__(
+        self,
+        array: np.ndarray,
+        *,
+        dims: Iterable[str] | None = None,
+        spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
+        origin: tuple[float, float, float] | None = None,
+        direction: list[float] | None = None,
+        labels: dict[str, list] | None = None,
+        unit: dict[str, str] | None = None,
+    ) -> None:
+        self.array = np.asarray(array)
+        if self.array.ndim < 3:
+            raise ValueError(f"volume needs >= 3 dimensions; got shape {self.array.shape}")
+        self.dims = list(dims) if dims is not None else []
+        n_extra = self.array.ndim - 3
+        if len(self.dims) != n_extra:
+            raise ValueError(
+                f"dims has {len(self.dims)} name(s), array has {n_extra} axis/axes after (x, y, z)"
+            )
+        self._axis_of = {name: 3 + i for i, name in enumerate(self.dims)}
+        self.spacing = tuple(float(s) for s in spacing)
+        self.origin = None if origin is None else [float(v) for v in origin]
+        self.direction = None if direction is None else [float(v) for v in direction]
+        self.labels = labels or {}
+        self.unit = unit or {}
+
+        self.is_complex = bool(np.iscomplexobj(self.array))
+        if self.is_complex:
+            self.dtype = "complex64" if self.array.dtype == np.complex64 else "complex128"
+        else:
+            key = self.array.dtype.name
+            self.dtype = key if key in _REAL_WIRE else "float32"
+
+    # ─── metadata ──────────────────────────────────────────────────────────
+    def meta(self) -> dict:
+        x, y, z = (int(v) for v in self.array.shape[:3])
+        extra = []
+        for name in self.dims:
+            size = int(self.array.shape[self._axis_of[name]])
+            entry: dict = {"name": name, "size": size}
+            if name in self.labels:
+                if len(self.labels[name]) != size:
+                    raise ValueError(f"labels[{name!r}] length != axis size {size}")
+                entry["labels"] = [str(v) for v in self.labels[name]]
+            if name in self.unit:
+                entry["unit"] = str(self.unit[name])
+            extra.append(entry)
+        m = {
+            "dims": [x, y, z],
+            "spacing": list(self.spacing),
+            "extra": extra,
+            "dtype": self.dtype,
+            "valueRanges": _value_ranges(self.array, self.is_complex),
+        }
+        if self.origin is not None:
+            m["origin"] = self.origin
+        if self.direction is not None:
+            m["direction"] = self.direction
+        return m
+
+    @property
+    def delivers_complex(self) -> bool:
+        return self.is_complex
+
+    # ─── slab ──────────────────────────────────────────────────────────────
+    def _select_block(self, sel: dict[str, int]) -> np.ndarray:
+        idx: list = [slice(None), slice(None), slice(None)]
+        for name in self.dims:
+            if name not in sel:
+                raise BadRequest(f"missing selection for axis {name!r}")
+            i = int(sel[name])
+            size = self.array.shape[self._axis_of[name]]
+            if i < 0 or i >= size:
+                raise BadRequest(f"sel.{name}={i} out of range [0, {size})")
+            idx.append(i)
+        for name in sel:
+            if name not in self._axis_of:
+                raise BadRequest(f"unknown axis {name!r}")
+        return self.array[tuple(idx)]  # (X, Y, Z)
+
+    def slab(
+        self,
+        sel: dict[str, int],
+        z: int | tuple[int, int] | None = None,
+        repr_: str | None = None,
+        level: int = 0,
+    ) -> bytes:
+        block = self._select_block(sel)
+
+        if level and level > 0:
+            step = 2**int(level)
+            block = block[::step, ::step, ::step]
+
+        if z is not None:
+            zdim = block.shape[2]
+            if isinstance(z, tuple):
+                z0, z1 = int(z[0]), int(z[1])
+            else:
+                z0 = z1 = int(z)
+            if z0 < 0 or z1 >= zdim or z0 > z1:
+                raise BadRequest(f"z={z} out of range [0, {zdim})")
+            block = block[:, :, z0 : z1 + 1]
+
+        if np.iscomplexobj(block):
+            if repr_ is None:
+                c = np.ascontiguousarray(block, dtype=np.complex64)
+                stacked = np.stack([c.real, c.imag], axis=0).astype(np.float32)
+                return np.ravel(stacked, order="F").tobytes()
+            block = _project(block, repr_)
+            return np.ravel(np.asarray(block, dtype=np.float32), order="F").tobytes()
+
+        if repr_ is not None and repr_ not in REPRESENTATIONS:
+            raise BadRequest(f"unknown representation: {repr_!r}")
+        # The slab wire format for a non-complex volume is always float32 — the
+        # same contract the kernel slab server (`notebook-py/_encode.py`) and
+        # both JS sources (`KernelSource`, `HttpSource`) rely on. `meta.dtype`
+        # still reports the source precision for callers that care.
+        return np.ravel(np.asarray(block, dtype=np.float32), order="F").tobytes()

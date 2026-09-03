@@ -31,6 +31,7 @@ export default defineConfig({
 				phase3DualTime: example("phase3-dual-time"),
 				phase3Orbit: example("phase3-orbit"),
 				phase5Notebook: example("phase5-notebook"),
+				phase6Server: example("phase6-server"),
 			},
 		},
 	},
