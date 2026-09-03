@@ -652,6 +652,16 @@ Verified: all five packages typecheck and `pnpm -r --filter './packages/*' build
 ui 5/5 unit suites still green; playground typechecks and builds. `custom-elements.json` regenerates and
 lists the right tag/method/event surface.
 
+A `/code-review` pass followed the initial build; three findings were fixed in the same phase (see git
+history): the Angular component host `<volview-viewer>` had no `:host` display rule, so it stayed
+`display: inline` and a consumer height on the host was ignored (added `styles: [":host { display: block }"]`
+and dropped the now-redundant inline size style on the inner element, which the element's own `:host`
+already sets); a React mount effect called `customElements.whenDefined` but discarded the promise — a no-op
+with a comment claiming an ordering guarantee it did not make (removed; the element is registered
+synchronously by the `import "@volview/ui"` side-effect); and the React `vv-recording-complete` listener was
+keyed on `[onRecordingComplete]`, so an inline callback prop re-subscribed the DOM listener on every parent
+render (now a stable listener reading the latest callback through a ref).
+
 Deviations from the original plan:
 - **All adapters hand-written**, React/Vue included. `@lit-labs/gen-wrapper-react`/`-vue` assume a
   reactive-attribute element; `<volume-viewer>`'s API is imperative methods, so the generators would emit

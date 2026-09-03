@@ -59,20 +59,22 @@ export const VolumeViewer = forwardRef<VolumeViewerHandle, VolumeViewerProps>(
 			return elRef.current;
 		} }), []);
 
-		// Ensure the element is upgraded before we touch its methods.
-		useEffect(() => {
-			void customElements.whenDefined("volume-viewer");
-		}, []);
+		// Keep the DOM listener stable across renders; read the latest callback
+		// through a ref so an inline `onRecordingComplete` prop does not churn it.
+		const onRecordingCompleteRef = useRef(onRecordingComplete);
+		onRecordingCompleteRef.current = onRecordingComplete;
 
 		useEffect(() => {
 			const el = elRef.current;
-			if (!el || !onRecordingComplete) return;
+			if (!el) return;
 			const handler = (e: Event) => {
-				onRecordingComplete((e as CustomEvent<RecordingCompleteDetail>).detail);
+				onRecordingCompleteRef.current?.(
+					(e as CustomEvent<RecordingCompleteDetail>).detail,
+				);
 			};
 			el.addEventListener("vv-recording-complete", handler);
 			return () => el.removeEventListener("vv-recording-complete", handler);
-		}, [onRecordingComplete]);
+		}, []);
 
 		useEffect(() => {
 			if (layout !== undefined) elRef.current?.setLayout(layout);

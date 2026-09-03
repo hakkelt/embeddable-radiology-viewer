@@ -35,7 +35,10 @@ export interface RecordingCompleteDetail {
 @Component({
 	selector: "volview-viewer",
 	standalone: true,
-	template: "<volume-viewer #el style=\"display:block;width:100%;height:100%\"></volume-viewer>",
+	template: "<volume-viewer #el></volume-viewer>",
+	// The element carries its own `:host` sizing; the wrapper host just needs
+	// to stop being `display: inline` so a consumer's height on it applies.
+	styles: [":host { display: block }"],
 	schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
 export class VolumeViewerComponent
