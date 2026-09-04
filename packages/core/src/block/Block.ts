@@ -326,6 +326,12 @@ export class Block {
 	private opacityScale3d = 1;
 	/** Per-viewport opacity nodes as the preset defined them, before any scaling. */
 	private opacityBaseline = new Map<string, number[][]>();
+	/**
+	 * Normalised opacity transfer *graph* (spec §10): control points `[x, y]`
+	 * with both axes in [0, 1], sorted by x. `null` means "use the preset's own
+	 * opacity curve" (the one-handle scale still applies on top of either).
+	 */
+	private opacityCurve3d: [number, number][] | null = null;
 
 	getVolume3dPreset(): string | null {
 		return this.preset3d;
@@ -362,6 +368,53 @@ export class Block {
 	setVolume3dOpacityScale(scale: number): void {
 		this.opacityScale3d = Math.max(0, Math.min(2, scale));
 		this.applyOpacityScale();
+	}
+
+	getVolume3dOpacityCurve(): [number, number][] | null {
+		return this.opacityCurve3d
+			? this.opacityCurve3d.map(([x, y]) => [x, y] as [number, number])
+			: null;
+	}
+
+	/**
+	 * Replace the opacity transfer function's *shape* with a normalised graph.
+	 * Points are clamped to [0, 1], sorted by x and deduplicated; `null` (or
+	 * fewer than two points) restores the preset's own curve. The one-handle
+	 * opacity scale still multiplies whatever is active.
+	 */
+	setVolume3dOpacityCurve(points: [number, number][] | null): void {
+		if (!points || points.length < 2) {
+			this.opacityCurve3d = null;
+		} else {
+			const clean = points
+				.map(
+					([x, y]) =>
+						[Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))] as [
+							number,
+							number,
+						],
+				)
+				.sort((a, b) => a[0] - b[0]);
+			this.opacityCurve3d = clean;
+		}
+		this.applyOpacityScale();
+	}
+
+	/** Linear interpolation of the graph at normalised x. */
+	private sampleOpacityCurve(nx: number): number {
+		const pts = this.opacityCurve3d;
+		if (!pts || pts.length < 2) return nx;
+		if (nx <= pts[0][0]) return pts[0][1];
+		if (nx >= pts[pts.length - 1][0]) return pts[pts.length - 1][1];
+		for (let i = 1; i < pts.length; i++) {
+			const [x1, y1] = pts[i];
+			if (nx <= x1) {
+				const [x0, y0] = pts[i - 1];
+				const t = x1 === x0 ? 0 : (nx - x0) / (x1 - x0);
+				return y0 + (y1 - y0) * t;
+			}
+		}
+		return pts[pts.length - 1][1];
 	}
 
 	private allVolume3dViewportIds(): string[] {
@@ -402,11 +455,18 @@ export class Block {
 				}
 				this.opacityBaseline.set(id, baseline);
 			}
+			const xs = baseline.map((n) => n[0]);
+			const lo = Math.min(...xs);
+			const hi = Math.max(...xs);
 			for (let i = 0; i < baseline.length; i++) {
 				const [x, y, mid, sharp] = baseline[i];
+				const shaped =
+					this.opacityCurve3d && hi > lo
+						? this.sampleOpacityCurve((x - lo) / (hi - lo))
+						: y;
 				fn.setNodeValue(i, [
 					x,
-					Math.max(0, Math.min(1, y * this.opacityScale3d)),
+					Math.max(0, Math.min(1, shaped * this.opacityScale3d)),
 					mid,
 					sharp,
 				]);

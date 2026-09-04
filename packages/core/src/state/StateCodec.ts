@@ -33,6 +33,11 @@ export interface ViewerState {
 	/** Comparison-side selection when it is decoupled from the primary. */
 	comparisonSelection?: Selection;
 	playback?: { fps: number; loop: LoopMode };
+	/**
+	 * 3D opacity transfer graph: normalised control points `[x, y]`, both in
+	 * [0, 1], sorted by x. Absent when the viewer is on the preset's own curve.
+	 */
+	opacityCurve?: [number, number][];
 }
 
 const CURRENT_VERSION = 1 as const;
@@ -106,6 +111,29 @@ export function migrate(raw: unknown): ViewerState {
 	}
 	if (isIndexMap(raw.comparisonSelection)) {
 		state.comparisonSelection = raw.comparisonSelection as Selection;
+	}
+	if (
+		Array.isArray(raw.opacityCurve) &&
+		raw.opacityCurve.length >= 2 &&
+		raw.opacityCurve.every(
+			(p): p is [number, number] =>
+				Array.isArray(p) &&
+				p.length === 2 &&
+				typeof p[0] === "number" &&
+				typeof p[1] === "number" &&
+				Number.isFinite(p[0]) &&
+				Number.isFinite(p[1]),
+		)
+	) {
+		state.opacityCurve = raw.opacityCurve
+			.map(
+				([x, y]) =>
+					[Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))] as [
+						number,
+						number,
+					],
+			)
+			.sort((a, b) => a[0] - b[0]);
 	}
 	if (
 		isPlainObject(raw.playback) &&

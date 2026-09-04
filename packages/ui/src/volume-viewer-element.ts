@@ -197,6 +197,11 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar.addEventListener("vv-opacity-change", (e) => {
 			this.setVolume3dOpacityScale((e as CustomEvent<number>).detail);
 		});
+		this.toolbar.addEventListener("vv-opacity-curve-change", (e) => {
+			this.setVolume3dOpacityCurve(
+				(e as CustomEvent<[number, number][]>).detail,
+			);
+		});
 		this.toolbar.addEventListener("vv-extra-action", (e) => {
 			const id = (e as CustomEvent<string>).detail;
 			this.extraButtons.find((b) => b.id === id)?.onClick?.();
@@ -461,6 +466,16 @@ export class VolumeViewerElement extends HTMLElement {
 	setVolume3dPreset(name: string): void {
 		this.block.setVolume3dPreset(name);
 		this.toolbar.preset3d = name;
+		this.emitState();
+	}
+
+	/** Spec §10: the draggable opacity transfer graph's control points. */
+	setVolume3dOpacityCurve(points: [number, number][] | null): void {
+		this.block.setVolume3dOpacityCurve(points);
+		this.toolbar.opacityCurve3d = this.block.getVolume3dOpacityCurve() ?? [
+			[0, 0],
+			[1, 1],
+		];
 		this.emitState();
 	}
 
@@ -1151,6 +1166,8 @@ export class VolumeViewerElement extends HTMLElement {
 				state.comparisonSelection = { ...this.comparisonController.selection };
 		}
 		state.playback = { fps: this.toolbar.fps, loop: this.toolbar.loop };
+		const curve = this.block.getVolume3dOpacityCurve();
+		if (curve) state.opacityCurve = curve;
 		return state;
 	}
 
@@ -1179,6 +1196,11 @@ export class VolumeViewerElement extends HTMLElement {
 		if (this.controller?.isDynamic && state.selection)
 			await this.applySelection(state.selection);
 		if (state.voi && this.controller) this.block.setPrimaryVoi(state.voi);
+		this.block.setVolume3dOpacityCurve(state.opacityCurve ?? null);
+		this.toolbar.opacityCurve3d = this.block.getVolume3dOpacityCurve() ?? [
+			[0, 0],
+			[1, 1],
+		];
 		if (this.block.comparisonEnabled) {
 			if (typeof state.divider === "number")
 				this.block.setDividerPosition(state.divider);
