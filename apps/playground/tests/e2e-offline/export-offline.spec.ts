@@ -12,12 +12,10 @@ import { expect, test } from "@playwright/test";
  * The artifact is the real one — `scripts/export_notebook.py` runs a notebook
  * with nbclient and converts it with nbconvert, exactly as a user would.
  *
- * Where the claim stands today: the *viewer* is genuinely single-file (its
- * bundle, worker and data are all inline), but nbconvert's own page shell still
- * loads require.js, `@jupyter-widgets/html-manager` and anywidget from CDNs, so
- * a fully offline open mounts nothing. That gap is asserted below as an
- * expected failure rather than hidden: it turns green the day the shell is
- * vendored, and it names the hosts in the meantime.
+ * Both halves now hold: the viewer bundle, worker and data are inline, and
+ * `export_notebook.py` vendors the three pieces of nbconvert's own shell that
+ * used to come from CDNs (require.js, `@jupyter-widgets/html-manager` and the
+ * anywidget front-end module), so a fully offline open mounts the viewer.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -128,19 +126,15 @@ test("the viewer's own payload is inline — no file: sibling is fetched", async
 	await waitPainted(page);
 
 	// Risk 7: a worker chunk, a WASM sibling or a font next to the HTML would
-	// show up here. The bundle, its compute worker and the volume are all inline.
-	// The one local miss belongs to the notebook shell: requirejs looks for
-	// `anywidget` next to the document before falling back to its CDN copy.
-	// Everything else — the volview bundle, its compute worker, the volume —
-	// is inline, so nothing else may appear.
-	expect(fileRequests.filter((u) => !u.endsWith("/anywidget.js"))).toEqual([]);
+	// show up here. The bundle, its compute worker and the volume are all inline,
+	// and anywidget is now a named module registered in the page, so requirejs
+	// no longer probes for `anywidget.js` next to the document either.
+	expect(fileRequests).toEqual([]);
 });
 
-test.fail("a fully offline open mounts the viewer", async ({ page }) => {
-	// Expected failure: nbconvert's shell fetches require.js,
-	// @jupyter-widgets/html-manager and anywidget from CDNs, so with the
-	// network gone the widget never mounts and no `<volume-viewer>` appears.
-	// Vendoring those into the exported HTML is what makes spec §12 true.
+test("a fully offline open mounts the viewer", async ({ page }) => {
+	// Every non-local request is refused. The export carries its own require.js,
+	// embed-amd and anywidget module, so the widget still mounts and paints.
 	await open(page, ONE, { offline: true });
 	await page.waitForSelector("volume-viewer", { timeout: 20_000 });
 	expect((await stats(page)).variance).toBeGreaterThan(1);

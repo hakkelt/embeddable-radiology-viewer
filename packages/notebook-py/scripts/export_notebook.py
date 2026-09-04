@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import io
 import pathlib
+import re
 import sys
 import textwrap
 
@@ -24,6 +25,59 @@ import nbformat
 import numpy as np
 from nbclient import NotebookClient
 from nbconvert import HTMLExporter
+
+# nbconvert's "lab" shell pulls three scripts from CDNs before any widget can
+# mount: require.js, @jupyter-widgets/html-manager (embed-amd) and the anywidget
+# front-end module. The viewer bundle itself is already single-file, so these
+# are the only thing standing between the export and a genuinely offline open
+# (spec §12). We vendor all three into the HTML: require.js and embed-amd from
+# scripts/vendor/, anywidget straight out of the installed package.
+_VENDOR = pathlib.Path(__file__).parent / "vendor"
+_REQUIRE_CDN = (
+    '<script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.1.10/'
+    'require.min.js"></script>'
+)
+_EMBED_CDN = "https://unpkg.com/@jupyter-widgets/html-manager@*/dist/embed-amd.js"
+
+
+def _anywidget_amd() -> str:
+    """The installed anywidget front-end module, as a *named* AMD define.
+
+    The nbextension build ends with an anonymous `define([...], factory)` that
+    requirejs only names when it fetches the file by module id. We register it
+    under the id `anywidget` up front so requirejs never goes looking for
+    `anywidget.js` next to the document (or its CDN fallback)."""
+    import anywidget
+
+    src = (pathlib.Path(anywidget.__file__).parent / "nbextension" / "index.js").read_text(
+        encoding="utf-8"
+    )
+    patched, n = re.subn(r"\bdefine\(\[", 'define("anywidget", [', src, count=1)
+    if n != 1:
+        raise RuntimeError("anywidget nbextension bundle has no define([...]) to name")
+    return patched
+
+
+def _vendor_offline(html: str) -> str:
+    """Rewrite the exported HTML so it needs no network to mount the viewer."""
+    require_js = (_VENDOR / "require.min.js").read_text(encoding="utf-8")
+    embed_amd = (_VENDOR / "embed-amd.js").read_text(encoding="utf-8")
+
+    if _REQUIRE_CDN not in html:
+        raise RuntimeError("export shell no longer loads require.js from the CDN")
+    html = html.replace(
+        _REQUIRE_CDN,
+        f"<script>\n{require_js}\n</script>\n<script>\n{_anywidget_amd()}\n</script>",
+        1,
+    )
+
+    if _EMBED_CDN not in html:
+        raise RuntimeError("export shell no longer names the embed-amd CDN URL")
+    embed_uri = "data:application/javascript;base64," + base64.b64encode(
+        embed_amd.encode("utf-8")
+    ).decode("ascii")
+    html = html.replace(_EMBED_CDN, embed_uri)
+    return html
 
 
 def _volume_b64(n: int = 24, shift: float = 0.0) -> str:
@@ -54,6 +108,7 @@ def _export(cells: list[str], out: pathlib.Path) -> None:
         nb.cells.append(nbformat.v4.new_code_cell(source))
     NotebookClient(nb, timeout=300, kernel_name="python3").execute()
     html, _ = HTMLExporter(template_name="lab").from_notebook_node(nb)
+    html = _vendor_offline(html)
     out.write_text(html, encoding="utf-8")
     print(f"wrote {out} ({len(html)} chars)")
 
