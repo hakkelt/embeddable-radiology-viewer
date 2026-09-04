@@ -25,9 +25,13 @@ test("every serialized field round-trips through the live element", async ({
 	const echo = viewer.toolbar.axisInput("echo");
 	await echo.fill("4");
 	await echo.dispatchEvent("change");
-	await viewer.toolbar.divider.fill("35");
-	await viewer.toolbar.divider.dispatchEvent("input");
-	await viewer.root.locator('[data-link="voi"]').click();
+	// The divider is per-cell and has no toolbar control — drive it directly.
+	await page.evaluate(() => {
+		const block = (window as any).__volview.viewers[0].block;
+		for (const cell of block.getCells())
+			block.setDividerPosition(cell.cellId, 35);
+	});
+	await viewer.toolbar.lockButton("voi").click();
 
 	await expect.poll(() => viewer.representation()).toBe("phase");
 	await expect.poll(async () => (await viewer.selection()).echo).toBe(4);

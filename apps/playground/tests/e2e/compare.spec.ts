@@ -3,10 +3,12 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §8 — comparison. Two volumes in one divider split, with a per-property
- * link policy: `linked` holds them equal, `offset` holds their difference,
- * `free` decouples them. The policies are the product's whole comparison
- * story, so each one is asserted on both sides of the split.
+ * Spec §8 — comparison. Two volumes in one divider split. Camera and VOI each
+ * carry a two-state lock (`offset` = locked, maintaining whatever diff was
+ * captured when locked, zero by default; `free` = unlocked, independent). A
+ * per-axis link (time, echo, ...) stays three-state (`linked`/`offset`/
+ * `free`). Representation is never a lock — it is always synced while a
+ * comparison is active.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -22,8 +24,8 @@ async function openCompare(
 	});
 }
 
-/** Cycle a link button until it reads the wanted policy. */
-async function setPolicy(
+/** Cycle a per-axis link button (three-state) until it reads the wanted policy. */
+async function setAxisPolicy(
 	viewer: ViewerHandle,
 	link: string,
 	policy: "linked" | "offset" | "free",
@@ -39,6 +41,28 @@ async function setPolicy(
 		await expect(button).not.toHaveAttribute("data-policy", current ?? "");
 	}
 	await expect(button).toHaveAttribute("data-policy", policy);
+}
+
+/** Toggle the camera/voi lock button until it reads the wanted (two-state) policy. */
+async function setLockPolicy(
+	viewer: ViewerHandle,
+	label: "camera" | "voi",
+	locked: boolean,
+): Promise<void> {
+	const button = viewer.toolbar.lockButton(label);
+	const wanted = locked ? "offset" : "free";
+	for (let i = 0; i < 3; i++) {
+		const current = await button.getAttribute("data-policy");
+		if (current === wanted) return;
+		await button.click();
+		await expect(button).not.toHaveAttribute("data-policy", current ?? "");
+	}
+	await expect(button).toHaveAttribute("data-policy", wanted);
+}
+
+/** The on-canvas divider handle for one cell (the toolbar has no divider control). */
+function dividerHandle(viewer: ViewerHandle, cell: Parameters<ViewerHandle["cell"]>[0] = "axial") {
+	return viewer.cell(cell).locator('[data-role="divider-handle"]');
 }
 
 async function panPrimary(page: Page, viewer: ViewerHandle, dx: number) {
@@ -63,55 +87,67 @@ test("comparison brings up a second viewport in every cell", async ({
 	expect((await viewer.stats("axial", "b")).variance).toBeGreaterThan(1);
 });
 
-test("the divider position is shared by every cell", async ({ page }) => {
+test("the divider is independent per viewport, not shared", async ({
+	page,
+}) => {
 	const viewer = await openCompare(page);
-	await viewer.toolbar.divider.fill("30");
-	await viewer.toolbar.divider.dispatchEvent("input");
-	await expect.poll(() => viewer.dividerPercent()).toBe(30);
+	await expect.poll(() => viewer.dividerPercent("axial")).toBe(50);
+	await expect.poll(() => viewer.dividerPercent("coronal")).toBe(50);
 
-	// Every cell's comparison side is clipped to the same fraction.
-	const widths = await viewer.root
-		.locator('[data-side="b"]')
-		.evaluateAll((els) =>
-			els.map((el) => getComputedStyle(el as HTMLElement).clipPath),
-		);
-	expect(new Set(widths).size).toBe(1);
+	// Drag only the axial cell's handle.
+	const handle = dividerHandle(viewer, "axial");
+	await handle.focus();
+	await page.keyboard.press("Home"); // clamps to DIVIDER_MIN (5)
+	await expect.poll(() => viewer.dividerPercent("axial")).toBe(5);
+	// The other cells' dividers never moved.
+	await expect.poll(() => viewer.dividerPercent("coronal")).toBe(50);
+	await expect.poll(() => viewer.dividerPercent("sagittal")).toBe(50);
+
+	// Each cell's own comparison side is clipped to its own fraction.
+	const clip = (cell: "axial" | "coronal") =>
+		viewer
+			.cell(cell)
+			.locator('[data-side="b"]')
+			.evaluate((el) => getComputedStyle(el as HTMLElement).clipPath);
+	expect(await clip("axial")).not.toBe(await clip("coronal"));
 });
 
 test("the divider clamps and is keyboard-operable", async ({ page }) => {
 	const viewer = await openCompare(page);
-	const divider = viewer.toolbar.divider;
+	const handle = dividerHandle(viewer, "axial");
 
-	// The control cannot express an out-of-range position at all: the slider is
-	// bounded, and the block clamps whatever it is handed.
-	await expect(divider).toHaveAttribute("min", "5");
-	await expect(divider).toHaveAttribute("max", "95");
-	await page.evaluate(() =>
+	// The control cannot express an out-of-range position at all: the block
+	// clamps whatever it is handed, and the DOM handle exposes the same bounds.
+	await expect(handle).toHaveAttribute("aria-valuemin", "5");
+	await expect(handle).toHaveAttribute("aria-valuemax", "95");
+	await page.evaluate(() => {
+		const block = (window as any).__volview.viewers[0].block;
+		const cellId = block
+			.getCells()
+			.find((c: { viewportType: string }) => c.viewportType === "axial").cellId;
 		// biome-ignore lint/suspicious/noExplicitAny: block method by name
-		(window as any).__volview.viewers[0].block.setDividerPosition(140),
-	);
-	await expect.poll(() => viewer.dividerPercent()).toBeLessThanOrEqual(100);
-	await page.evaluate(() =>
-		// biome-ignore lint/suspicious/noExplicitAny: block method by name
-		(window as any).__volview.viewers[0].block.setDividerPosition(-40),
-	);
-	await expect.poll(() => viewer.dividerPercent()).toBeGreaterThanOrEqual(0);
+		block.setDividerPosition(cellId, 140);
+	});
+	await expect.poll(() => viewer.dividerPercent("axial")).toBeLessThanOrEqual(100);
 
-	await divider.fill("50");
-	await divider.dispatchEvent("input");
-	await expect.poll(() => viewer.dividerPercent()).toBe(50);
-	await divider.focus();
-	await page.keyboard.press("ArrowRight");
-	await expect.poll(() => viewer.dividerPercent()).toBeGreaterThan(50);
+	await handle.focus();
 	await page.keyboard.press("Home");
-	await expect.poll(() => viewer.dividerPercent()).toBeLessThan(50);
+	await expect.poll(() => viewer.dividerPercent("axial")).toBe(5);
+	await page.keyboard.press("End");
+	await expect.poll(() => viewer.dividerPercent("axial")).toBe(95);
+	await page.keyboard.press("ArrowLeft");
+	await expect.poll(() => viewer.dividerPercent("axial")).toBe(94);
 });
 
-test("camera: linked, offset and free behave differently", async ({ page }) => {
+test("camera: locked mirrors at zero offset, unlocked decouples, re-locking keeps the diff", async ({
+	page,
+}) => {
 	const viewer = await openCompare(page);
 
-	await setPolicy(viewer, "camera", "linked");
-	const linkedBefore = (await viewer.camera("axial", "b")) as {
+	// A fresh comparison activates locked at zero offset (see `initPolicy`):
+	// panning the primary carries the comparison side the same delta.
+	await setLockPolicy(viewer, "camera", true);
+	const lockedBefore = (await viewer.camera("axial", "b")) as {
 		focalPoint: number[];
 	};
 	const primaryStart = (await viewer.camera("axial", "a")) as {
@@ -122,12 +158,12 @@ test("camera: linked, offset and free behave differently", async ({ page }) => {
 		((await viewer.camera("axial", "a")) as { focalPoint: number[] })
 			.focalPoint,
 	).not.toEqual(primaryStart.focalPoint);
-	const linkedAfter = (await viewer.camera("axial", "b")) as {
+	const lockedAfter = (await viewer.camera("axial", "b")) as {
 		focalPoint: number[];
 	};
-	expect(linkedAfter.focalPoint).not.toEqual(linkedBefore.focalPoint);
+	expect(lockedAfter.focalPoint).not.toEqual(lockedBefore.focalPoint);
 
-	await setPolicy(viewer, "camera", "free");
+	await setLockPolicy(viewer, "camera", false);
 	const freeBefore = (await viewer.camera("axial", "b")) as {
 		focalPoint: number[];
 	};
@@ -137,8 +173,8 @@ test("camera: linked, offset and free behave differently", async ({ page }) => {
 	};
 	expect(freeAfter.focalPoint).toEqual(freeBefore.focalPoint);
 
-	// `offset` keeps the difference the free pan just created.
-	await setPolicy(viewer, "camera", "offset");
+	// Re-locking keeps the difference the free pan just created.
+	await setLockPolicy(viewer, "camera", true);
 	const offsetBefore = (await viewer.camera("axial", "b")) as {
 		focalPoint: number[];
 	};
@@ -159,9 +195,9 @@ test("camera: linked, offset and free behave differently", async ({ page }) => {
 	}
 });
 
-test("voi: linked follows, free does not", async ({ page }) => {
+test("voi: locked follows, unlocked does not", async ({ page }) => {
 	const viewer = await openCompare(page);
-	await setPolicy(viewer, "voi", "linked");
+	await setLockPolicy(viewer, "voi", true);
 	await viewer.toolbar.selectTool("wwwc");
 
 	const window = async () => {
@@ -183,7 +219,7 @@ test("voi: linked follows, free does not", async ({ page }) => {
 	await drag(100);
 	await expect.poll(window).not.toBe(before);
 
-	await setPolicy(viewer, "voi", "free");
+	await setLockPolicy(viewer, "voi", false);
 	const held = await window();
 	await drag(-100);
 	expect(await window()).toBe(held);
@@ -191,10 +227,7 @@ test("voi: linked follows, free does not", async ({ page }) => {
 
 test("a stored camera difference can be cleared", async ({ page }) => {
 	const viewer = await openCompare(page);
-	// The difference has to be made *under* `offset`: the lock cycles
-	// free → linked → offset, and entry to `linked` discards a stored diff by
-	// design. So pan the comparison side, which `offset` is there to allow.
-	await setPolicy(viewer, "camera", "offset");
+	await setLockPolicy(viewer, "camera", true);
 	await viewer.toolbar.selectTool("pan");
 	const box = (await viewer.canvas("axial", "b").boundingBox())!;
 	const x = box.x + box.width * 0.75;
@@ -218,7 +251,7 @@ test("a stored camera difference can be cleared", async ({ page }) => {
 	await expect.poll(diff).toBeLessThan(0.5);
 });
 
-test("the repr link is two-state — there is no offset for it", async ({
+test("representation has no lock control and stays synced across the split", async ({
 	page,
 }) => {
 	const viewer = await ViewerHandle.open(page, {
@@ -226,13 +259,24 @@ test("the repr link is two-state — there is no offset for it", async ({
 		compare: "cplx",
 		layout: "single",
 	});
-	const button = viewer.root.locator('[data-link="repr"]');
-	const seen = new Set<string>();
-	for (let i = 0; i < 4; i++) {
-		seen.add((await button.getAttribute("data-policy")) ?? "");
-		await button.click();
-	}
-	expect([...seen].sort()).toEqual(["free", "linked"]);
+	// No lock/toggle button exists for representation at all — it is not a
+	// link property.
+	await expect(viewer.root.locator('[data-link="repr"]')).toHaveCount(0);
+
+	await viewer.toolbar.representationSelect.selectOption("phase");
+	await expect
+		.poll(() => viewer.representation())
+		.toBe("phase");
+	await expect
+		.poll(() =>
+			page.evaluate(
+				(i) =>
+					(window as any).__volview.viewers[i].currentComparisonController
+						?.representation,
+				viewer.index,
+			),
+		)
+		.toBe("phase");
 });
 
 test("axis links default per axis: time offset, others linked", async ({
@@ -277,7 +321,7 @@ test("dual time sliders move together under offset and apart under free", async 
 }) => {
 	const viewer = await openCompare(page);
 	const t2 = viewer.root.locator('input[aria-label="Comparison time"]');
-	await setPolicy(viewer, "time", "offset");
+	await setAxisPolicy(viewer, "time", "offset");
 
 	await t2.fill("3");
 	await t2.dispatchEvent("input");

@@ -767,14 +767,13 @@ HEAD /v1/volumes/{id}/slab?...                 -> Content-Length, for budgeting<
     <div class="num">08</div>
     <div class="body">
       <h2>Link policy</h2>
-      <p>When two volumes are compared, each shared property is in one of three states rather than the usual two.</p>
+      <p>When two volumes are compared, camera and VOI each carry a two-state lock from the toolbar's side — locked or unlocked — implemented on top of a three-state policy that per-axis links still use in full.</p>
       <pre><code>type LinkPolicy = 'linked' | 'offset' | 'free'
 
 interface Links {
-  camera: LinkPolicy                     // position, zoom, slice
-  voi:    LinkPolicy                     // window / level
-  repr:   'linked' | 'free'              // representation, complex data only
-  axes:   Record&lt;string, LinkPolicy&gt;     // one entry per extra dimension, by name
+  camera: LinkPolicy                     // position, zoom, slice — UI is locked ('offset') / unlocked ('free')
+  voi:    LinkPolicy                     // window / level — UI is locked ('offset') / unlocked ('free')
+  axes:   Record&lt;string, LinkPolicy&gt;     // one entry per extra dimension, by name — still three-state
 }
 
 clearDiff(property: 'camera' | 'voi' | { axis: string }): void</code></pre>
@@ -782,15 +781,15 @@ clearDiff(property: 'camera' | 'voi' | { axis: string }): void</code></pre>
         <table>
           <thead><tr><th style="width:16%">State</th><th>Behaviour</th></tr></thead>
           <tbody>
-            <tr><td><code>linked</code></td><td>B mirrors A exactly. Any stored difference is discarded on entry.</td></tr>
-            <tr><td><code>offset</code></td><td>The difference between A and B at the moment of locking is preserved as B follows A. This is how two dynamic series acquired at different start times stay meaningfully aligned, and it is also useful for holding a deliberate window/level bias between a pre- and post-contrast pair.</td></tr>
-            <tr><td><code>free</code></td><td>Independent. The difference keeps accumulating and stays available.</td></tr>
+            <tr><td><code>linked</code></td><td>B mirrors A exactly. Any stored difference is discarded on entry. Per-axis links only — camera/voi no longer offer this from the toolbar, though a saved state carrying it still restores and behaves the same way.</td></tr>
+            <tr><td><code>offset</code> (locked)</td><td>The difference between A and B at the moment of locking is preserved as B follows A — zero difference by default, on a fresh comparison. This is how two dynamic series acquired at different start times stay meaningfully aligned, and it is also useful for holding a deliberate window/level bias between a pre- and post-contrast pair.</td></tr>
+            <tr><td><code>free</code> (unlocked)</td><td>Independent. The difference keeps accumulating and stays available for the next time the property is locked.</td></tr>
           </tbody>
         </table>
       </div>
       <p>Axis links are generated from the axis list, the same way the toolbar controls are. An axis named <code>time</code> defaults to <code>offset</code> — that is the paired-time-slider behaviour, two series held a constant phase apart; every other axis defaults to <code>linked</code>. Two compared volumes need not share an axis list, and an axis present in only one of them is <code>free</code> and cannot be linked, which the toolbar shows rather than hides.</p>
-      <p>Representation is two-state: an offset between <code>magnitude</code> and <code>phase</code> means nothing. It defaults to <code>linked</code>, the common case of comparing two reconstructions of the same signal, and unlocks for the case that motivates the whole feature — magnitude beside phase, dividing one viewport.</p>
-      <p>The toolbar shows a lock control per property, and a clear-difference control that appears only while a difference is non-zero — the affordance the first prototype already proved.</p>
+      <p>Representation is <em>not</em> a link property at all: an offset between <code>magnitude</code> and <code>phase</code> means nothing, and there is nothing to lock or unlock. It is always synced between the primary and comparison side whenever a comparison is active — changing the representation on either side changes it on both, unconditionally. (A <code>links.repr</code> field from a state saved before this was true is simply ignored on restore.)</p>
+      <p>The toolbar shows a 🔒/🔓 lock button for camera and voi, each with a tooltip naming what the property actually covers ("Camera: pan, zoom and slice position", "VOI: window and level (brightness/contrast)") plus its current state, and a clear-difference control (right-click while locked) that resets the stored diff to zero — the affordance the first prototype already proved.</p>
     </div>
   </section>
 
@@ -800,8 +799,9 @@ clearDiff(property: 'camera' | 'voi' | { axis: string }): void</code></pre>
       <h2>Animation and export</h2>
       <p>Playback along any axis, divider sweep, slice cine and 3D orbit are one mechanism with a track selector. Writing them as one driver means export, frame rate control and loop behaviour are implemented once.</p>
       <pre><code>type AnimationTrack =
-  | { kind: 'split' } | { kind: 'slice' } | { kind: 'orbit' }
-  | { kind: 'axis'; name: string }   // any extra dimension, 'time' included
+  | { kind: 'split' } | { kind: 'orbit' }
+  | { kind: 'slice'; range?: [number, number] }
+  | { kind: 'axis'; name: string; range?: [number, number] }   // any extra dimension, 'time' included
 
 interface AnimationConfig {
   track:         AnimationTrack
@@ -813,8 +813,9 @@ interface AnimationConfig {
       <ul class="notes">
         <li>The <code>time</code> axis advances <code>dimensionGroupNumber</code> on one volume. It never swaps volumes, so texture memory stays at one volume rather than one per position &mdash; but the <code>4d-timepoint</code> spike found that it does re-upload that one volume’s texture on every step, because the setter invalidates every slice. The saving is memory, not upload traffic.</li>
         <li>Any axis can be a track, not only <code>time</code>. The player <em class="term">UI</em> appears for a time axis alone, but a swept echo dimension exported as an animated PNG is a legitimate figure, and costs nothing extra once the axis list is data.</li>
+        <li>An axis or slice track's optional <code>range: [start, end]</code> (inclusive) restricts the sweep to that sub-range instead of the whole axis — the Export menu's "from / to" fields, shown only when the selected track kind actually has a notion of "which frames" (axis or slice; not split or orbit).</li>
         <li>A track asks the prefetcher for its next positions before it needs them, and stalls visibly rather than silently dropping frames when they have not arrived.</li>
-        <li>The split track with <code>pingpong</code> reproduces the sweep from the first prototype; its step, limit and delay controls map onto <code>stepPercent</code>, <code>limitPercent</code> and <code>fps</code>.</li>
+        <li>The <code>split</code> track (the comparison divider sweep) is always a ping-pong sweep — forward from one limit to the other and back — regardless of the configured <code>loop</code>: a one-directional divider sweep would otherwise snap back to the start on every loop, which reads as a jump cut rather than motion. Its step and limit controls still map onto <code>stepPercent</code> and <code>limitPercent</code>. The sweep moves every visible divider together for one coordinated video; this is the one case where the dividers (independent per viewport during normal use — see §10) move in unison.</li>
         <li>Export composes the cornerstone canvases plus overlay text onto one offscreen canvas per frame. Short sequences encode to animated PNG; long or large ones go to WebM via <code>MediaRecorder</code>, which streams instead of buffering every frame.</li>
       </ul>
     </div>
@@ -824,20 +825,21 @@ interface AnimationConfig {
     <div class="num">10</div>
     <div class="body">
       <h2>Toolbar</h2>
-      <p>Horizontal, floating over the top of the block, centred, at reduced opacity until pointer or keyboard focus enters it. Grouped by function, with only the manipulation group behaving as a radio set.</p>
+      <p>Horizontal, floating over the top of the block, centred, at reduced opacity until pointer or keyboard focus enters it. Grouped by function, with only the manipulation group behaving as a radio set. To keep the bar small at any screen width, a group whose contents don't fit inline collapses into a single button that opens a popover — Bindings, Export and 3D always render this way; Dimensions does once past a handful of axes.</p>
       <div class="tablewrap">
         <table>
           <thead><tr><th style="width:22%">Group</th><th style="width:34%">Contents</th><th>Behaviour</th></tr></thead>
           <tbody>
             <tr><td>Layout</td><td>Cell selection and arrangement</td><td>Menu; hidden when only one layout is permitted</td></tr>
-            <tr><td>Manipulation</td><td>Pan, zoom, window/level, slice scroll</td><td>Exclusive — one active primary-button tool</td></tr>
+            <tr><td>Bindings</td><td>One tool per mouse input (left, middle, right, wheel)</td><td>Single button + popover, doubling as a legend (its title lists the current mapping); reassigning swaps two inputs' tools and persists to <code>localStorage</code></td></tr>
+            <tr><td>Manipulation</td><td>Pan, zoom, window/level, slice scroll</td><td>Exclusive — one active primary-button tool. Slice scroll is wheel-bound by default (see Bindings)</td></tr>
             <tr><td>Measure</td><td>Length, angle, rectangle and ellipse ROI, probe</td><td>Menu; selecting one makes it the primary-button tool</td></tr>
             <tr><td>Signal</td><td>Representation</td><td>Complex data only; absent for real volumes</td></tr>
-            <tr><td>Dimensions</td><td>One index selector per extra axis, generated from the axis list</td><td>Absent when there are no extra axes. A <code>time</code> axis renders no selector — it arms Playback instead</td></tr>
+            <tr><td>Dimensions</td><td>One index selector per extra axis, generated from the axis list, plus a slice index field in <code>single</code> layout</td><td>Absent when there are no extra axes and the layout isn't <code>single</code>. A <code>time</code> axis renders no selector — it arms Playback instead</td></tr>
             <tr><td>Playback</td><td>Play, frame rate, track selection</td><td>Present only when a track is available</td></tr>
-            <tr><td>Compare</td><td>Toggle, lock controls, clear-difference</td><td>Locks appear only in comparison mode, one per linkable property</td></tr>
-            <tr><td>3D</td><td>Preset, opacity transfer graph</td><td>Present only when the 3D cell exists</td></tr>
-            <tr><td>Output</td><td>Reset view, save image, save animation</td><td>Always present</td></tr>
+            <tr><td>Compare</td><td>Toggle, camera/voi lock buttons, per-axis links, clear-difference</td><td>Locks appear only in comparison mode. Camera and voi are a two-state lock (locked/unlocked, richer tooltip per property); representation has no control at all — it is always synced. The divider is independent per viewport with no toolbar control of its own — drag its on-canvas handle in each cell</td></tr>
+            <tr><td>3D</td><td>Preset, opacity scale (log scale), opacity transfer graph</td><td>Single button + popover; present only when the 3D cell exists</td></tr>
+            <tr><td>Output</td><td>Reset view, save image, export menu (single button + popover)</td><td>Always present; the export popover's content changes with the selected track kind — a "from/to" range only appears for axis or slice tracks</td></tr>
           </tbody>
         </table>
       </div>

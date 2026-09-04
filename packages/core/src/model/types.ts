@@ -250,10 +250,25 @@ export const PRIMARY_TOOL_LABELS: Record<PrimaryToolId, string> = {
 
 export type MouseButton = "left" | "middle" | "right";
 
+/** A mouse button, or the scroll wheel — everything a manipulation tool can bind to. */
+export type MouseInput = MouseButton | "wheel";
+
 export interface MouseToolBinding {
 	toolName: ManipulationToolName;
-	mouseButton: MouseButton;
+	mouseButton: MouseInput;
 }
+
+/**
+ * Factory default binding, one per manipulation tool (bijective — every input
+ * used exactly once). Shared by core (`ToolBinding.ts`) and the toolbar's
+ * bindings menu/legend so both agree on what "default" means.
+ */
+export const DEFAULT_MOUSE_BINDINGS: MouseToolBinding[] = [
+	{ toolName: "WindowLevel", mouseButton: "left" },
+	{ toolName: "Pan", mouseButton: "middle" },
+	{ toolName: "Zoom", mouseButton: "right" },
+	{ toolName: "StackScroll", mouseButton: "wheel" },
+];
 
 export interface ToolConfig {
 	bindings?: MouseToolBinding[];
@@ -274,10 +289,13 @@ export interface ToolConfig {
 export type LinkPolicy = "linked" | "offset" | "free";
 
 export interface Links {
+	/**
+	 * Two operational states from the UI's side: `offset` (locked — the diff
+	 * captured when locked is preserved) or `free` (unlocked — independent).
+	 * `linked` remains valid only for restoring older saved state.
+	 */
 	camera: LinkPolicy;
 	voi: LinkPolicy;
-	/** Two-state: unlocking is what puts magnitude beside phase in one split. */
-	repr: "linked" | "free";
 	/** One entry per extra dim, by name. Axes present on only one side are `free`. */
 	axes: Record<string, LinkPolicy>;
 }
@@ -292,10 +310,13 @@ export function linkableAxes(
 }
 
 /**
- * The default link policy for a fresh comparison: everything `linked`, except a
- * `time`-named axis which defaults to `offset` (the `timeDiff` behaviour — two
- * series held a constant number of frames apart). An axis present on only one
- * side is `free` and cannot be changed.
+ * The default link policy for a fresh comparison: camera and voi start
+ * `offset` (locked, zero offset — see `LinkManager.initPolicy`); a
+ * `time`-named axis also defaults to `offset` (the `timeDiff` behaviour — two
+ * series held a constant number of frames apart), other axes default
+ * `linked`. An axis present on only one side is `free` and cannot be changed.
+ * Representation is not a link property — it is always synced while a
+ * comparison is active, unconditionally.
  */
 export function defaultLinks(
 	primary: Pick<VolumeMeta, "extra">,
@@ -310,7 +331,7 @@ export function defaultLinks(
 		if (!common.has(dim.name)) axes[dim.name] = "free";
 		else axes[dim.name] = isTimeAxis(dim.name) ? "offset" : "linked";
 	}
-	return { camera: "linked", voi: "linked", repr: "linked", axes };
+	return { camera: "offset", voi: "offset", axes };
 }
 
 // ─── Camera ─────────────────────────────────────────────────────────────────

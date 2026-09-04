@@ -15,11 +15,10 @@ const full: ViewerState = {
 	selection: { time: 3, echo: 1 },
 	representation: "phase",
 	voi: { lower: -3.14, upper: 3.14 },
-	divider: 42,
+	divider: { cell_0: 42 },
 	links: {
-		camera: "linked",
+		camera: "offset",
 		voi: "offset",
-		repr: "free",
 		axes: { time: "offset", echo: "linked" },
 	},
 	comparisonSelection: { time: 5, echo: 1 },
@@ -46,9 +45,15 @@ describe("StateCodec", () => {
 		});
 	});
 
-	it("clamps an out-of-range divider", () => {
-		expect(migrate({ divider: 140 }).divider).toBe(100);
-		expect(migrate({ divider: -5 }).divider).toBe(0);
+	it("clamps out-of-range divider values", () => {
+		expect(migrate({ divider: { a: 140, b: -5 } }).divider).toEqual({
+			a: 100,
+			b: 0,
+		});
+	});
+
+	it("drops a legacy single-number divider", () => {
+		expect(migrate({ divider: 42 }).divider).toBeUndefined();
 	});
 
 	it("drops a malformed playback block rather than throwing", () => {

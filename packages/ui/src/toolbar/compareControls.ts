@@ -23,11 +23,14 @@ export function cyclePolicy(current: LinkPolicy): LinkPolicy {
 	return THREE_STATE[(THREE_STATE.indexOf(current) + 1) % THREE_STATE.length];
 }
 
-/** repr is two-state: linked <-> free. */
-export function toggleReprPolicy(
-	current: "linked" | "free",
-): "linked" | "free" {
-	return current === "linked" ? "free" : "linked";
+/**
+ * Camera/voi lock toggle: two operational states, `free` (unlocked —
+ * independent) <-> `offset` (locked — maintains the diff captured at the
+ * moment of locking, zero by default). A `linked` value restored from older
+ * saved state collapses to `offset` on the first toggle.
+ */
+export function toggleLockPolicy(current: LinkPolicy): LinkPolicy {
+	return current === "free" ? "offset" : "free";
 }
 
 /** One row per extra axis across both volumes, in primary-then-comparison declared order. */

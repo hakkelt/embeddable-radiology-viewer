@@ -34,7 +34,9 @@ viewer.addEventListener("vv-state-change", (e) => {
 	last = (e as CustomEvent<ViewerState>).detail;
 	panel.log(
 		`state: repr=${last.representation} sel=${JSON.stringify(last.selection)}` +
-			(last.divider !== undefined ? ` divider=${last.divider}` : ""),
+			(last.divider !== undefined
+				? ` divider=${JSON.stringify(last.divider)}`
+				: ""),
 	);
 	refresh();
 });

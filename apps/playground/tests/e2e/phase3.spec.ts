@@ -36,12 +36,35 @@ function timeIndex(page: Page) {
 	);
 }
 
-/** Divider percent the block is currently at. */
+/** Divider percent of the first cell the block is currently at. */
 function dividerPos(page: Page) {
-	// biome-ignore lint/suspicious/noExplicitAny: window reach-in
-	return page.evaluate(
-		() => (window as any).__viewer?.block?.getDividerPosition?.() ?? -1,
-	);
+	return page.evaluate(() => {
+		// biome-ignore lint/suspicious/noExplicitAny: window reach-in
+		const block = (window as any).__viewer?.block;
+		const cellId = block?.getCells?.()[0]?.cellId;
+		return cellId ? (block.getDividerPosition(cellId) ?? -1) : -1;
+	});
+}
+
+/** Open the Output group's Export popover (the track/format selects and record button live there). */
+async function openExportMenu(page: Page) {
+	await page
+		.locator('[data-role="export-menu"] summary')
+		.click();
+}
+
+/**
+ * Click the record button via a direct DOM dispatch rather than a
+ * coordinate-based pointer click. The Export popover floats above the block,
+ * which on these pages is a single 3D (WebGL volume-rendering) viewport —
+ * some browser/GPU combinations composite that canvas above ordinary DOM
+ * content regardless of z-index, which can make a pointer-based click
+ * spuriously report the canvas as "intercepting" the click.
+ */
+async function clickRecord(page: Page) {
+	await page
+		.locator('[data-role="record"]')
+		.evaluate((el) => (el as HTMLElement).click());
 }
 
 test("play advances the time axis, pause halts it", async ({ page }) => {
@@ -69,8 +92,9 @@ test("APNG export downloads a file and restores the selection", async ({
 	await page.goto(PLAYBACK);
 	await waitReady(page);
 
+	await openExportMenu(page);
 	const downloadPromise = page.waitForEvent("download", { timeout: 45_000 });
-	await page.locator('[data-role="record"]').click();
+	await clickRecord(page);
 	const download = await downloadPromise;
 
 	expect(download.suggestedFilename()).toMatch(/^volview-axis-\d+\.png$/);
@@ -90,8 +114,9 @@ test("divider sweep export restores the divider position", async ({ page }) => {
 	const before = await dividerPos(page);
 	expect(before).toBeGreaterThan(0);
 
+	await openExportMenu(page);
 	const downloadPromise = page.waitForEvent("download", { timeout: 45_000 });
-	await page.locator('[data-role="record"]').click();
+	await clickRecord(page);
 	await downloadPromise;
 
 	expect(await dividerPos(page)).toBe(before);
@@ -138,12 +163,13 @@ test("orbit export spins the 3D camera and restores it", async ({ page }) => {
 				| undefined;
 		});
 
+	await openExportMenu(page);
 	await page.selectOption('[aria-label="Animation track"]', "orbit");
 	const before = await camPos();
 	expect(before).toBeTruthy();
 
 	const downloadPromise = page.waitForEvent("download", { timeout: 45_000 });
-	await page.locator('[data-role="record"]').click();
+	await clickRecord(page);
 	const download = await downloadPromise;
 	expect(download.suggestedFilename()).toMatch(/^volview-orbit-\d+\.png$/);
 

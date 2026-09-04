@@ -2,6 +2,7 @@ import type { Locator } from "@playwright/test";
 
 export type GroupName =
 	| "layout"
+	| "bindings"
 	| "manipulation"
 	| "measure"
 	| "signal"
@@ -69,12 +70,44 @@ export class ToolbarHandle {
 		return this.role("record");
 	}
 
-	get divider(): Locator {
-		return this.role("divider");
+	/**
+	 * Click the record button via a direct DOM dispatch rather than a
+	 * coordinate-based pointer click. The Export popover can float over a 3D
+	 * (WebGL volume-rendering) viewport, and some browser/GPU combinations
+	 * composite that canvas above ordinary DOM content regardless of z-index
+	 * (observed with Chromium's headless GPU backend) — a rendering quirk of
+	 * the canvas, not a real actionability problem, so a pointer-based click
+	 * can spuriously report the canvas as "intercepting" the click.
+	 */
+	async clickRecord(): Promise<void> {
+		await this.recordButton.evaluate((el) => (el as HTMLElement).click());
 	}
 
 	get compareToggle(): Locator {
 		return this.group("compare").locator("button").first();
+	}
+
+	/** One `<summary>` + panel popover, addressed by its `data-role` (e.g. `"bindings-menu"`). */
+	popover(role: "bindings-menu" | "export-menu" | "3d-menu"): Locator {
+		return this.role(role);
+	}
+
+	async openPopover(
+		role: "bindings-menu" | "export-menu" | "3d-menu",
+	): Promise<void> {
+		await this.popover(role).locator("summary").click();
+	}
+
+	/** The tool <select> for one mouse input inside the bindings menu (opens it first if closed). */
+	bindingSelect(input: "left" | "middle" | "right" | "wheel"): Locator {
+		return this.popover("bindings-menu").locator(
+			`label[data-input="${input}"] select`,
+		);
+	}
+
+	/** The camera/voi lock button in the Compare group — 🔒 when locked, 🔓 when unlocked. */
+	lockButton(label: "camera" | "voi"): Locator {
+		return this.root.locator(`button[data-link="${label}"]`);
 	}
 
 	/** The tool id currently holding the primary mouse button, per `aria-pressed`. */

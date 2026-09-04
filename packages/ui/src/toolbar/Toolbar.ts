@@ -8,6 +8,8 @@ import {
 	type LoopMode,
 	MANIPULATION_TOOL_IDS,
 	MEASURE_TOOL_IDS,
+	type MouseInput,
+	type MouseToolBinding,
 	PRIMARY_TOOL_LABELS,
 	type PrimaryToolId,
 	type Representation,
@@ -17,10 +19,18 @@ import {
 import { css, html, LitElement } from "lit";
 import { property } from "lit/decorators.js";
 import { planDimensions } from "./axisControls";
-import { cyclePolicy, planCompare, toggleReprPolicy } from "./compareControls";
+import { cyclePolicy, planCompare, toggleLockPolicy } from "./compareControls";
+import {
+	BINDABLE_TOOL_LABELS,
+	type BindableTool,
+	MOUSE_INPUT_LABELS,
+	assignInput,
+	toBindingList,
+	toInputMap,
+} from "./mouseBindingsControls";
 
 export interface LinkChangeDetail {
-	prop: "camera" | "voi" | "repr" | { axis: string };
+	prop: "camera" | "voi" | { axis: string };
 	policy: LinkPolicy;
 }
 export type ClearDiffDetail = "camera" | "voi" | { axis: string };
@@ -67,6 +77,7 @@ export const OUTPUT_SHORTCUTS = {
 
 export type ToolbarGroupName =
 	| "layout"
+	| "bindings"
 	| "manipulation"
 	| "measure"
 	| "signal"
@@ -108,6 +119,7 @@ export class VolumeToolbar extends LitElement {
       position: absolute;
       left: 50%;
       bottom: 12px;
+      z-index: 10;
       transform: translateX(-50%);
       transition: opacity 120ms ease;
       display: flex;
@@ -229,6 +241,13 @@ export class VolumeToolbar extends LitElement {
 	/** Set by the element during playback when the shown frame's slices are not yet resident. */
 	@property({ type: Boolean }) buffering = false;
 
+	// ─── Mouse bindings (menu + legend) ─────────────────────────────────────
+	@property({ attribute: false }) mouseBindings: MouseToolBinding[] = [];
+
+	// ─── Single-layout slice index ──────────────────────────────────────────
+	@property({ type: Number }) sliceIndex = 0;
+	@property({ type: Number }) sliceCount = 1;
+
 	// ─── Motion / export (phase 3) ────────────────────────────────────────
 	@property({ type: Number }) fps = 10;
 	@property({ attribute: false }) loop: LoopMode = "wrap";
@@ -238,6 +257,9 @@ export class VolumeToolbar extends LitElement {
 	@property({ type: Number }) recordProgress = 0;
 	@property({ attribute: false }) exportFormat: "apng" | "webm" = "apng";
 	@property({ attribute: false }) exportTrackKind: ExportTrackKind = "axis";
+	/** Inclusive frame range for an axis/slice export sweep — undefined means "full range". */
+	@property({ type: Number }) exportRangeStart: number | undefined;
+	@property({ type: Number }) exportRangeEnd: number | undefined;
 	/** Which non-axis motion tracks the current layout can drive — set by the element. */
 	@property({ attribute: false }) motionCapabilities: {
 		orbit?: boolean;
@@ -303,25 +325,6 @@ export class VolumeToolbar extends LitElement {
 	 */
 	@property({ attribute: false }) invalidAxes: Set<string> = new Set();
 
-	/**
-	 * Divider position (percent). Deliberately *not* a reactive property: a
-	 * divider drag emits ~60 updates/second and a full toolbar re-render each
-	 * time is wasteful (the drag itself does zero cornerstone work). The setter
-	 * pushes the value straight to the slider element instead; the next render
-	 * from any other cause picks up the field.
-	 */
-	private _dividerPosition = 50;
-	set dividerPosition(pct: number) {
-		this._dividerPosition = pct;
-		const input = this.renderRoot?.querySelector<HTMLInputElement>(
-			'input[data-role="divider"]',
-		);
-		if (input && input.value !== String(pct)) input.value = String(pct);
-	}
-	get dividerPosition(): number {
-		return this._dividerPosition;
-	}
-
 	private emit<T>(type: string, detail: T): void {
 		this.dispatchEvent(
 			new CustomEvent<T>(type, { detail, bubbles: true, composed: true }),
@@ -337,10 +340,20 @@ export class VolumeToolbar extends LitElement {
 			}),
 		);
 	}
-	private emitDividerChange(pct: number): void {
+	private emitBindingChange(bindings: MouseToolBinding[]): void {
+		this.mouseBindings = bindings;
 		this.dispatchEvent(
-			new CustomEvent<number>("vv-divider-change", {
-				detail: pct,
+			new CustomEvent<MouseToolBinding[]>("vv-binding-change", {
+				detail: bindings,
+				bubbles: true,
+				composed: true,
+			}),
+		);
+	}
+	private emitSliceChange(index: number): void {
+		this.dispatchEvent(
+			new CustomEvent<number>("vv-slice-change", {
+				detail: index,
 				bubbles: true,
 				composed: true,
 			}),
@@ -426,16 +439,28 @@ export class VolumeToolbar extends LitElement {
 		);
 	}
 
+	/** The current export range as `[start, end]`, or undefined for "full range". */
+	private exportRange(): [number, number] | undefined {
+		return this.exportRangeStart !== undefined &&
+			this.exportRangeEnd !== undefined
+			? [this.exportRangeStart, this.exportRangeEnd]
+			: undefined;
+	}
+
 	private emitRecord(): void {
 		const kind = this.effectiveTrackKind();
 		const track: AnimationTrack =
 			kind === "split"
 				? { kind: "split" }
 				: kind === "slice"
-					? { kind: "slice" }
+					? { kind: "slice", range: this.exportRange() }
 					: kind === "orbit"
 						? { kind: "orbit" }
-						: { kind: "axis", name: this.timeAxisName() ?? "time" };
+						: {
+								kind: "axis",
+								name: this.timeAxisName() ?? "time",
+								range: this.exportRange(),
+							};
 		this.dispatchEvent(
 			new CustomEvent<RecordDetail>("vv-record", {
 				detail: { track, format: this.exportFormat },
@@ -487,15 +512,86 @@ export class VolumeToolbar extends LitElement {
 
 		return html`
       ${showLayout && this.allow("layout") ? this.renderLayoutGroup() : ""}
+      ${this.allow("bindings") ? this.renderBindingsGroup() : ""}
       ${this.allow("manipulation") ? this.renderManipulationGroup() : ""}
       ${this.allow("measure") ? this.renderMeasureGroup() : ""}
       ${showSignal && this.allow("signal") ? this.renderSignalGroup() : ""}
+      ${this.layout === "single" && this.sliceCount > 1 && this.allow("dimensions") ? this.renderSliceGroup() : ""}
       ${plan.selectors.length > 0 && this.allow("dimensions") ? this.renderDimensionsGroup(plan.selectors) : ""}
       ${plan.player && this.allow("playback") ? this.renderPlaybackGroup(plan.player) : ""}
       ${showCompare && this.allow("compare") ? this.renderCompareGroup() : ""}
       ${this.has3d && this.allow("3d") ? this.render3dGroup() : ""}
       ${this.allow("output") ? this.renderOutputGroup(showExport) : ""}
       ${this.extra.length > 0 && this.allow("extra") ? this.renderExtraGroup() : ""}
+    `;
+	}
+
+	/** Single button + popover: doubles as a legend (title lists the current mapping) and a reassignment menu. */
+	private renderBindingsGroup() {
+		const map = toInputMap(this.mouseBindings);
+		const inputs: MouseInput[] = ["left", "middle", "right", "wheel"];
+		const legend = inputs
+			.map((i) => `${MOUSE_INPUT_LABELS[i]}: ${BINDABLE_TOOL_LABELS[map[i]]}`)
+			.join(" · ");
+		return html`
+      <div class="group" data-group="bindings">
+        <details class="dim-popover" data-role="bindings-menu">
+          <summary aria-label="Mouse bindings" title=${legend}>🖱️</summary>
+          <div class="dim-panel" role="group" aria-label="Mouse bindings">
+            ${inputs.map(
+							(input) => html`
+              <label data-input=${input}>
+                <span>${MOUSE_INPUT_LABELS[input]}</span>
+                <select
+                  aria-label=${`${MOUSE_INPUT_LABELS[input]} tool`}
+                  .value=${map[input]}
+                  @change=${(e: Event) => {
+										const toolName = (e.target as HTMLSelectElement)
+											.value as BindableTool;
+										const next = assignInput(map, input, toolName);
+										this.emitBindingChange(toBindingList(next));
+									}}
+                >
+                  ${(Object.keys(BINDABLE_TOOL_LABELS) as BindableTool[]).map(
+										(t) =>
+											html`<option value=${t} ?selected=${map[input] === t}>${BINDABLE_TOOL_LABELS[t]}</option>`,
+									)}
+                </select>
+              </label>
+            `,
+						)}
+          </div>
+        </details>
+      </div>
+    `;
+	}
+
+	/** Single-layout slice index — an input field alongside the extra-dimension selectors. */
+	private renderSliceGroup() {
+		return html`
+      <div class="group" data-group="slice">
+        <label title="Slice index" data-axis="slice">
+          <span>slice</span>
+          <input
+            type="number"
+            data-role="slice-index"
+            aria-label="Slice index"
+            min="0"
+            max=${this.sliceCount - 1}
+            .value=${String(this.sliceIndex)}
+            @change=${(e: Event) => {
+							const raw = Number((e.target as HTMLInputElement).value);
+							if (
+								Number.isInteger(raw) &&
+								raw >= 0 &&
+								raw <= this.sliceCount - 1
+							)
+								this.emitSliceChange(raw);
+						}}
+          />
+          <span>/ ${this.sliceCount - 1}</span>
+        </label>
+      </div>
     `;
 	}
 
@@ -562,42 +658,56 @@ export class VolumeToolbar extends LitElement {
     `;
 	}
 
+	/** log10-scaled position for the alpha slider: p in [-2, log10(2)] maps to opacity in [0.01, 2]. */
+	private static readonly ALPHA_LOG_MIN = -2;
+	private static readonly ALPHA_LOG_MAX = Math.log10(2);
+
 	private render3dGroup() {
+		const logPos = Math.log10(Math.max(0.01, this.opacity3d));
 		return html`
       <div class="group" data-group="3d">
-        <select
-          aria-label="3D preset"
-          data-role="preset"
-          .value=${this.preset3d ?? ""}
-          @change=${(e: Event) =>
-						this.emit<string>(
-							"vv-preset-change",
-							(e.target as HTMLSelectElement).value,
-						)}
-        >
-          ${this.presets3d.map(
-						(p) =>
-							html`<option value=${p} ?selected=${p === this.preset3d}>${p}</option>`,
-					)}
-        </select>
-        <label title="Opacity of the preset's transfer function">
-          <span>α</span>
-          <input
-            type="range"
-            aria-label="3D opacity"
-            data-role="opacity"
-            min="0"
-            max="2"
-            step="0.05"
-            .value=${String(this.opacity3d)}
-            @input=${(e: Event) =>
-							this.emit<number>(
-								"vv-opacity-change",
-								Number((e.target as HTMLInputElement).value),
-							)}
-          />
-        </label>
-        ${this.renderOpacityGraph()}
+        <details class="dim-popover" data-role="3d-menu">
+          <summary aria-label="3D display settings" title="3D display settings">🧊</summary>
+          <div class="dim-panel" role="group" aria-label="3D display settings">
+            <label>
+              <span>Preset</span>
+              <select
+                aria-label="3D preset"
+                data-role="preset"
+                .value=${this.preset3d ?? ""}
+                @change=${(e: Event) =>
+									this.emit<string>(
+										"vv-preset-change",
+										(e.target as HTMLSelectElement).value,
+									)}
+              >
+                ${this.presets3d.map(
+									(p) =>
+										html`<option value=${p} ?selected=${p === this.preset3d}>${p}</option>`,
+								)}
+              </select>
+            </label>
+            <label title="Opacity of the preset's transfer function (log scale)">
+              <span>α</span>
+              <input
+                type="range"
+                aria-label="3D opacity"
+                data-role="opacity"
+                min=${VolumeToolbar.ALPHA_LOG_MIN}
+                max=${VolumeToolbar.ALPHA_LOG_MAX}
+                step="0.01"
+                .value=${String(logPos)}
+                @input=${(e: Event) =>
+									this.emit<number>(
+										"vv-opacity-change",
+										10 ** Number((e.target as HTMLInputElement).value),
+									)}
+              />
+              <span>${this.opacity3d.toFixed(2)}</span>
+            </label>
+            ${this.renderOpacityGraph()}
+          </div>
+        </details>
       </div>
     `;
 	}
@@ -714,7 +824,7 @@ export class VolumeToolbar extends LitElement {
           aria-keyshortcuts=${OUTPUT_SHORTCUTS["save-image"]}
           @click=${() => this.emit<void>("vv-save-image", undefined)}
         >
-          🖼
+          💾 Save image
         </button>
         ${showExport ? this.renderExportControls() : ""}
       </div>
@@ -748,7 +858,23 @@ export class VolumeToolbar extends LitElement {
     `;
 	}
 
-	/** "Save animation": the track + format + record controls, inside Output. */
+	/** The full range for the current export track kind, for the range inputs' bounds and reset. */
+	private exportRangeBounds(kind: ExportTrackKind): [number, number] | null {
+		if (kind === "axis") {
+			const size = this.meta?.extra.find(
+				(d) => d.name === this.timeAxisName(),
+			)?.size;
+			return size ? [0, size - 1] : null;
+		}
+		if (kind === "slice") return [0, Math.max(0, this.sliceCount - 1)];
+		return null;
+	}
+
+	/**
+	 * One button opening a popover for export configuration (spec §10): the
+	 * menu's content changes with the selected track kind — a static/orbit/
+	 * split sweep has no "which frames" range, so no range inputs are shown.
+	 */
 	private renderExportControls() {
 		const kind = this.effectiveTrackKind();
 		const labels: Record<ExportTrackKind, string> = {
@@ -757,42 +883,99 @@ export class VolumeToolbar extends LitElement {
 			slice: "slice",
 			orbit: "orbit",
 		};
+		const bounds = this.exportRangeBounds(kind);
+		const rangeStart = this.exportRangeStart ?? bounds?.[0] ?? 0;
+		const rangeEnd = this.exportRangeEnd ?? bounds?.[1] ?? 0;
 		return html`
       <span class="subgroup" data-role="animation">
-        <select
-          aria-label="Animation track"
-          .value=${kind}
-          ?disabled=${this.recording}
-          @change=${(e: Event) => {
-						this.exportTrackKind = (e.target as HTMLSelectElement)
-							.value as ExportTrackKind;
-					}}
-        >
-          ${this.availableTrackKinds().map(
-						(k) =>
-							html`<option value=${k} ?selected=${kind === k}>${labels[k]}</option>`,
-					)}
-        </select>
-        <select
-          aria-label="Export format"
-          .value=${this.exportFormat}
-          ?disabled=${this.recording}
-          @change=${(e: Event) => {
-						this.exportFormat = (e.target as HTMLSelectElement).value as
-							| "apng"
-							| "webm";
-					}}
-        >
-          <option value="apng">APNG</option>
-          <option value="webm">WebM</option>
-        </select>
-        <button
-          data-role="record"
-          ?disabled=${this.recording}
-          @click=${() => this.emitRecord()}
-        >
-          ${this.recording ? `${Math.round(this.recordProgress)}%` : "⏺ Record"}
-        </button>
+        <details class="dim-popover" data-role="export-menu">
+          <summary aria-label="Export animation" title="Export animation">🎬 Export</summary>
+          <div class="dim-panel" role="group" aria-label="Export animation">
+            <label>
+              <span>Track</span>
+              <select
+                aria-label="Animation track"
+                data-role="export-kind"
+                .value=${kind}
+                ?disabled=${this.recording}
+                @change=${(e: Event) => {
+									this.exportTrackKind = (e.target as HTMLSelectElement)
+										.value as ExportTrackKind;
+									this.exportRangeStart = undefined;
+									this.exportRangeEnd = undefined;
+								}}
+              >
+                ${this.availableTrackKinds().map(
+									(k) =>
+										html`<option value=${k} ?selected=${kind === k}>${labels[k]}</option>`,
+								)}
+              </select>
+            </label>
+            ${
+							bounds
+								? html`
+              <label data-role="export-range">
+                <span>From</span>
+                <input
+                  type="number"
+                  aria-label="Export range start"
+                  data-role="export-range-start"
+                  min=${bounds[0]}
+                  max=${bounds[1]}
+                  .value=${String(rangeStart)}
+                  ?disabled=${this.recording}
+                  @change=${(e: Event) => {
+										this.exportRangeStart = Math.max(
+											bounds[0],
+											Math.min(bounds[1], Number((e.target as HTMLInputElement).value)),
+										);
+									}}
+                />
+                <span>to</span>
+                <input
+                  type="number"
+                  aria-label="Export range end"
+                  data-role="export-range-end"
+                  min=${bounds[0]}
+                  max=${bounds[1]}
+                  .value=${String(rangeEnd)}
+                  ?disabled=${this.recording}
+                  @change=${(e: Event) => {
+										this.exportRangeEnd = Math.max(
+											bounds[0],
+											Math.min(bounds[1], Number((e.target as HTMLInputElement).value)),
+										);
+									}}
+                />
+              </label>
+            `
+								: ""
+						}
+            <label>
+              <span>Format</span>
+              <select
+                aria-label="Export format"
+                .value=${this.exportFormat}
+                ?disabled=${this.recording}
+                @change=${(e: Event) => {
+									this.exportFormat = (e.target as HTMLSelectElement).value as
+										| "apng"
+										| "webm";
+								}}
+              >
+                <option value="apng">APNG</option>
+                <option value="webm">WebM</option>
+              </select>
+            </label>
+            <button
+              data-role="record"
+              ?disabled=${this.recording}
+              @click=${() => this.emitRecord()}
+            >
+              ${this.recording ? `${Math.round(this.recordProgress)}%` : "⏺ Record"}
+            </button>
+          </div>
+        </details>
       </span>
     `;
 	}
@@ -800,9 +983,8 @@ export class VolumeToolbar extends LitElement {
 	private renderCompareGroup() {
 		if (!this.meta || !this.comparisonMeta) return "";
 		const links = this.links;
-		const cameraP = links?.camera ?? "linked";
-		const voiP = links?.voi ?? "linked";
-		const reprP = links?.repr ?? "linked";
+		const cameraP = links?.camera ?? "offset";
+		const voiP = links?.voi ?? "offset";
 		const plan =
 			this.compareActive && links
 				? planCompare(this.meta, this.comparisonMeta, links)
@@ -820,18 +1002,26 @@ export class VolumeToolbar extends LitElement {
         ${
 					this.compareActive
 						? html`
-              <input
-                type="range"
-                aria-label="Divider position"
-                data-role="divider"
-                min="5"
-                max="95"
-                .value=${String(this._dividerPosition)}
-                @input=${(e: Event) => this.emitDividerChange(Number((e.target as HTMLInputElement).value))}
-              />
-              ${this.renderLinkButton("camera", cameraP, () => this.emitLinkChange({ prop: "camera", policy: cyclePolicy(cameraP) }))}
-              ${this.renderLinkButton("voi", voiP, () => this.emitLinkChange({ prop: "voi", policy: cyclePolicy(voiP) }))}
-              ${this.renderLinkButton("repr", reprP, () => this.emitLinkChange({ prop: "repr", policy: toggleReprPolicy(reprP) }))}
+              ${this.renderLockButton(
+								"camera",
+								cameraP,
+								"Camera: pan, zoom and slice position",
+								() =>
+									this.emitLinkChange({
+										prop: "camera",
+										policy: toggleLockPolicy(cameraP),
+									}),
+							)}
+              ${this.renderLockButton(
+								"voi",
+								voiP,
+								"VOI: window and level (brightness/contrast)",
+								() =>
+									this.emitLinkChange({
+										prop: "voi",
+										policy: toggleLockPolicy(voiP),
+									}),
+							)}
               ${plan.axes.map((axis) =>
 								this.renderLinkButton(
 									axis.name,
@@ -850,6 +1040,38 @@ export class VolumeToolbar extends LitElement {
 						: ""
 				}
       </div>
+    `;
+	}
+
+	/**
+	 * Two-state lock button for camera/voi (spec §10): 🔒 locked (`offset` —
+	 * maintains the diff captured when locked, zero by default) or 🔓 unlocked
+	 * (`free` — independent). `description` is the richer tooltip explaining
+	 * what the property covers; right-click while locked clears the diff back
+	 * to zero, same as the per-axis link buttons.
+	 */
+	private renderLockButton(
+		label: "camera" | "voi",
+		policy: LinkPolicy,
+		description: string,
+		onClick: () => void,
+	) {
+		const locked = policy !== "free";
+		return html`
+      <button
+        title=${`${description} — ${locked ? "locked" : "unlocked"}`}
+        data-link=${label}
+        data-policy=${policy}
+        @click=${onClick}
+        @contextmenu=${(e: Event) => {
+					if (locked) {
+						e.preventDefault();
+						this.emitClearDiff(label);
+					}
+				}}
+      >
+        ${locked ? "🔒" : "🔓"}<span style="margin-left:3px">${label}</span>
+      </button>
     `;
 	}
 
