@@ -283,6 +283,11 @@ export class VolumeToolbar extends LitElement {
 	@property({ attribute: false }) presets3d: string[] = [];
 	@property({ attribute: false }) preset3d: string | null = null;
 	@property({ type: Number }) opacity3d = 1;
+	/** Opacity transfer graph control points, `[x, y]` in [0, 1], sorted by x (spec §10). */
+	@property({ attribute: false }) opacityCurve3d: [number, number][] = [
+		[0, 0],
+		[1, 1],
+	];
 
 	// ─── Comparison (phase 2) ──────────────────────────────────────────────
 	/** Set by the element once a comparison source is attached; absent means "no compare available". */
@@ -592,7 +597,96 @@ export class VolumeToolbar extends LitElement {
 							)}
           />
         </label>
+        ${this.renderOpacityGraph()}
       </div>
+    `;
+	}
+
+	private draggingPointIndex: number | null = null;
+
+	/**
+	 * The draggable opacity transfer *graph* (spec §10). A small SVG whose
+	 * control points map to `opacityCurve3d`; dragging one emits
+	 * `vv-opacity-curve-change` with the whole point list. Endpoints keep their
+	 * x (0 and 1); interior points move freely and stay x-sorted.
+	 */
+	private renderOpacityGraph() {
+		const W = 140;
+		const H = 48;
+		const M = 7; // inset so endpoint handles sit fully inside the box
+		const pts = this.opacityCurve3d;
+		const px = (x: number) => M + x * (W - 2 * M);
+		const py = (y: number) => H - M - y * (H - 2 * M);
+		const invX = (cx: number) => (cx - M) / (W - 2 * M);
+		const invY = (cy: number) => (H - M - cy) / (H - 2 * M);
+		const poly = pts.map(([x, y]) => `${px(x)},${py(y)}`).join(" ");
+
+		const apply = (clientX: number, clientY: number) => {
+			const i = this.draggingPointIndex;
+			if (i === null) return;
+			const svg = this.renderRoot.querySelector<SVGSVGElement>(
+				'[data-role="opacity-graph"]',
+			);
+			if (!svg) return;
+			const r = svg.getBoundingClientRect();
+			const sx = ((clientX - r.left) / r.width) * W;
+			const sy = ((clientY - r.top) / r.height) * H;
+			const nx = Math.max(0, Math.min(1, invX(sx)));
+			const ny = Math.max(0, Math.min(1, invY(sy)));
+			const next = this.opacityCurve3d.map(
+				(p) => [p[0], p[1]] as [number, number],
+			);
+			const isEnd = i === 0 || i === next.length - 1;
+			next[i] = [isEnd ? next[i][0] : nx, ny];
+			next.sort((a, b) => a[0] - b[0]);
+			this.opacityCurve3d = next;
+			this.emit<[number, number][]>("vv-opacity-curve-change", next);
+		};
+
+		return html`
+      <svg
+        data-role="opacity-graph"
+        role="group"
+        aria-label="Opacity transfer graph"
+        width=${W}
+        height=${H}
+        viewBox=${`0 0 ${W} ${H}`}
+        style="background: color-mix(in srgb, canvastext 8%, transparent); border-radius: 4px; touch-action: none;"
+        @pointermove=${(e: PointerEvent) => {
+					if (this.draggingPointIndex !== null) apply(e.clientX, e.clientY);
+				}}
+        @pointerup=${(e: PointerEvent) => {
+					this.draggingPointIndex = null;
+					(e.target as SVGElement).releasePointerCapture?.(e.pointerId);
+				}}
+        @pointerleave=${() => {
+					this.draggingPointIndex = null;
+				}}
+      >
+        <polyline points=${poly} fill="none" stroke="currentColor" stroke-width="1.5" />
+        ${pts.map(
+					([x, y], i) => html`
+          <circle
+            data-role="opacity-point"
+            data-point-index=${i}
+            cx=${px(x)}
+            cy=${py(y)}
+            r="5"
+            fill="currentColor"
+            style="cursor: grab;"
+            @pointerdown=${(e: PointerEvent) => {
+							e.preventDefault();
+							this.draggingPointIndex = i;
+							try {
+								(e.target as SVGElement).setPointerCapture?.(e.pointerId);
+							} catch {
+								// synthetic event / no active pointer — capture is optional
+							}
+						}}
+          />
+        `,
+				)}
+      </svg>
     `;
 	}
 

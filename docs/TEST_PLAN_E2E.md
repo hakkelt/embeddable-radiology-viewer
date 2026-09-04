@@ -448,8 +448,9 @@ exists on the element (§6.7–6.8).
    for the tools, `v i k` for reset/save/play) fire while the viewer holds focus. This closed §6.9–6.11
    and the last three `toolbar.spec.ts` fixmes.
 
-**Still open, and deliberately so:** the 3D group ships a preset menu plus a single opacity-scale handle,
-not the draggable opacity transfer *graph* of spec §10.
+The 3D group ships a preset menu, a single opacity-scale handle, **and** the draggable opacity transfer
+*graph* of spec §10 (`data-role="opacity-graph"`, control points `data-role="opacity-point"`); the graph's
+normalised points serialize as `ViewerState.opacityCurve`.
 
 ---
 
@@ -462,7 +463,7 @@ are not silently missing: they turn red the day the feature lands and the marker
 |---|---|
 | `dimensions.spec.ts` | *(built)* twelve-axis overflow now collapses into a `<details data-role="dimensions-popover">` above `VolumeToolbar.DIM_INLINE_LIMIT` (4) selectors; the panel is absolutely positioned so it never widens the bar |
 | `motion.spec.ts` | Stall-don't-skip buffering (needs a throttled source in the dynamic path). *(built)* export burn-in overlay: `FrameComposer.compose(layers, overlay?)` stamps a bottom-left plate; `<volume-viewer>.configureExport({burnIn})` + `getComposedFrame()`; fixture `?burnin=1` |
-| `three-d.spec.ts` | The opacity transfer *graph* and its `StateCodec` field |
+| `three-d.spec.ts` | *(built)* draggable SVG opacity transfer graph in the 3D group (`data-role="opacity-graph"` / `opacity-point`); `Block.setVolume3dOpacityCurve`, `ViewerState.opacityCurve` normalised `[x,y]` points |
 | `state.spec.ts` | *(built)* `<volume-viewer>` keeps a `ViewerState` history off the coalesced `emitState`; `undo()`/`redo()`/`canUndo`/`canRedo` walk it and replay via a silent `applyState` |
 | `loading.spec.ts` | Coarse-first (`level=1`) progressive paint — the client never asks for a coarse level |
 | `export-offline.spec.ts` | Complex payload in the export, and a serialized view in the export (a fully offline open now asserts — see §21.7) |

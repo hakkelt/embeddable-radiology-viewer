@@ -135,8 +135,83 @@ test("@gpu two clipped 3D viewports hold 30 fps while orbiting", async ({
 	expect(fps).toBeGreaterThanOrEqual(30);
 });
 
-test.fixme("the opacity transfer graph round-trips its control points", async () => {
-	// Spec §10 asks for a draggable opacity *graph*; the 3D group ships a preset
-	// menu plus a single opacity-scale handle. Fails until the graph lands, and
-	// `StateCodec` grows a field to carry its points.
+test("the opacity transfer graph round-trips its control points", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "mpr+3d",
+	});
+	await expect
+		.poll(async () => (await viewer.stats("3d")).variance, { timeout: 30_000 })
+		.toBeGreaterThan(1);
+
+	await expect(viewer.toolbar.role("opacity-graph")).toHaveCount(1);
+	const points = viewer.root.locator('[data-role="opacity-point"]');
+	await expect(points).toHaveCount(2);
+
+	// Drag the top-right control point straight down: the curve, and the render,
+	// must change.
+	const before = await viewer.stats("3d");
+	// Drag the top-right handle to the bottom of the graph. Synthetic pointer
+	// events on the shadow nodes: the toolbar can overflow its block and scroll
+	// the graph out of the hit-testable area, which a real mouse cannot reach.
+	await page.evaluate(() => {
+		// biome-ignore lint/suspicious/noExplicitAny: shadow reach-in
+		const svg = (document.querySelector("volume-viewer") as any).shadowRoot
+			.querySelector("volume-toolbar")
+			.renderRoot.querySelector('[data-role="opacity-graph"]') as SVGSVGElement;
+		const circ = svg.querySelectorAll('[data-role="opacity-point"]');
+		const last = circ[circ.length - 1];
+		const r = svg.getBoundingClientRect();
+		const cx = r.left + (r.width * 133) / 140;
+		const opts = (y: number) => ({
+			clientX: cx,
+			clientY: y,
+			bubbles: true,
+			pointerId: 1,
+		});
+		last.dispatchEvent(
+			new PointerEvent("pointerdown", opts(r.top + (r.height * 7) / 48)),
+		);
+		svg.dispatchEvent(new PointerEvent("pointermove", opts(r.bottom + 40)));
+		svg.dispatchEvent(new PointerEvent("pointerup", opts(r.bottom + 40)));
+	});
+
+	// biome-ignore lint/suspicious/noExplicitAny: state shape read loosely here
+	const saved: any = await viewer.state();
+
+	await expect
+		.poll(async () => (await viewer.stats("3d")).hash)
+		.not.toBe(before.hash);
+
+	expect(Array.isArray(saved.opacityCurve)).toBe(true);
+	expect(saved.opacityCurve.length).toBeGreaterThanOrEqual(2);
+	// The dragged endpoint's y dropped below 1.
+	expect(saved.opacityCurve.at(-1)![1]).toBeLessThan(0.95);
+	const image = await viewer.stats("3d");
+
+	// Round-trip through the codec and a fresh element.
+	const json = await page.evaluate((s) => {
+		// biome-ignore lint/suspicious/noExplicitAny: page codec reach-in
+		return (window as any).__volviewState.encodeStateToParam(s);
+	}, saved);
+	const restored = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "mpr+3d",
+	});
+	await page.evaluate((param) => {
+		// biome-ignore lint/suspicious/noExplicitAny: page + element reach-in
+		const w = window as any;
+		return w.__volview.viewers[0].applyState(
+			w.__volviewState.decodeStateFromParam(param),
+		);
+	}, json);
+
+	await expect
+		.poll(async () => (await restored.state()).opacityCurve)
+		.toEqual(saved.opacityCurve);
+	await expect
+		.poll(async () => (await restored.stats("3d")).hash, { timeout: 30_000 })
+		.toBe(image.hash);
 });
