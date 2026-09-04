@@ -6,6 +6,7 @@ import {
 } from "@cornerstonejs/core";
 import { createRenderingEngine, ensureCornerstoneInitialized } from "../init";
 import type { LinkPair } from "../link/LinkManager";
+import { voiClose } from "../link/linkMath";
 import type {
 	CustomLayout,
 	LayoutConfig,
@@ -106,12 +107,27 @@ export class Block {
 	private resizeObserver: ResizeObserver | null = null;
 	private container: HTMLElement | null = null;
 	private background: Point3 = [0, 0, 0];
+	private voiSyncListeners: Array<{
+		el: HTMLElement;
+		type: string;
+		handler: EventListener;
+	}> = [];
+	private suppressVoiSync = false;
+	private sliceListener: {
+		el: HTMLElement;
+		type: string;
+		handler: EventListener;
+	} | null = null;
+	private lastSliceIndex = -1;
+	/** Notified when the first orthographic viewport's slice index changes (scroll, tool, or programmatic). */
+	onSliceIndexChange: ((index: number) => void) | null = null;
 
 	// ─── Comparison (phase 2) ──────────────────────────────────────────────
 	private comparisonCells: ComparisonCell[] = [];
-	private dividerPosition = 50;
-	/** Notified whenever the divider moves — including drags — so the toolbar can track it. */
-	onDividerChange: ((pct: number) => void) | null = null;
+	/** Per-cell divider position (percent from the left) — independent per viewport. */
+	private dividerPositions = new Map<string, number>();
+	/** Notified when a cell's divider position changes from user dragging (not the programmatic export sweep). */
+	onDividerChange: ((cellId: string, pct: number) => void) | null = null;
 
 	async attach(
 		container: HTMLElement,
@@ -218,7 +234,83 @@ export class Block {
 		);
 		this.resizeObserver.observe(this.container);
 
+		this.setupVoiSync();
+		this.setupSliceIndexTracking();
+
 		return [...this.cells];
+	}
+
+	/**
+	 * Live window/level sync across every primary viewport in the layout (MPR:
+	 * a `WindowLevelTool` drag on axial should update coronal/sagittal too).
+	 * This is distinct from {@link LinkManager}, which only couples a cell's
+	 * primary and comparison side — this couples sibling cells of the *same*
+	 * side. A `suppress` flag plus a closeness check keep it from bouncing.
+	 */
+	private setupVoiSync(): void {
+		if (this.cells.length < 2) return;
+		const engine = this.renderingEngine;
+		if (!engine) return;
+		for (const source of this.cells) {
+			const handler = ((e: CustomEvent) => {
+				if (this.suppressVoiSync) return;
+				const range = e.detail?.range as VOIRange | undefined;
+				if (!range) return;
+				this.suppressVoiSync = true;
+				try {
+					for (const target of this.cells) {
+						if (target.cellId === source.cellId) continue;
+						const vp = engine.getViewport(target.primaryViewportId) as
+							| Types.IVolumeViewport
+							| undefined;
+						if (!vp || !("setProperties" in vp)) continue;
+						const current = vp.getProperties?.()?.voiRange;
+						if (
+							current &&
+							typeof current.lower === "number" &&
+							typeof current.upper === "number" &&
+							voiClose(
+								{ lower: current.lower, upper: current.upper },
+								range,
+							)
+						)
+							continue;
+						vp.setProperties({ voiRange: range });
+						vp.render();
+					}
+				} finally {
+					this.suppressVoiSync = false;
+				}
+			}) as EventListener;
+			source.element.addEventListener(Enums.Events.VOI_MODIFIED, handler);
+			this.voiSyncListeners.push({
+				el: source.element,
+				type: Enums.Events.VOI_MODIFIED,
+				handler,
+			});
+		}
+	}
+
+	/** Fire {@link onSliceIndexChange} whenever the first orthographic viewport's slice changes. */
+	private setupSliceIndexTracking(): void {
+		const id = this.orthoViewportIds[0];
+		const engine = this.renderingEngine;
+		if (!id || !engine) return;
+		const cell = this.cells.find((c) => c.primaryViewportId === id);
+		if (!cell) return;
+		this.lastSliceIndex = -1;
+		const handler = (() => {
+			const index = this.getSliceIndex();
+			if (index === this.lastSliceIndex) return;
+			this.lastSliceIndex = index;
+			this.onSliceIndexChange?.(index);
+		}) as EventListener;
+		cell.element.addEventListener(Enums.Events.CAMERA_MODIFIED, handler);
+		this.sliceListener = {
+			el: cell.element,
+			type: Enums.Events.CAMERA_MODIFIED,
+			handler,
+		};
 	}
 
 	/** Set nearest-neighbour interpolation on every viewport actor — quantitative images should never have voxel values invented. */
@@ -400,6 +492,49 @@ export class Block {
 		this.applyOpacityScale();
 	}
 
+	/**
+	 * The active preset's *actual* opacity shape, as a normalised `[x, y]`
+	 * curve — sampled from the cached baseline nodes (populated the first time
+	 * {@link applyOpacityScale} runs for the current preset). `null` before any
+	 * viewport has rendered a 3D volume yet. This is what the toolbar's opacity
+	 * graph should show until the user overrides it with a drag — previously
+	 * the graph always defaulted to a flat identity line regardless of preset.
+	 */
+	getVolume3dOpacityBaselineCurve(): [number, number][] | null {
+		if (!this.renderingEngine) return null;
+		for (const id of this.allVolume3dViewportIds()) {
+			const vp = this.renderingEngine.getViewport(id) as
+				| Types.IVolumeViewport
+				| undefined;
+			const property = vp?.getDefaultActor?.()?.actor as
+				| Types.VolumeActor
+				| undefined;
+			const fn = property?.getProperty?.()?.getScalarOpacity?.(0) as
+				| { getSize(): number; getNodeValue(i: number, out: number[]): number }
+				| undefined;
+			if (!fn) continue;
+			let baseline = this.opacityBaseline.get(id);
+			if (!baseline) {
+				baseline = [];
+				for (let i = 0; i < fn.getSize(); i++) {
+					const node = [0, 0, 0, 0];
+					fn.getNodeValue(i, node);
+					baseline.push([...node]);
+				}
+				if (baseline.length > 0) this.opacityBaseline.set(id, baseline);
+			}
+			if (baseline.length < 2) continue;
+			const xs = baseline.map((n) => n[0]);
+			const lo = Math.min(...xs);
+			const hi = Math.max(...xs);
+			if (hi <= lo) continue;
+			return baseline.map(
+				([x, y]) => [(x - lo) / (hi - lo), y] as [number, number],
+			);
+		}
+		return null;
+	}
+
 	/** Linear interpolation of the graph at normalised x. */
 	private sampleOpacityCurve(nx: number): number {
 		const pts = this.opacityCurve3d;
@@ -494,10 +629,14 @@ export class Block {
 
 		for (const cell of this.cells) {
 			const comparisonCell = new ComparisonCell(cell, {
-				onDragPosition: (pct) => this.setDividerPosition(pct),
+				onDragPosition: (pct) => {
+					const clamped = clampDivider(pct);
+					this.dividerPositions.set(cell.cellId, clamped);
+					this.onDividerChange?.(cell.cellId, clamped);
+				},
 			});
 			const compEl = comparisonCell.enable();
-			comparisonCell.setPosition(this.dividerPosition);
+			comparisonCell.setPosition(this.dividerPositions.get(cell.cellId) ?? 50);
 			this.comparisonCells.push(comparisonCell);
 
 			this.renderingEngine.enableElement({
@@ -537,15 +676,31 @@ export class Block {
 			}));
 	}
 
-	/** Divider position (percent from the left), shared across every cell. */
-	setDividerPosition(pct: number): void {
-		this.dividerPosition = clampDivider(pct);
-		for (const cc of this.comparisonCells) cc.setPosition(this.dividerPosition);
-		this.onDividerChange?.(this.dividerPosition);
+	/** Divider position (percent from the left) for one cell — independent per viewport. */
+	setDividerPosition(cellId: string, pct: number): void {
+		const clamped = clampDivider(pct);
+		this.dividerPositions.set(cellId, clamped);
+		this.comparisonCells
+			.find((cc) => cc.cell.cellId === cellId)
+			?.setPosition(clamped);
 	}
 
-	getDividerPosition(): number {
-		return this.dividerPosition;
+	getDividerPosition(cellId: string): number {
+		return this.dividerPositions.get(cellId) ?? 50;
+	}
+
+	/**
+	 * Move every visible divider together — reserved for the `"split"`
+	 * animation/recording sweep, which deliberately wants one coordinated
+	 * motion for a clean export. User dragging never goes through this; it
+	 * always targets one cell via {@link setDividerPosition}.
+	 */
+	setAllDividerPositions(pct: number): void {
+		const clamped = clampDivider(pct);
+		for (const cc of this.comparisonCells) {
+			this.dividerPositions.set(cc.cell.cellId, clamped);
+			cc.setPosition(clamped);
+		}
 	}
 
 	/** Attach a volume to every comparison viewport — the counterpart of {@link setVolume}. */
@@ -650,6 +805,16 @@ export class Block {
 		return Math.max(1, vp?.getNumberOfSlices?.() ?? 1);
 	}
 
+	/** Current slice index of the first orthographic viewport, or 0. */
+	getSliceIndex(): number {
+		const id = this.orthoViewportIds[0];
+		if (!id || !this.renderingEngine) return 0;
+		const vp = this.renderingEngine.getViewport(id) as
+			| (Types.IVolumeViewport & { getCurrentImageIdIndex?: () => number })
+			| undefined;
+		return Math.max(0, vp?.getCurrentImageIdIndex?.() ?? 0);
+	}
+
 	/** Jump every orthographic viewport to absolute slice `index`. */
 	setSliceIndex(index: number): void {
 		if (!this.renderingEngine) return;
@@ -686,6 +851,17 @@ export class Block {
 	private destroyLayout(): void {
 		this.resizeObserver?.disconnect();
 		this.resizeObserver = null;
+
+		for (const { el, type, handler } of this.voiSyncListeners)
+			el.removeEventListener(type, handler);
+		this.voiSyncListeners = [];
+		if (this.sliceListener) {
+			this.sliceListener.el.removeEventListener(
+				this.sliceListener.type,
+				this.sliceListener.handler,
+			);
+			this.sliceListener = null;
+		}
 
 		this.disableComparison();
 

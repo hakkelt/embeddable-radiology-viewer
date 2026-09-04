@@ -26,8 +26,11 @@ export interface ViewerState {
 	representation: Representation;
 	/** Window/level of the primary viewport. */
 	voi?: VOIRange;
-	/** Divider percent [0, 100] when a comparison split is active. */
-	divider?: number;
+	/**
+	 * Divider percent [0, 100] per cell (keyed by cell id) when a comparison
+	 * split is active — the divider is independent per viewport, not shared.
+	 */
+	divider?: Record<string, number>;
 	/** Per-property link policy when a comparison split is active. */
 	links?: Links;
 	/** Comparison-side selection when it is decoupled from the primary. */
@@ -103,9 +106,16 @@ export function migrate(raw: unknown): ViewerState {
 	) {
 		state.voi = { lower: raw.voi.lower, upper: raw.voi.upper };
 	}
-	if (typeof raw.divider === "number" && Number.isFinite(raw.divider)) {
-		state.divider = Math.min(100, Math.max(0, raw.divider));
+	if (isIndexMap(raw.divider)) {
+		state.divider = Object.fromEntries(
+			Object.entries(raw.divider).map(([k, v]) => [
+				k,
+				Math.min(100, Math.max(0, v)),
+			]),
+		);
 	}
+	// An older single-number divider (before the per-cell rework) is dropped —
+	// there is no cell id to attach it to, and a per-cell default is harmless.
 	if (isPlainObject(raw.links)) {
 		state.links = raw.links as unknown as Links;
 	}

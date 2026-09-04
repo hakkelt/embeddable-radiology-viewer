@@ -119,10 +119,26 @@ export class ViewerHandle {
 		);
 	}
 
-	dividerPercent(): Promise<number> {
+	/** Current slice index of the first orthographic viewport. */
+	sliceIndex(): Promise<number> {
 		return this.page.evaluate(
-			(i) => viewerIn(i).block?.getDividerPosition?.() ?? -1,
+			(i) => viewerIn(i).block?.getSliceIndex?.() ?? -1,
 			this.index,
+		);
+	}
+
+	/** Divider position of one cell — the divider is independent per viewport. */
+	dividerPercent(cell: CellName = "axial"): Promise<number> {
+		return this.page.evaluate(
+			([i, name]) => {
+				const block = viewerIn(i as number).block;
+				const match = (block?.getCells?.() ?? []).find(
+					(c: { viewportType: string }) => c.viewportType === name,
+				);
+				if (!match) return -1;
+				return block.getDividerPosition?.(match.cellId) ?? -1;
+			},
+			[this.index, cell] as const,
 		);
 	}
 

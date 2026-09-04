@@ -53,7 +53,11 @@ panel.addNote("divider position:");
 for (const pct of [25, 50, 75]) {
 	panel.addButton(`${pct}%`, () => {
 		const state = viewer.getState();
-		state.divider = pct;
+		// The divider is independent per viewport — set every cell currently
+		// showing a split to the same percent for this demo button.
+		if (state.divider) {
+			for (const cellId of Object.keys(state.divider)) state.divider[cellId] = pct;
+		}
 		void viewer.applyState(state).then(() => panel.log(`divider → ${pct}%`));
 	});
 }

@@ -15,6 +15,7 @@ import {
 	type Links,
 	type LoopMode,
 	type MotionTrack,
+	type MouseToolBinding,
 	orbitTrack,
 	type PrimaryToolId,
 	type Representation,
@@ -32,6 +33,7 @@ import {
 	type VolumeSource,
 } from "@volview/core";
 import "./toolbar/Toolbar";
+import { loadOrDefaultMouseBindings, saveMouseBindings } from "./toolbar/mouseBindingsStorage";
 import {
 	type ClearDiffDetail,
 	type ComparisonSelectionDetail,
@@ -81,6 +83,8 @@ export class VolumeViewerElement extends HTMLElement {
 	private attachPromise: Promise<unknown> | null = null;
 	private layout: LayoutConfig = "single";
 	private toolConfig: ToolConfig | "default" = "default";
+	/** Mouse-button -> tool mapping (spec §10 bindings menu), persisted to localStorage. */
+	private mouseBindings: MouseToolBinding[] = loadOrDefaultMouseBindings();
 
 	// ─── Comparison (phase 2) ────────────────────────────────────────────────
 	private comparisonSource: VolumeSource | null = null;
@@ -144,13 +148,22 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar.addEventListener("vv-compare-toggle", (e) => {
 			void this.onCompareToggle((e as CustomEvent<boolean>).detail);
 		});
-		this.toolbar.addEventListener("vv-divider-change", (e) => {
-			this.block.setDividerPosition((e as CustomEvent<number>).detail);
+		this.toolbar.addEventListener("vv-binding-change", (e) => {
+			this.mouseBindings = (e as CustomEvent<MouseToolBinding[]>).detail;
+			saveMouseBindings(this.mouseBindings);
+			this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
+		});
+		this.toolbar.addEventListener("vv-slice-change", (e) => {
+			this.block.setSliceIndex((e as CustomEvent<number>).detail);
 			this.emitState();
 		});
-		this.block.onDividerChange = (pct) => {
-			this.toolbar.dividerPosition = pct;
+		this.block.onSliceIndexChange = (index) => {
+			this.toolbar.sliceIndex = index;
 		};
+		this.block.onDividerChange = () => {
+			this.emitState();
+		};
+		this.toolbar.mouseBindings = this.mouseBindings;
 		this.toolbar.addEventListener("vv-link-change", (e) => {
 			void this.onLinkChange((e as CustomEvent<LinkChangeDetail>).detail);
 		});
@@ -377,6 +390,7 @@ export class VolumeViewerElement extends HTMLElement {
 			this.block.setLayout(layout);
 			this.afterLayoutChange(previous);
 			this.updateMotionCapabilities();
+			this.refreshSliceInfo();
 		} else if (this.attachPromise) {
 			// Called before the initial attach resolved — attach captured the old
 			// layout, so re-apply once it is up.
@@ -385,6 +399,7 @@ export class VolumeViewerElement extends HTMLElement {
 					this.block.setLayout(layout);
 					this.afterLayoutChange(previous);
 					this.updateMotionCapabilities();
+					this.refreshSliceInfo();
 				}
 			});
 		}
@@ -401,7 +416,7 @@ export class VolumeViewerElement extends HTMLElement {
 			return;
 		}
 		const controller = this.controller;
-		this.toolBinding.setupToolGroups(this.block.getCells(), this.toolConfig);
+		this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
 		this.layoutPending = (async () => {
 			await this.block.setVolume(
 				controller.activeVolumeId,
@@ -412,6 +427,7 @@ export class VolumeViewerElement extends HTMLElement {
 			if (this.comparisonSource && this.compareEnabled)
 				await this.activateComparison();
 			this.updateMotionCapabilities();
+			this.refreshSliceInfo();
 		})();
 		void this.layoutPending;
 	}
@@ -434,6 +450,14 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar.preset3d =
 			this.block.getVolume3dPreset() ?? this.toolbar.presets3d[0] ?? null;
 		this.toolbar.opacity3d = this.block.getVolume3dOpacityScale();
+		this.syncOpacityCurve();
+	}
+
+	/** Push the single-layout slice index/count to the toolbar (spec §10 "single" slice field). */
+	private refreshSliceInfo(): void {
+		if (this.layout !== "single") return;
+		this.toolbar.sliceCount = this.block.getSliceCount();
+		this.toolbar.sliceIndex = this.block.getSliceIndex();
 	}
 
 	// ─── Manipulation / Measure / 3D / Output actions (spec §10) ────────────
@@ -466,16 +490,27 @@ export class VolumeViewerElement extends HTMLElement {
 	setVolume3dPreset(name: string): void {
 		this.block.setVolume3dPreset(name);
 		this.toolbar.preset3d = name;
+		this.syncOpacityCurve();
 		this.emitState();
+	}
+
+	/**
+	 * Push the active opacity curve to the toolbar: the user's override if one
+	 * is set, otherwise the *actual* preset shape — not a flat placeholder.
+	 * Call this any time the preset or the override could have changed.
+	 */
+	private syncOpacityCurve(): void {
+		this.toolbar.opacityCurve3d = this.block.getVolume3dOpacityCurve() ??
+			this.block.getVolume3dOpacityBaselineCurve() ?? [
+				[0, 0],
+				[1, 1],
+			];
 	}
 
 	/** Spec §10: the draggable opacity transfer graph's control points. */
 	setVolume3dOpacityCurve(points: [number, number][] | null): void {
 		this.block.setVolume3dOpacityCurve(points);
-		this.toolbar.opacityCurve3d = this.block.getVolume3dOpacityCurve() ?? [
-			[0, 0],
-			[1, 1],
-		];
+		this.syncOpacityCurve();
 		this.emitState();
 	}
 
@@ -586,7 +621,23 @@ export class VolumeViewerElement extends HTMLElement {
 	setToolConfig(config: ToolConfig | "default"): void {
 		this.toolConfig = config;
 		if (this.block.getCells().length > 0)
-			this.toolBinding.setupToolGroups(this.block.getCells(), this.toolConfig);
+			this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
+	}
+
+	/**
+	 * The `ToolConfig` actually handed to `ToolBinding`: the host's explicit
+	 * `bindings` (via `setToolConfig`) win when given; otherwise the toolbar's
+	 * bindings menu / persisted `localStorage` mapping applies.
+	 */
+	private effectiveToolConfig(): ToolConfig | "default" {
+		const hostBindings =
+			this.toolConfig !== "default" ? this.toolConfig.bindings : undefined;
+		const hostAnnotations =
+			this.toolConfig !== "default" ? this.toolConfig.activeAnnotations : undefined;
+		return {
+			bindings: hostBindings ?? this.mouseBindings,
+			activeAnnotations: hostAnnotations,
+		};
 	}
 
 	/** The one entry point: hand the element a VolumeSource and it renders. */
@@ -614,7 +665,7 @@ export class VolumeViewerElement extends HTMLElement {
 			});
 		};
 
-		this.toolBinding.setupToolGroups(this.block.getCells(), this.toolConfig);
+		this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
 		await this.block.setVolume(
 			this.controller.activeVolumeId,
 			this.controller.voiRange,
@@ -630,6 +681,7 @@ export class VolumeViewerElement extends HTMLElement {
 		// `mpr+3d` viewer until something else changed the layout.
 		this.refreshToolbar3d();
 		this.updateMotionCapabilities();
+		this.refreshSliceInfo();
 
 		if (this.comparisonSource && this.compareEnabled)
 			await this.activateComparison();
@@ -710,11 +762,12 @@ export class VolumeViewerElement extends HTMLElement {
 					delete this.axisOffsets[k];
 			}
 
-			this.linkManager.setPolicy("camera", this.links.camera);
-			this.linkManager.setPolicy("voi", this.links.voi);
+			this.linkManager.initPolicy("camera", this.links.camera);
+			this.linkManager.initPolicy("voi", this.links.voi);
 			this.syncComparisonSelection();
-			if (this.links.repr === "linked")
-				await this.syncComparisonRepresentation(this.controller.representation);
+			// Representation is not a link property — it is always synced while a
+			// comparison is active, unconditionally.
+			await this.syncComparisonRepresentation(this.controller.representation);
 			if (gen !== this.comparisonGen) return;
 
 			this.toolbar.comparisonSelection = comparison.isDynamic
@@ -723,7 +776,6 @@ export class VolumeViewerElement extends HTMLElement {
 			this.toolbar.comparisonMeta = comparison.meta;
 			this.toolbar.links = { ...this.links };
 			this.toolbar.compareActive = true;
-			this.toolbar.dividerPosition = this.block.getDividerPosition();
 		} catch (err) {
 			if (gen === this.comparisonGen) {
 				this.teardownComparison();
@@ -760,17 +812,13 @@ export class VolumeViewerElement extends HTMLElement {
 		this.emitState();
 	}
 
-	private async onLinkChange(detail: LinkChangeDetail): Promise<void> {
+	private onLinkChange(detail: LinkChangeDetail): void {
 		if (!this.links || !this.controller || !this.comparisonController) return;
 		const { prop, policy } = detail;
 
 		if (prop === "camera" || prop === "voi") {
 			this.links[prop] = policy;
 			this.linkManager?.setPolicy(prop, policy);
-		} else if (prop === "repr") {
-			this.links.repr = policy === "free" ? "free" : "linked";
-			if (this.links.repr === "linked")
-				await this.syncComparisonRepresentation(this.controller.representation);
 		} else {
 			const axis = prop.axis;
 			if (policy === "offset") {
@@ -843,8 +891,9 @@ export class VolumeViewerElement extends HTMLElement {
 		await this.block.setVolume(volumeId, this.controller.voiRange);
 		this.block.setNearestInterpolation();
 		this.toolbar.representation = repr;
-		if (this.links?.repr === "linked")
-			await this.syncComparisonRepresentation(repr);
+		// Representation is always synced while a comparison is active — it is
+		// not a link property (see `activateComparison`).
+		if (this.block.comparisonEnabled) await this.syncComparisonRepresentation(repr);
 		this.emitState();
 	}
 
@@ -924,10 +973,11 @@ export class VolumeViewerElement extends HTMLElement {
 	}
 
 	/** An axis track whose `seek` drives the primary selection and re-renders. */
-	private buildAxisTrack(name: string): MotionTrack {
+	private buildAxisTrack(name: string, range?: [number, number]): MotionTrack {
 		const dim = this.controller?.meta.extra.find((d) => d.name === name);
 		return axisTrack(name, {
 			size: dim?.size ?? 1,
+			range,
 			apply: (index) => {
 				if (!this.controller?.isDynamic) return;
 				const sel: Selection = { ...this.controller.selection, [name]: index };
@@ -951,14 +1001,13 @@ export class VolumeViewerElement extends HTMLElement {
 	}
 
 	private buildTrack(t: AnimationTrack): MotionTrack | null {
-		if (t.kind === "axis") return this.buildAxisTrack(t.name);
+		if (t.kind === "axis") return this.buildAxisTrack(t.name, t.range);
 		if (t.kind === "split") {
 			if (!this.block.comparisonEnabled) return null;
+			// The export sweep deliberately moves every visible divider together
+			// for a clean video — user dragging never goes through this path.
 			return splitTrack({
-				apply: (pct) => {
-					this.block.setDividerPosition(pct);
-					this.toolbar.dividerPosition = pct;
-				},
+				apply: (pct) => this.block.setAllDividerPositions(pct),
 			});
 		}
 		if (t.kind === "orbit") {
@@ -969,6 +1018,7 @@ export class VolumeViewerElement extends HTMLElement {
 			if (this.block.orthoViewportIds.length === 0) return null;
 			return sliceTrack({
 				count: this.block.getSliceCount(),
+				range: t.range,
 				apply: (i) => this.block.setSliceIndex(i),
 			});
 		}
@@ -1006,10 +1056,10 @@ export class VolumeViewerElement extends HTMLElement {
 	private composeLayers(stageRect: DOMRect, scale: number): CanvasLayer[] {
 		const engine = this.block.getRenderingEngine();
 		const layers: CanvasLayer[] = [];
-		const dividerFrac = this.block.comparisonEnabled
-			? this.block.getDividerPosition() / 100
-			: 1;
 		for (const cell of this.block.getCells()) {
+			const dividerFrac = this.block.comparisonEnabled
+				? this.block.getDividerPosition(cell.cellId) / 100
+				: 1;
 			const primary = engine.getViewport(cell.primaryViewportId)?.getCanvas?.();
 			if (primary) {
 				const r = primary.getBoundingClientRect();
@@ -1077,8 +1127,12 @@ export class VolumeViewerElement extends HTMLElement {
 		const savedSelection = this.controller.isDynamic
 			? { ...this.controller.selection }
 			: null;
-		const savedDivider = this.block.comparisonEnabled
-			? this.block.getDividerPosition()
+		const savedDividers = this.block.comparisonEnabled
+			? new Map(
+					this.block
+						.getCells()
+						.map((c) => [c.cellId, this.block.getDividerPosition(c.cellId)]),
+				)
 			: null;
 
 		try {
@@ -1091,6 +1145,10 @@ export class VolumeViewerElement extends HTMLElement {
 			const layersFor = () => this.composeLayers(stageRect, scale);
 			const opts = {
 				fps: this.toolbar.fps,
+				// The divider's back-and-forth motion is already baked into the frame
+				// sequence itself (`splitTrack` wraps in `pingpongTrack`), so this only
+				// controls once-vs-loop playback — the user's own toolbar setting,
+				// same as every other track kind.
 				loop: this.toolbar.loop,
 				onProgress: (done: number, total: number) => {
 					this.toolbar.recordProgress = (done / total) * 100;
@@ -1131,9 +1189,9 @@ export class VolumeViewerElement extends HTMLElement {
 				this.toolbar.selection = savedSelection;
 				this.syncComparisonSelection();
 			}
-			if (savedDivider !== null) {
-				this.block.setDividerPosition(savedDivider);
-				this.toolbar.dividerPosition = savedDivider;
+			if (savedDividers) {
+				for (const [cellId, pct] of savedDividers)
+					this.block.setDividerPosition(cellId, pct);
 			}
 			this.block.getRenderingEngine().render();
 			if (wasPlaying) this.onPlaybackToggle(true);
@@ -1171,7 +1229,11 @@ export class VolumeViewerElement extends HTMLElement {
 		if (this.controller)
 			state.voi = this.block.getPrimaryVoi() ?? { ...this.controller.voiRange };
 		if (this.block.comparisonEnabled) {
-			state.divider = this.block.getDividerPosition();
+			state.divider = Object.fromEntries(
+				this.block
+					.getCells()
+					.map((c) => [c.cellId, this.block.getDividerPosition(c.cellId)]),
+			);
 			if (this.links) state.links = structuredClone(this.links);
 			if (this.comparisonController?.isDynamic)
 				state.comparisonSelection = { ...this.comparisonController.selection };
@@ -1208,18 +1270,17 @@ export class VolumeViewerElement extends HTMLElement {
 			await this.applySelection(state.selection);
 		if (state.voi && this.controller) this.block.setPrimaryVoi(state.voi);
 		this.block.setVolume3dOpacityCurve(state.opacityCurve ?? null);
-		this.toolbar.opacityCurve3d = this.block.getVolume3dOpacityCurve() ?? [
-			[0, 0],
-			[1, 1],
-		];
+		this.syncOpacityCurve();
 		if (this.block.comparisonEnabled) {
-			if (typeof state.divider === "number")
-				this.block.setDividerPosition(state.divider);
+			if (state.divider) {
+				for (const [cellId, pct] of Object.entries(state.divider))
+					this.block.setDividerPosition(cellId, pct);
+			}
 			if (state.links && this.links) {
 				const next: Links = structuredClone(state.links);
 				this.links = next;
-				this.linkManager?.setPolicy("camera", next.camera);
-				this.linkManager?.setPolicy("voi", next.voi);
+				this.linkManager?.initPolicy("camera", next.camera);
+				this.linkManager?.initPolicy("voi", next.voi);
 				this.toolbar.links = { ...next };
 			}
 			if (state.comparisonSelection && this.comparisonController?.isDynamic) {

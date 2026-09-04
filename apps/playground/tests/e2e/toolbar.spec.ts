@@ -312,3 +312,70 @@ test("every control has a keyboard shortcut", async ({ page }) => {
 	await page.keyboard.press("l");
 	expect(await viewer.toolbar.activeTool()).toBe("length");
 });
+
+test("the mouse wheel scrolls slices by default", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "single",
+	});
+	const before = await viewer.sliceIndex();
+	const box = (await viewer.canvas("axial").boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.wheel(0, 120);
+	await expect.poll(() => viewer.sliceIndex()).not.toBe(before);
+});
+
+test("the bindings menu reassigns a mouse input, persisted to localStorage", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "single",
+	});
+	await viewer.toolbar.openPopover("bindings-menu");
+	const wheelSelect = viewer.toolbar.bindingSelect("wheel");
+	const middleSelect = viewer.toolbar.bindingSelect("middle");
+	await expect(wheelSelect).toHaveValue("StackScroll");
+	await expect(middleSelect).toHaveValue("Pan");
+
+	// Swap: wheel now pans (taking Pan from middle), middle now scrolls
+	// (Pan's old home takes over wheel's old tool).
+	await wheelSelect.selectOption("Pan");
+	await expect(middleSelect).toHaveValue("StackScroll");
+
+	const stored = await page.evaluate(() =>
+		localStorage.getItem("volview:mouseBindings"),
+	);
+	expect(stored).toContain('"mouseButton":"wheel"');
+	expect(JSON.parse(stored ?? "[]")).toEqual(
+		expect.arrayContaining([{ toolName: "Pan", mouseButton: "wheel" }]),
+	);
+
+	// The mapping survives a reload.
+	const reloaded = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "single",
+	});
+	await reloaded.toolbar.openPopover("bindings-menu");
+	await expect(reloaded.toolbar.bindingSelect("wheel")).toHaveValue("Pan");
+});
+
+test("single layout renders a slice index input alongside the extra dimensions", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "single",
+	});
+	const slice = viewer.toolbar.role("slice-index");
+	await expect(slice).toHaveCount(1);
+
+	const before = await viewer.sliceIndex();
+	await slice.fill(String(before + 2));
+	await slice.dispatchEvent("change");
+	await expect.poll(() => viewer.sliceIndex()).toBe(before + 2);
+
+	// The group is absent entirely outside "single" layout.
+	const mpr = await ViewerHandle.open(page, { volume: "ct", layout: "mpr" });
+	await expect(mpr.toolbar.role("slice-index")).toHaveCount(0);
+});

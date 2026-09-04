@@ -13,9 +13,9 @@
 
 export type AnimationTrack =
 	| { kind: "split" }
-	| { kind: "slice" }
+	| { kind: "slice"; range?: [number, number] }
 	| { kind: "orbit" }
-	| { kind: "axis"; name: string };
+	| { kind: "axis"; name: string; range?: [number, number] };
 
 export type LoopMode = "wrap" | "pingpong" | "once";
 
@@ -51,19 +51,26 @@ export interface AxisTrackOptions {
 	apply: (index: number) => void | Promise<void>;
 	/** Given the next indices the sweep will hit, enqueue them for prefetch. */
 	prefetch?: (indices: number[]) => void;
+	/** Restrict the sweep to `[start, end]` (inclusive), clamped to `[0, size-1]`. */
+	range?: [number, number];
 }
 
 export function axisTrack(name: string, o: AxisTrackOptions): MotionTrack {
-	const length = Math.max(1, Math.floor(o.size));
+	const maxIdx = Math.max(0, Math.floor(o.size) - 1);
+	const start = o.range ? clampIdx(o.range[0], o.size) : 0;
+	const end = o.range ? clampIdx(o.range[1], o.size) : maxIdx;
+	const lo = Math.min(start, end);
+	const hi = Math.max(start, end);
+	const length = Math.max(1, hi - lo + 1);
 	return {
 		kind: "axis",
 		length,
-		seek: (f) => o.apply(clampIdx(f, length)),
+		seek: (f) => o.apply(lo + clampIdx(f, length)),
 		upcoming: o.prefetch
 			? (frame, count) => {
 					const idx: number[] = [];
 					for (let k = 1; k <= count; k++)
-						idx.push(wrapFrame(frame + k, length));
+						idx.push(lo + wrapFrame(frame + k, length));
 					o.prefetch?.(idx);
 				}
 			: undefined,
@@ -80,6 +87,26 @@ export interface SplitTrackOptions {
 	apply: (percent: number) => void;
 }
 
+/**
+ * A one-shot forward sweep is bounced into forward-then-back: `n` forward
+ * frames followed by the `n - 2` interior frames in reverse (endpoints are
+ * not repeated), so a recording of the divider reads as continuous back-and-
+ * forth motion instead of snapping from the end back to the start on loop.
+ */
+export function pingpongTrack(inner: MotionTrack): MotionTrack {
+	const n = inner.length;
+	if (n <= 1) return inner;
+	const length = n * 2 - 2;
+	return {
+		kind: inner.kind,
+		length,
+		seek: (f) => {
+			const i = clampIdx(f, length);
+			return inner.seek(i < n ? i : length - i);
+		},
+	};
+}
+
 export function splitTrack(o: SplitTrackOptions): MotionTrack {
 	const step = o.stepPercent && o.stepPercent > 0 ? o.stepPercent : 2;
 	const limit = Math.min(Math.max(o.limitPercent ?? 5, 0), 49);
@@ -87,14 +114,14 @@ export function splitTrack(o: SplitTrackOptions): MotionTrack {
 	const hi = 100 - limit;
 	const span = Math.max(0, hi - lo);
 	const length = Math.max(1, Math.floor(span / step) + 1);
-	return {
+	return pingpongTrack({
 		kind: "split",
 		length,
 		seek: (f) => {
 			const i = clampIdx(f, length);
 			o.apply(Math.min(hi, lo + i * step));
 		},
-	};
+	});
 }
 
 // ─── Orbit track — 3D azimuth sweep (zero texture upload per the dual-3d spike) ─
@@ -122,13 +149,20 @@ export function orbitTrack(o: OrbitTrackOptions): MotionTrack {
 export interface SliceTrackOptions {
 	count: number;
 	apply: (index: number) => void | Promise<void>;
+	/** Restrict the sweep to `[start, end]` (inclusive), clamped to `[0, count-1]`. */
+	range?: [number, number];
 }
 
 export function sliceTrack(o: SliceTrackOptions): MotionTrack {
-	const length = Math.max(1, Math.floor(o.count));
+	const maxIdx = Math.max(0, Math.floor(o.count) - 1);
+	const start = o.range ? clampIdx(o.range[0], o.count) : 0;
+	const end = o.range ? clampIdx(o.range[1], o.count) : maxIdx;
+	const lo = Math.min(start, end);
+	const hi = Math.max(start, end);
+	const length = Math.max(1, hi - lo + 1);
 	return {
 		kind: "slice",
 		length,
-		seek: (f) => o.apply(clampIdx(f, length)),
+		seek: (f) => o.apply(lo + clampIdx(f, length)),
 	};
 }

@@ -7,15 +7,14 @@ const meta = (
 ): Pick<VolumeMeta, "extra"> => ({ extra });
 
 describe("defaultLinks", () => {
-	it("everything linked when the two volumes share their axes", () => {
+	it("camera and voi default to offset (locked, zero offset); shared axes default to linked", () => {
 		const links = defaultLinks(
 			meta([{ name: "echo", size: 3 }]),
 			meta([{ name: "echo", size: 3 }]),
 		);
 		expect(links).toMatchObject({
-			camera: "linked",
-			voi: "linked",
-			repr: "linked",
+			camera: "offset",
+			voi: "offset",
 			axes: { echo: "linked" },
 		});
 	});

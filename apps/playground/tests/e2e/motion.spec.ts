@@ -99,6 +99,7 @@ test("the track selector animates only what it names", async ({ page }) => {
 		compare: "dyn",
 		layout: "mpr+3d",
 	});
+	await viewer.toolbar.openPopover("export-menu");
 	const track = viewer.root.locator('select[aria-label="Animation track"]');
 	const kinds = await track
 		.locator("option")
@@ -160,6 +161,7 @@ test("an orbit export uploads no textures and restores the camera", async ({
 		volume: "ct",
 		layout: "mpr+3d",
 	});
+	await viewer.toolbar.openPopover("export-menu");
 	await viewer.root
 		.locator('select[aria-label="Animation track"]')
 		.selectOption("orbit");
@@ -168,7 +170,7 @@ test("an orbit export uploads no textures and restores the camera", async ({
 	await probes.reset(page);
 
 	const download = page.waitForEvent("download", { timeout: 60_000 });
-	await viewer.toolbar.recordButton.click();
+	await viewer.toolbar.clickRecord();
 	await download;
 
 	// The dual-3d spike's finding, kept as a regression: an orbit is camera
@@ -192,8 +194,9 @@ test("an APNG export writes a real animation and restores the selection", async 
 	await frame.dispatchEvent("input");
 	await expect.poll(() => timeIndex(viewer)).toBe(3);
 
+	await viewer.toolbar.openPopover("export-menu");
 	const download = page.waitForEvent("download", { timeout: 90_000 });
-	await viewer.toolbar.recordButton.click();
+	await viewer.toolbar.clickRecord();
 	const file = await download;
 
 	const path = await file.path();
@@ -215,12 +218,13 @@ test("a WebM export produces a non-empty video", async ({ page }) => {
 		volume: "dyn",
 		layout: "single",
 	});
+	await viewer.toolbar.openPopover("export-menu");
 	await viewer.root
 		.locator('select[aria-label="Export format"]')
 		.selectOption("webm");
 
 	const download = page.waitForEvent("download", { timeout: 90_000 });
-	await viewer.toolbar.recordButton.click();
+	await viewer.toolbar.clickRecord();
 	const file = await download;
 	expect(file.suggestedFilename()).toMatch(/\.webm$/);
 

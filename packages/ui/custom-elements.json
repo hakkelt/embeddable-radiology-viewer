@@ -177,6 +177,15 @@
             },
             {
               "kind": "field",
+              "name": "mouseBindings",
+              "type": {
+                "text": "MouseToolBinding[]"
+              },
+              "privacy": "private",
+              "description": "Mouse-button -> tool mapping (spec §10 bindings menu), persisted to localStorage."
+            },
+            {
+              "kind": "field",
               "name": "comparisonSource",
               "type": {
                 "text": "VolumeSource | null"
@@ -268,6 +277,46 @@
               },
               "privacy": "private",
               "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "history",
+              "type": {
+                "text": "ViewerState[]"
+              },
+              "privacy": "private",
+              "default": "[]",
+              "description": "A ring of view snapshots. Every coalesced `emitState` that produces a\nstate different from the current entry pushes onto it, discarding any\nredo tail. `undo()`/`redo()` walk the pointer and re-apply; capture is\nsuppressed while they do so."
+            },
+            {
+              "kind": "field",
+              "name": "historyIndex",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "-1"
+            },
+            {
+              "kind": "field",
+              "name": "HISTORY_LIMIT",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "static": true,
+              "readonly": true,
+              "default": "200"
+            },
+            {
+              "kind": "field",
+              "name": "exportBurnIn",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false",
+              "description": "Burn-in overlay on exported frames (spec §9). Off by default."
             },
             {
               "kind": "field",
@@ -409,6 +458,17 @@
             },
             {
               "kind": "method",
+              "name": "refreshSliceInfo",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "description": "Push the single-layout slice index/count to the toolbar (spec §10 \"single\" slice field)."
+            },
+            {
+              "kind": "method",
               "name": "setPrimaryTool",
               "return": {
                 "type": {
@@ -489,6 +549,35 @@
             },
             {
               "kind": "method",
+              "name": "syncOpacityCurve",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "description": "Push the active opacity curve to the toolbar: the user's override if one\nis set, otherwise the *actual* preset shape — not a flat placeholder.\nCall this any time the preset or the override could have changed."
+            },
+            {
+              "kind": "method",
+              "name": "setVolume3dOpacityCurve",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "points",
+                  "type": {
+                    "text": "[number, number][] | null"
+                  }
+                }
+              ],
+              "description": "Spec §10: the draggable opacity transfer graph's control points."
+            },
+            {
+              "kind": "method",
               "name": "setVolume3dOpacityScale",
               "return": {
                 "type": {
@@ -526,6 +615,70 @@
             },
             {
               "kind": "method",
+              "name": "configureExport",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "opts",
+                  "type": {
+                    "text": "{ burnIn?: boolean }"
+                  }
+                }
+              ],
+              "description": "Host control over what an export contains beyond the pixels (spec §9)."
+            },
+            {
+              "kind": "method",
+              "name": "burnInText",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "string | undefined"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "frame",
+                  "optional": true,
+                  "type": {
+                    "text": "number"
+                  }
+                },
+                {
+                  "name": "track",
+                  "optional": true,
+                  "type": {
+                    "text": "AnimationTrack"
+                  }
+                }
+              ],
+              "description": "The burn-in string for a given export frame: the swept axis position (or\nthe track kind), plus the representation when the volume is complex.\n`undefined` when there is nothing worth stamping."
+            },
+            {
+              "kind": "method",
+              "name": "getComposedFrame",
+              "return": {
+                "type": {
+                  "text": "{\n\t\twidth: number;\n\t\theight: number;\n\t\tdata: Uint8Array;\n\t} | null"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "opts",
+                  "default": "{}",
+                  "type": {
+                    "text": "{ overlay?: string }"
+                  }
+                }
+              ],
+              "description": "A freshly composed frame's RGBA — every viewport canvas, clipped by the\ndivider, exactly as an export composes it. `overlay` (or the configured\nburn-in) is stamped in. Host-facing: lets an embedder grab the pixels\nwithout going through a download."
+            },
+            {
+              "kind": "method",
               "name": "setToolConfig",
               "return": {
                 "type": {
@@ -540,6 +693,17 @@
                   }
                 }
               ]
+            },
+            {
+              "kind": "method",
+              "name": "effectiveToolConfig",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "ToolConfig | \"default\""
+                }
+              },
+              "description": "The `ToolConfig` actually handed to `ToolBinding`: the host's explicit\n`bindings` (via `setToolConfig`) win when given; otherwise the toolbar's\nbindings menu / persisted `localStorage` mapping applies."
             },
             {
               "kind": "method",
@@ -631,7 +795,7 @@
               "privacy": "private",
               "return": {
                 "type": {
-                  "text": "Promise<void>"
+                  "text": "void"
                 }
               },
               "parameters": [
@@ -777,6 +941,13 @@
                   "type": {
                     "text": "string"
                   }
+                },
+                {
+                  "name": "range",
+                  "optional": true,
+                  "type": {
+                    "text": "[number, number]"
+                  }
                 }
               ],
               "description": "An axis track whose `seek` drives the primary selection and re-renders."
@@ -920,6 +1091,13 @@
                   "type": {
                     "text": "ViewerState"
                   }
+                },
+                {
+                  "name": "opts",
+                  "optional": true,
+                  "type": {
+                    "text": "{ silent?: boolean }"
+                  }
                 }
               ],
               "description": "Best-effort restore. Missing pieces (no comparison, no time axis) are skipped."
@@ -943,6 +1121,71 @@
                 }
               },
               "description": "Fired after any state-affecting interaction; the widget bridges it to the\nkernel. Coalesced to one event per frame so a slider drag (per-pointermove\n`@input`) does not snapshot + serialize on every frame."
+            },
+            {
+              "kind": "method",
+              "name": "recordHistory",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "state",
+                  "type": {
+                    "text": "ViewerState"
+                  }
+                }
+              ],
+              "description": "Push a snapshot unless it matches the current entry; drops the redo tail."
+            },
+            {
+              "kind": "field",
+              "name": "canUndo",
+              "type": {
+                "text": "boolean"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "name": "canRedo",
+              "type": {
+                "text": "boolean"
+              },
+              "readonly": true
+            },
+            {
+              "kind": "method",
+              "name": "undo",
+              "return": {
+                "type": {
+                  "text": "Promise<void>"
+                }
+              },
+              "description": "Step back one recorded view. No-op at the start of history."
+            },
+            {
+              "kind": "method",
+              "name": "redo",
+              "return": {
+                "type": {
+                  "text": "Promise<void>"
+                }
+              },
+              "description": "Step forward one recorded view. No-op at the end of history."
+            },
+            {
+              "kind": "method",
+              "name": "replayHistory",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "Promise<void>"
+                }
+              }
             },
             {
               "kind": "field",
@@ -975,7 +1218,7 @@
             },
             {
               "kind": "field",
-              "name": "onDividerChange"
+              "name": "onSliceIndexChange"
             },
             {
               "kind": "field",
@@ -1077,6 +1320,26 @@
     },
     {
       "kind": "javascript-module",
+      "path": "src/shims/registerComputeWorker.ts",
+      "declarations": [
+        {
+          "kind": "function",
+          "name": "registerComputeWorker"
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "registerComputeWorker",
+          "declaration": {
+            "name": "registerComputeWorker",
+            "module": "src/shims/registerComputeWorker.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
       "path": "src/toolbar/axisControls.ts",
       "declarations": [
         {
@@ -1166,21 +1429,21 @@
         },
         {
           "kind": "function",
-          "name": "toggleReprPolicy",
+          "name": "toggleLockPolicy",
           "return": {
             "type": {
-              "text": "\"linked\" | \"free\""
+              "text": "LinkPolicy"
             }
           },
           "parameters": [
             {
               "name": "current",
               "type": {
-                "text": "\"linked\" | \"free\""
+                "text": "LinkPolicy"
               }
             }
           ],
-          "description": "repr is two-state: linked <-> free."
+          "description": "Camera/voi lock toggle: two operational states, `free` (unlocked —\nindependent) <-> `offset` (locked — maintains the diff captured at the\nmoment of locking, zero by default). A `linked` value restored from older\nsaved state collapses to `offset` on the first toggle."
         },
         {
           "kind": "function",
@@ -1224,9 +1487,9 @@
         },
         {
           "kind": "js",
-          "name": "toggleReprPolicy",
+          "name": "toggleLockPolicy",
           "declaration": {
-            "name": "toggleReprPolicy",
+            "name": "toggleLockPolicy",
             "module": "src/toolbar/compareControls.ts"
           }
         },
@@ -1236,6 +1499,216 @@
           "declaration": {
             "name": "planCompare",
             "module": "src/toolbar/compareControls.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/toolbar/mouseBindingsControls.ts",
+      "declarations": [
+        {
+          "kind": "variable",
+          "name": "MOUSE_INPUT_LABELS",
+          "type": {
+            "text": "Record<MouseInput, string>"
+          },
+          "default": "{ left: \"Left button\", middle: \"Middle button\", right: \"Right button\", wheel: \"Scroll wheel\", }"
+        },
+        {
+          "kind": "variable",
+          "name": "BINDABLE_TOOL_LABELS",
+          "type": {
+            "text": "Record<BindableTool, string>"
+          },
+          "default": "{ WindowLevel: \"Window/level\", Pan: \"Pan\", Zoom: \"Zoom\", StackScroll: \"Slice scroll\", }"
+        },
+        {
+          "kind": "variable",
+          "name": "BINDABLE_TOOLS",
+          "default": "Object.keys(BINDABLE_TOOL_LABELS)"
+        },
+        {
+          "kind": "function",
+          "name": "toInputMap",
+          "return": {
+            "type": {
+              "text": "Record<MouseInput, BindableTool>"
+            }
+          },
+          "parameters": [
+            {
+              "name": "bindings",
+              "type": {
+                "text": "MouseToolBinding[]"
+              }
+            }
+          ],
+          "description": "`bindings` as a bijection input -> tool, defaulting anything missing."
+        },
+        {
+          "kind": "function",
+          "name": "toBindingList",
+          "return": {
+            "type": {
+              "text": "MouseToolBinding[]"
+            }
+          },
+          "parameters": [
+            {
+              "name": "map",
+              "type": {
+                "text": "Record<MouseInput, BindableTool>"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "function",
+          "name": "assignInput",
+          "return": {
+            "type": {
+              "text": "Record<MouseInput, BindableTool>"
+            }
+          },
+          "parameters": [
+            {
+              "name": "current",
+              "type": {
+                "text": "Record<MouseInput, BindableTool>"
+              }
+            },
+            {
+              "name": "input",
+              "type": {
+                "text": "MouseInput"
+              }
+            },
+            {
+              "name": "toolName",
+              "type": {
+                "text": "BindableTool"
+              }
+            }
+          ],
+          "description": "Reassign `toolName` onto `input`, keeping the mapping a bijection: whatever\ninput previously held `toolName` takes over the input that used to drive\n`toolName`'s new home (a plain swap). No-op if `input` already drove\n`toolName`."
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "MOUSE_INPUT_LABELS",
+          "declaration": {
+            "name": "MOUSE_INPUT_LABELS",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "BINDABLE_TOOL_LABELS",
+          "declaration": {
+            "name": "BINDABLE_TOOL_LABELS",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "toInputMap",
+          "declaration": {
+            "name": "toInputMap",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "toBindingList",
+          "declaration": {
+            "name": "toBindingList",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "assignInput",
+          "declaration": {
+            "name": "assignInput",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "BINDABLE_TOOLS",
+          "declaration": {
+            "name": "BINDABLE_TOOLS",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/toolbar/mouseBindingsStorage.ts",
+      "declarations": [
+        {
+          "kind": "function",
+          "name": "loadMouseBindings",
+          "return": {
+            "type": {
+              "text": "MouseToolBinding[] | undefined"
+            }
+          },
+          "description": "Read the persisted mouse-button bindings, if any. Malformed entries are\ndropped rather than discarding the whole array; if the result isn't a\ncomplete bijection over the 4 tools/4 inputs, the defaults are used\ninstead — a partial mapping is worse than no mapping."
+        },
+        {
+          "kind": "function",
+          "name": "saveMouseBindings",
+          "return": {
+            "type": {
+              "text": "void"
+            }
+          },
+          "parameters": [
+            {
+              "name": "bindings",
+              "type": {
+                "text": "MouseToolBinding[]"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "function",
+          "name": "loadOrDefaultMouseBindings",
+          "return": {
+            "type": {
+              "text": "MouseToolBinding[]"
+            }
+          }
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "loadMouseBindings",
+          "declaration": {
+            "name": "loadMouseBindings",
+            "module": "src/toolbar/mouseBindingsStorage.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "saveMouseBindings",
+          "declaration": {
+            "name": "saveMouseBindings",
+            "module": "src/toolbar/mouseBindingsStorage.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "loadOrDefaultMouseBindings",
+          "declaration": {
+            "name": "loadOrDefaultMouseBindings",
+            "module": "src/toolbar/mouseBindingsStorage.ts"
           }
         }
       ]
@@ -1311,6 +1784,32 @@
             },
             {
               "kind": "field",
+              "name": "mouseBindings",
+              "type": {
+                "text": "MouseToolBinding[]"
+              },
+              "default": "[]"
+            },
+            {
+              "kind": "field",
+              "name": "sliceIndex",
+              "type": {
+                "text": "number"
+              },
+              "default": "0",
+              "attribute": "sliceIndex"
+            },
+            {
+              "kind": "field",
+              "name": "sliceCount",
+              "type": {
+                "text": "number"
+              },
+              "default": "1",
+              "attribute": "sliceCount"
+            },
+            {
+              "kind": "field",
               "name": "fps",
               "type": {
                 "text": "number"
@@ -1361,6 +1860,23 @@
                 "text": "ExportTrackKind"
               },
               "default": "\"axis\""
+            },
+            {
+              "kind": "field",
+              "name": "exportRangeStart",
+              "type": {
+                "text": "number | undefined"
+              },
+              "description": "Inclusive frame range for an axis/slice export sweep — undefined means \"full range\".",
+              "attribute": "exportRangeStart"
+            },
+            {
+              "kind": "field",
+              "name": "exportRangeEnd",
+              "type": {
+                "text": "number | undefined"
+              },
+              "attribute": "exportRangeEnd"
             },
             {
               "kind": "field",
@@ -1502,6 +2018,15 @@
             },
             {
               "kind": "field",
+              "name": "opacityCurve3d",
+              "type": {
+                "text": "[number, number][]"
+              },
+              "default": "[ [0, 0], [1, 1], ]",
+              "description": "Opacity transfer graph control points, `[x, y]` in [0, 1], sorted by x (spec §10)."
+            },
+            {
+              "kind": "field",
               "name": "comparisonMeta",
               "type": {
                 "text": "VolumeMeta | undefined"
@@ -1532,23 +2057,6 @@
               },
               "default": "new Set()",
               "description": "Axis names whose Dimensions input currently holds a rejected value. An\nout-of-range index is not silently clamped — the control reports it via\n`aria-invalid` and the selection is left untouched until the user fixes\nthe input."
-            },
-            {
-              "kind": "field",
-              "name": "_dividerPosition",
-              "type": {
-                "text": "number"
-              },
-              "privacy": "private",
-              "default": "50",
-              "description": "Divider position (percent). Deliberately *not* a reactive property: a\ndivider drag emits ~60 updates/second and a full toolbar re-render each\ntime is wasteful (the drag itself does zero cornerstone work). The setter\npushes the value straight to the slider element instead; the next render\nfrom any other cause picks up the field."
-            },
-            {
-              "kind": "field",
-              "name": "dividerPosition",
-              "type": {
-                "text": "number"
-              }
             },
             {
               "kind": "method",
@@ -1586,7 +2094,7 @@
             },
             {
               "kind": "method",
-              "name": "emitDividerChange",
+              "name": "emitBindingChange",
               "privacy": "private",
               "return": {
                 "type": {
@@ -1595,7 +2103,25 @@
               },
               "parameters": [
                 {
-                  "name": "pct",
+                  "name": "bindings",
+                  "type": {
+                    "text": "MouseToolBinding[]"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "emitSliceChange",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "index",
                   "type": {
                     "text": "number"
                   }
@@ -1752,6 +2278,17 @@
             },
             {
               "kind": "method",
+              "name": "exportRange",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "[number, number] | undefined"
+                }
+              },
+              "description": "The current export range as `[start, end]`, or undefined for \"full range\"."
+            },
+            {
+              "kind": "method",
               "name": "emitRecord",
               "privacy": "private",
               "return": {
@@ -1794,6 +2331,18 @@
             },
             {
               "kind": "method",
+              "name": "renderBindingsGroup",
+              "privacy": "private",
+              "description": "Single button + popover: doubles as a legend (title lists the current mapping) and a reassignment menu."
+            },
+            {
+              "kind": "method",
+              "name": "renderSliceGroup",
+              "privacy": "private",
+              "description": "Single-layout slice index — an input field alongside the extra-dimension selectors."
+            },
+            {
+              "kind": "method",
               "name": "renderLayoutGroup",
               "privacy": "private"
             },
@@ -1828,9 +2377,43 @@
               "privacy": "private"
             },
             {
+              "kind": "field",
+              "name": "ALPHA_LOG_MIN",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "static": true,
+              "readonly": true,
+              "default": "-2",
+              "description": "log10-scaled position for the alpha slider: p in [-2, log10(2)] maps to opacity in [0.01, 2]."
+            },
+            {
+              "kind": "field",
+              "name": "ALPHA_LOG_MAX",
+              "privacy": "private",
+              "static": true,
+              "readonly": true
+            },
+            {
               "kind": "method",
               "name": "render3dGroup",
               "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "draggingPointIndex",
+              "type": {
+                "text": "number | null"
+              },
+              "privacy": "private",
+              "default": "null"
+            },
+            {
+              "kind": "method",
+              "name": "renderOpacityGraph",
+              "privacy": "private",
+              "description": "The draggable opacity transfer *graph* (spec §10). A small SVG whose\ncontrol points map to `opacityCurve3d`; dragging one emits\n`vv-opacity-curve-change` with the whole point list. Endpoints keep their\nx (0 and 1); interior points move freely and stay x-sorted."
             },
             {
               "kind": "method",
@@ -1854,14 +2437,65 @@
             },
             {
               "kind": "method",
+              "name": "exportRangeBounds",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "[number, number] | null"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "kind",
+                  "type": {
+                    "text": "ExportTrackKind"
+                  }
+                }
+              ],
+              "description": "The full range for the current export track kind, for the range inputs' bounds and reset."
+            },
+            {
+              "kind": "method",
               "name": "renderExportControls",
               "privacy": "private",
-              "description": "\"Save animation\": the track + format + record controls, inside Output."
+              "description": "One button opening a popover for export configuration (spec §10): the\nmenu's content changes with the selected track kind — a static/orbit/\nsplit sweep has no \"which frames\" range, so no range inputs are shown."
             },
             {
               "kind": "method",
               "name": "renderCompareGroup",
               "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderLockButton",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "label",
+                  "type": {
+                    "text": "\"camera\" | \"voi\""
+                  }
+                },
+                {
+                  "name": "policy",
+                  "type": {
+                    "text": "LinkPolicy"
+                  }
+                },
+                {
+                  "name": "description",
+                  "type": {
+                    "text": "string"
+                  }
+                },
+                {
+                  "name": "onClick",
+                  "type": {
+                    "text": "() => void"
+                  }
+                }
+              ],
+              "description": "Two-state lock button for camera/voi (spec §10): 🔒 locked (`offset` —\nmaintains the diff captured when locked, zero by default) or 🔓 unlocked\n(`free` — independent). `description` is the richer tooltip explaining\nwhat the property covers; right-click while locked clears the diff back\nto zero, same as the per-axis link buttons."
             },
             {
               "kind": "method",
@@ -1898,6 +2532,32 @@
               "kind": "method",
               "name": "renderSignalGroup",
               "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderAxisSelector",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "axis",
+                  "type": {
+                    "text": "ReturnType<typeof planDimensions>[\"selectors\"][number]"
+                  }
+                }
+              ],
+              "description": "One axis selector. Shared by the inline row and the overflow popover."
+            },
+            {
+              "kind": "field",
+              "name": "DIM_INLINE_LIMIT",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "static": true,
+              "readonly": true,
+              "default": "4",
+              "description": "Above this many axis selectors the Dimensions group becomes a popover."
             },
             {
               "kind": "method",
@@ -1940,7 +2600,13 @@
               }
             },
             {
-              "name": "vv-divider-change",
+              "name": "vv-binding-change",
+              "type": {
+                "text": "CustomEvent"
+              }
+            },
+            {
+              "name": "vv-slice-change",
               "type": {
                 "text": "CustomEvent"
               }
@@ -2019,6 +2685,22 @@
               "fieldName": "buffering"
             },
             {
+              "name": "sliceIndex",
+              "type": {
+                "text": "number"
+              },
+              "default": "0",
+              "fieldName": "sliceIndex"
+            },
+            {
+              "name": "sliceCount",
+              "type": {
+                "text": "number"
+              },
+              "default": "1",
+              "fieldName": "sliceCount"
+            },
+            {
               "name": "fps",
               "type": {
                 "text": "number"
@@ -2043,6 +2725,21 @@
               "default": "0",
               "description": "0–100.",
               "fieldName": "recordProgress"
+            },
+            {
+              "name": "exportRangeStart",
+              "type": {
+                "text": "number | undefined"
+              },
+              "description": "Inclusive frame range for an axis/slice export sweep — undefined means \"full range\".",
+              "fieldName": "exportRangeStart"
+            },
+            {
+              "name": "exportRangeEnd",
+              "type": {
+                "text": "number | undefined"
+              },
+              "fieldName": "exportRangeEnd"
             },
             {
               "name": "position",
@@ -2127,26 +2824,6 @@
           "declaration": {
             "name": "VolumeToolbar",
             "module": "src/toolbar/Toolbar.ts"
-          }
-        }
-      ]
-    },
-    {
-      "kind": "javascript-module",
-      "path": "src/shims/registerComputeWorker.ts",
-      "declarations": [
-        {
-          "kind": "function",
-          "name": "registerComputeWorker"
-        }
-      ],
-      "exports": [
-        {
-          "kind": "js",
-          "name": "registerComputeWorker",
-          "declaration": {
-            "name": "registerComputeWorker",
-            "module": "src/shims/registerComputeWorker.ts"
           }
         }
       ]

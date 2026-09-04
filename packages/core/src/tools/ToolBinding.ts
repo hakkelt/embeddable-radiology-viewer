@@ -2,8 +2,9 @@ import * as cornerstoneTools from "@cornerstonejs/tools";
 import type { Cell } from "../block/Block";
 import {
 	type AnnotationToolName,
+	DEFAULT_MOUSE_BINDINGS,
 	isMeasureTool,
-	type MouseButton,
+	type MouseInput,
 	PRIMARY_TOOL_NAMES,
 	type PrimaryToolId,
 	type ToolConfig,
@@ -34,11 +35,30 @@ const {
 
 const { MouseBindings } = csToolsEnums;
 
-const MOUSE_BUTTON_MAP: Record<MouseButton, number> = {
+const MOUSE_BUTTON_MAP: Record<MouseInput, number> = {
 	left: MouseBindings.Primary,
 	middle: MouseBindings.Auxiliary,
 	right: MouseBindings.Secondary,
+	wheel: MouseBindings.Wheel,
 };
+
+/**
+ * Fills in whatever the host's partial `bindings` list omits, from
+ * `DEFAULT_MOUSE_BINDINGS`, so a host that only rebinds e.g. WindowLevel
+ * doesn't silently lose StackScroll (or any other tool) it never mentioned.
+ * Host entries always win; a default entry is skipped if the host already
+ * claimed either its tool or its input.
+ */
+function mergeWithDefaultBindings(
+	hostBindings: readonly { toolName: string; mouseButton: MouseInput }[],
+): { toolName: string; mouseButton: MouseInput }[] {
+	const claimedTools = new Set(hostBindings.map((b) => b.toolName));
+	const claimedInputs = new Set(hostBindings.map((b) => b.mouseButton));
+	const fallback = DEFAULT_MOUSE_BINDINGS.filter(
+		(b) => !claimedTools.has(b.toolName) && !claimedInputs.has(b.mouseButton),
+	);
+	return [...hostBindings, ...fallback];
+}
 
 const ANNOTATION_TOOL_MAP: Record<AnnotationToolName, { toolName: string }> = {
 	Length: { toolName: LengthTool.toolName },
@@ -67,11 +87,6 @@ export interface SessionAnnotation {
 	[key: string]: unknown;
 }
 
-const DEFAULT_BINDINGS: Record<"WindowLevel" | "Pan" | "Zoom", MouseButton> = {
-	WindowLevel: "left",
-	Pan: "middle",
-	Zoom: "right",
-};
 
 /**
  * Manages cornerstone3D tool groups, one per cell (keyed by the cell's
@@ -138,25 +153,18 @@ export class ToolBinding {
 			StackScroll: StackScrollTool.toolName,
 		};
 
-		const bindings = config !== "default" ? config.bindings : undefined;
-		if (bindings) {
-			for (const binding of bindings) {
-				const csToolName = toolNameMap[binding.toolName];
-				if (csToolName) {
-					toolGroup.setToolActive(csToolName, {
-						bindings: [{ mouseButton: MOUSE_BUTTON_MAP[binding.mouseButton] }],
-					});
-				}
-			}
-		} else {
-			for (const [toolName, mouseButton] of Object.entries(DEFAULT_BINDINGS)) {
-				toolGroup.setToolActive(toolNameMap[toolName], {
-					bindings: [{ mouseButton: MOUSE_BUTTON_MAP[mouseButton] }],
+		const hostBindings = config !== "default" ? config.bindings : undefined;
+		const bindings = hostBindings
+			? mergeWithDefaultBindings(hostBindings)
+			: DEFAULT_MOUSE_BINDINGS;
+		for (const binding of bindings) {
+			const csToolName = toolNameMap[binding.toolName];
+			if (csToolName) {
+				toolGroup.setToolActive(csToolName, {
+					bindings: [{ mouseButton: MOUSE_BUTTON_MAP[binding.mouseButton] }],
 				});
 			}
 		}
-
-		toolGroup.setToolActive(StackScrollTool.toolName);
 	}
 
 	private setup3DTools(

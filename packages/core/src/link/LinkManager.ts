@@ -150,6 +150,25 @@ export class LinkManager {
 		}
 	}
 
+	/**
+	 * Set a property's policy for a *fresh* comparison activation: unlike
+	 * {@link setPolicy}, this always resets the stored diff to identity/zero
+	 * before pushing primary → comparison, so a newly-locked pair starts at a
+	 * genuinely zero offset instead of capturing whatever the two
+	 * independently-defaulted sides happen to differ by.
+	 */
+	initPolicy(prop: "camera" | "voi", policy: LinkPolicy): void {
+		if (prop === "camera") this.cameraPolicy = policy;
+		else this.voiPolicy = policy;
+
+		for (const pair of this.pairs) {
+			if (prop === "camera")
+				this.cameraDiffs.set(pair.primaryViewportId, identityCameraDiff());
+			else this.voiDiffs.set(pair.primaryViewportId, { ...ZERO_VOI });
+			if (policy !== "free") this.pushPrimaryToComparison(pair, prop);
+		}
+	}
+
 	/** Zero the stored diff for a property and re-sync the comparison side onto the primary. */
 	clearDiff(target: "camera" | "voi" | { axis: string }): void {
 		if (typeof target !== "string") return; // axis diffs are the element's concern
