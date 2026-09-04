@@ -101,6 +101,17 @@ export class VolumeViewerElement extends HTMLElement {
 	private readonly driver = new AnimationDriver();
 	private recording = false;
 
+	// ─── Undo / redo history (spec §14) ──────────────────────────────────────
+	/**
+	 * A ring of view snapshots. Every coalesced `emitState` that produces a
+	 * state different from the current entry pushes onto it, discarding any
+	 * redo tail. `undo()`/`redo()` walk the pointer and re-apply; capture is
+	 * suppressed while they do so.
+	 */
+	private history: ViewerState[] = [];
+	private historyIndex = -1;
+	private static readonly HISTORY_LIMIT = 200;
+
 	// ─── Host toolbar configuration (spec §10) ───────────────────────────────
 	private extraButtons: (ToolbarExtraButton & { onClick?: () => void })[] = [];
 
@@ -1055,7 +1066,10 @@ export class VolumeViewerElement extends HTMLElement {
 	}
 
 	/** Best-effort restore. Missing pieces (no comparison, no time axis) are skipped. */
-	async applyState(state: ViewerState): Promise<void> {
+	async applyState(
+		state: ViewerState,
+		opts?: { silent?: boolean },
+	): Promise<void> {
 		if (state.layout !== this.layout) {
 			this.setLayout(state.layout);
 			// The rebuild re-attaches the volume and the comparison split; without
@@ -1092,7 +1106,17 @@ export class VolumeViewerElement extends HTMLElement {
 				this.block.getRenderingEngine().render();
 			}
 		}
-		this.emitState();
+		if (opts?.silent) {
+			this.dispatchEvent(
+				new CustomEvent<ViewerState>("vv-state-change", {
+					detail: this.getState(),
+					bubbles: true,
+					composed: true,
+				}),
+			);
+		} else {
+			this.emitState();
+		}
 	}
 
 	private statePending = 0;
@@ -1106,14 +1130,55 @@ export class VolumeViewerElement extends HTMLElement {
 		if (this.statePending) return;
 		this.statePending = requestAnimationFrame(() => {
 			this.statePending = 0;
+			const state = this.getState();
+			this.recordHistory(state);
 			this.dispatchEvent(
 				new CustomEvent<ViewerState>("vv-state-change", {
-					detail: this.getState(),
+					detail: state,
 					bubbles: true,
 					composed: true,
 				}),
 			);
 		});
+	}
+
+	/** Push a snapshot unless it matches the current entry; drops the redo tail. */
+	private recordHistory(state: ViewerState): void {
+		const current = this.history[this.historyIndex];
+		if (current && JSON.stringify(current) === JSON.stringify(state)) return;
+		this.history.splice(this.historyIndex + 1);
+		this.history.push(structuredClone(state));
+		if (this.history.length > VolumeViewerElement.HISTORY_LIMIT)
+			this.history.shift();
+		this.historyIndex = this.history.length - 1;
+	}
+
+	get canUndo(): boolean {
+		return this.historyIndex > 0;
+	}
+
+	get canRedo(): boolean {
+		return this.historyIndex < this.history.length - 1;
+	}
+
+	/** Step back one recorded view. No-op at the start of history. */
+	async undo(): Promise<void> {
+		if (!this.canUndo) return;
+		this.historyIndex -= 1;
+		await this.replayHistory();
+	}
+
+	/** Step forward one recorded view. No-op at the end of history. */
+	async redo(): Promise<void> {
+		if (!this.canRedo) return;
+		this.historyIndex += 1;
+		await this.replayHistory();
+	}
+
+	private async replayHistory(): Promise<void> {
+		const target = this.history[this.historyIndex];
+		if (!target) return;
+		await this.applyState(structuredClone(target), { silent: true });
 	}
 
 	get currentController(): VolumeController | null {

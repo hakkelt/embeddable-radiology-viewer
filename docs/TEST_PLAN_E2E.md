@@ -463,7 +463,7 @@ are not silently missing: they turn red the day the feature lands and the marker
 | `dimensions.spec.ts` | *(built)* twelve-axis overflow now collapses into a `<details data-role="dimensions-popover">` above `VolumeToolbar.DIM_INLINE_LIMIT` (4) selectors; the panel is absolutely positioned so it never widens the bar |
 | `motion.spec.ts` | Stall-don't-skip buffering (needs a throttled source in the dynamic path) and the export burn-in overlay |
 | `three-d.spec.ts` | The opacity transfer *graph* and its `StateCodec` field |
-| `state.spec.ts` | Undo/redo — there is no history stack; the host owns it |
+| `state.spec.ts` | *(built)* `<volume-viewer>` keeps a `ViewerState` history off the coalesced `emitState`; `undo()`/`redo()`/`canUndo`/`canRedo` walk it and replay via a silent `applyState` |
 | `loading.spec.ts` | Coarse-first (`level=1`) progressive paint — the client never asks for a coarse level |
 | `export-offline.spec.ts` | Complex payload in the export, and a serialized view in the export (a fully offline open now asserts — see §21.7) |
 | `frameworks.spec.ts` | All four: there is no minimal React/Vue/Angular app for the suite to serve |
