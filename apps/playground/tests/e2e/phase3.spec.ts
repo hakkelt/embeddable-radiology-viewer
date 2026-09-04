@@ -8,12 +8,16 @@ import { expect, test } from "@playwright/test";
  * Playwright's CSS selector engine pierces open shadow roots, so a control
  * inside `<volume-viewer>`'s → `<volume-toolbar>`'s shadow is reachable by a
  * plain selector.
+ *
+ * The four scenarios live on one page, `examples/motion-3d/`, selected by
+ * `?scene=`. It exposes the same globals the phase-3 pages did:
+ * `window.__viewer`, `window.__PHASE3_READY__`, `window.__LAST_RECORDING__`.
  */
 
-const PLAYBACK = "/examples/phase3-playback/index.html";
-const SWEEP = "/examples/phase3-divider-sweep/index.html";
-const DUAL_TIME = "/examples/phase3-dual-time/index.html";
-const ORBIT = "/examples/phase3-orbit/index.html";
+const PLAYBACK = "/examples/motion-3d/index.html?scene=playback";
+const SWEEP = "/examples/motion-3d/index.html?scene=sweep";
+const DUAL_TIME = "/examples/motion-3d/index.html?scene=dual-time";
+const ORBIT = "/examples/motion-3d/index.html?scene=orbit";
 
 async function waitReady(page: Page) {
 	await page.waitForFunction(

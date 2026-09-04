@@ -230,9 +230,9 @@ player, generated axis selectors and the representation menu, from the same code
 
 Built as `@volview/core` + `@volview/ui`, fresh files under `volumetric-viewer` (behaviour ported from
 `image-view`/the phase-0 spikes, no code copied — see the standing constraint at the top of this repo's
-work: `image-view` is read-only). Sections 1a–1g below are all implemented; three playground examples
-(`apps/playground/examples/phase1-{zero-config,ndim,two-viewers}/`) exercise the zero-config, N-dim
-complex, and two-viewers-on-one-page paths respectively.
+work: `image-view` is read-only). Sections 1a–1g below are all implemented; the playground showcase
+pages `apps/playground/examples/{basics,signal-ndim,layouts}/` exercise the zero-config, N-dim
+complex, and layout / two-viewers-on-one-page paths respectively.
 
 Verified: 23 core unit tests + 5 ui unit tests pass; both packages and the playground typecheck and build
 clean; all three examples render and behave correctly driven live in a browser. A follow-up review found
@@ -464,9 +464,9 @@ interpolation invents voxel values.
 ## Phase 2 — comparison  ✅ done 2026-09-03
 
 Built as `@volview/core/link` + `ComparisonCell` + a toolbar **Compare** group, wired through
-`<volume-viewer>`'s new `setComparisonSource` / `clearComparison`. Two playground examples exercise it:
-`apps/playground/examples/phase2-compare` (two static volumes, camera + VOI linked) and
-`phase2-compare-axes` (a shared `echo` axis, link cycled linked → offset → free live).
+`<volume-viewer>`'s new `setComparisonSource` / `clearComparison`. The `apps/playground/examples/compare`
+showcase page exercises it: static (camera + VOI linked), dual-time (offset policy), and a shared
+`echo` axis with the link cycled linked → offset → free live.
 
 Verified: 17 new core unit tests (`link/linkMath.test.ts`, `model/links.test.ts`,
 `block/comparisonCell.test.ts`) on top of the phase-1 suites, all green; both packages and the
@@ -577,9 +577,9 @@ Built so far, as `@volview/core/motion` (`packages/core/src/motion/`) plus toolb
   `endOrbit` (restores the captured pose) and `getSliceCount` / `setSliceIndex`. `runRecording`
   brackets an orbit export with `beginOrbit` / `endOrbit`.
 
-Four playground examples, all in `vite.config.ts`: `phase3-playback` (time series, play/pause,
-fps/loop, APNG export), `phase3-divider-sweep` (comparison split, divider-sweep APNG),
-`phase3-dual-time` (two time series, the t₂ slider), `phase3-orbit` (mpr+3d, orbit APNG).
+One playground page, `apps/playground/examples/motion-3d/`, with the four scenarios behind
+`?scene=playback|sweep|dual-time|orbit`: time series (play/pause, fps/loop, APNG export), comparison
+split (divider-sweep APNG), two time series (the t₂ slider), and mpr+3d (orbit APNG).
 
 Verified: 26 new core unit tests + the existing suites green (core 61/61, ui 5/5); core + ui +
 playground typecheck and build clean. **Real-browser E2E** — `apps/playground/playwright.config.ts`
@@ -724,9 +724,10 @@ bundle + `packages/notebook-py` (the `volview` PyPI package).
 - **Static export** — `tests/test_static_export.py`: nbclient executes a notebook, nbconvert → standalone
   HTML, Playwright opens it over `file://` with no kernel and asserts `<volume-viewer>` mounts from the
   embedded state and cornerstone initialises a renderer. Passes in ~9 s.
-- **Playground** — `apps/playground/examples/phase5-notebook` renders the inline path and the kernel path
-  (fake in-page `KernelComm`) as two `<volume-viewer>`s on one page; both paint, the kernel side lazily
-  fetches per-z slabs, and `StateCodec` round-trips the left viewer's state on every echo step. Driven
+- **Playground** — `apps/playground/examples/transports` renders the inline path and the kernel path
+  (fake in-page `KernelComm`) as `<volume-viewer>`s on one page; both paint, the kernel side lazily
+  fetches per-z slabs. `apps/playground/examples/state-history` round-trips `StateCodec` on every
+  interaction and restores a `#state=` deep link. Driven
   live in a browser.
 
 Verified: core 77/77 unit tests, ui typecheck + all five package builds clean, playground typecheck +
@@ -812,7 +813,7 @@ precision.
 Verified: 9 new core unit tests (`HttpSource.test.ts`, stubbed `fetch` — URL construction,
 retry, view dtype, abort, HEAD) + 12 pytest (`test_api.py` — stride, complex, projection,
 400s, HEAD, z-range, level); core 86/86 green, core + ui + playground typecheck and build
-clean. `apps/playground/examples/phase6-server` (two viewers on one page, `ct` + `raw` over
+clean. `apps/playground/examples/transports` (the `http` pane, `ct` over
 HTTP) driven live in a browser against the running server — lazy per-z slab fetches with
 namespaced params, complex delivered without `repr`, plain 3D `ct` renders with no dimension
 controls.
