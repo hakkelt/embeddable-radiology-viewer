@@ -118,8 +118,49 @@ test("state carries no camera pose and no annotations", async ({ page }) => {
 	expect(json).not.toContain("annotation");
 });
 
-test.fixme("undo and redo across ten mutations", async () => {
-	// There is no history stack on the element: `applyState` is the only way
-	// back to a previous view, and the host owns the stack. Spec §14's undo/redo
-	// is unbuilt.
+test("undo and redo across ten mutations", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "cplx-nd",
+		layout: "single",
+	});
+	const flush = () =>
+		page.evaluate(
+			() => new Promise((r) => requestAnimationFrame(() => r(null))),
+		);
+	const undo = () =>
+		page.evaluate(() =>
+			// biome-ignore lint/suspicious/noExplicitAny: element method by name
+			(window as any).__volview.viewers[0].undo(),
+		);
+	const redo = () =>
+		page.evaluate(() =>
+			// biome-ignore lint/suspicious/noExplicitAny: element method by name
+			(window as any).__volview.viewers[0].redo(),
+		);
+
+	const channel = viewer.toolbar.axisInput("channel");
+	await flush();
+	const states = [await viewer.state()];
+	for (let i = 1; i <= 10; i++) {
+		await channel.fill(String(i));
+		await channel.dispatchEvent("change");
+		await expect.poll(async () => (await viewer.selection()).channel).toBe(i);
+		await flush();
+		states.push(await viewer.state());
+	}
+
+	for (let i = 9; i >= 0; i--) {
+		await undo();
+		await expect.poll(() => viewer.state()).toEqual(states[i]);
+	}
+	// Past the start is a no-op.
+	await undo();
+	expect(await viewer.state()).toEqual(states[0]);
+
+	for (let i = 1; i <= 10; i++) {
+		await redo();
+		await expect.poll(() => viewer.state()).toEqual(states[i]);
+	}
+	await redo();
+	expect(await viewer.state()).toEqual(states[10]);
 });
