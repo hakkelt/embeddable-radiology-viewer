@@ -460,7 +460,7 @@ are not silently missing: they turn red the day the feature lands and the marker
 
 | Where | What is missing |
 |---|---|
-| `dimensions.spec.ts` | The twelve-axis overflow popover is unbuilt (the out-of-range-index rejection now asserts — see §21.5) |
+| `dimensions.spec.ts` | *(built)* twelve-axis overflow now collapses into a `<details data-role="dimensions-popover">` above `VolumeToolbar.DIM_INLINE_LIMIT` (4) selectors; the panel is absolutely positioned so it never widens the bar |
 | `motion.spec.ts` | Stall-don't-skip buffering (needs a throttled source in the dynamic path) and the export burn-in overlay |
 | `three-d.spec.ts` | The opacity transfer *graph* and its `StateCodec` field |
 | `state.spec.ts` | Undo/redo — there is no history stack; the host owns it |

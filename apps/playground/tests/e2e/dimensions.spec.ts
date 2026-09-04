@@ -127,7 +127,7 @@ test("a dims/extra mismatch fails loudly at the element boundary", async ({
 	await expect(page.locator("#status")).toContainText("error");
 });
 
-test.fixme("twelve axes collapse into a popover without pushing the tools off screen", async ({
+test("twelve axes collapse into a popover without pushing the tools off screen", async ({
 	page,
 }) => {
 	// The Dimensions group renders one selector per axis with no overflow
