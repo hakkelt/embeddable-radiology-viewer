@@ -45,6 +45,47 @@ const TOOL_GLYPHS: Record<PrimaryToolId, string> = {
 	probe: "✛",
 };
 
+/** Single-key shortcut for each primary-tool button (spec §10: every control carries one). */
+export const PRIMARY_TOOL_SHORTCUTS: Record<PrimaryToolId, string> = {
+	pan: "p",
+	zoom: "z",
+	wwwc: "w",
+	scroll: "s",
+	length: "l",
+	angle: "a",
+	"rect-roi": "r",
+	"ellipse-roi": "e",
+	probe: "b",
+};
+
+/** Shortcuts for the always-present Output controls. */
+export const OUTPUT_SHORTCUTS = {
+	reset: "v",
+	"save-image": "i",
+	play: "k",
+} as const;
+
+export type ToolbarGroupName =
+	| "layout"
+	| "manipulation"
+	| "measure"
+	| "signal"
+	| "dimensions"
+	| "playback"
+	| "compare"
+	| "3d"
+	| "output"
+	| "extra";
+
+/** A host-supplied toolbar button (spec §10 `toolbar.extra`). */
+export interface ToolbarExtraButton {
+	id: string;
+	label: string;
+	title?: string;
+	/** Optional single-key shortcut, a single character. */
+	key?: string;
+}
+
 export interface ComparisonSelectionDetail {
 	name: string;
 	value: number;
@@ -68,6 +109,7 @@ export class VolumeToolbar extends LitElement {
       left: 50%;
       bottom: 12px;
       transform: translateX(-50%);
+      transition: opacity 120ms ease;
       display: flex;
       flex-direction: row;
       align-items: center;
@@ -81,6 +123,24 @@ export class VolumeToolbar extends LitElement {
       max-width: calc(100% - 24px);
       overflow-x: auto;
       box-sizing: border-box;
+    }
+    /* Spec §10: floats over the top or the bottom of the block. */
+    :host([position='top']) {
+      bottom: auto;
+      top: 12px;
+    }
+    /* Spec §10: reduced-opacity resting state until pointer or keyboard focus enters. */
+    :host([auto-hide]) {
+      opacity: 0.32;
+    }
+    :host([auto-hide]:hover),
+    :host([auto-hide]:focus-within) {
+      opacity: 1;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      :host {
+        transition: none;
+      }
     }
     .group {
       display: flex;
@@ -150,6 +210,28 @@ export class VolumeToolbar extends LitElement {
 	} = {};
 	/** Comparison-side selection, for the dual time sliders under a split. */
 	@property({ attribute: false }) comparisonSelection: Selection = {};
+
+	// ─── Host-facing configuration (spec §10 `toolbar: {...}`) ─────────────
+	/** `'top'` or `'bottom'` — where the bar floats. Reflected for the CSS. */
+	@property({ type: String, reflect: true }) position: "top" | "bottom" =
+		"bottom";
+	/** Resting reduced-opacity state until the pointer or focus enters. Reflected for the CSS. */
+	@property({ type: Boolean, reflect: true, attribute: "auto-hide" })
+	autoHide = false;
+	/**
+	 * Allow-list of groups the host permits. `null` means every group; otherwise
+	 * a group is rendered only when it is in the set *and* its data condition
+	 * holds. Set from `<volume-viewer>.configureToolbar({ groups })`.
+	 */
+	@property({ attribute: false }) groupFilter: Set<ToolbarGroupName> | null =
+		null;
+	/** Host-supplied buttons appended to the bar; a click emits `vv-extra-action`. */
+	@property({ attribute: false }) extra: ToolbarExtraButton[] = [];
+
+	/** Whether a group passes the host's `groups` filter. */
+	private allow(name: ToolbarGroupName): boolean {
+		return !this.groupFilter || this.groupFilter.has(name);
+	}
 
 	// ─── Layout / tools / 3D (spec §10) ────────────────────────────────────
 	/** Layout presets the host permits. One entry hides the Layout menu entirely. */
@@ -364,15 +446,16 @@ export class VolumeToolbar extends LitElement {
 		this.style.display = "";
 
 		return html`
-      ${showLayout ? this.renderLayoutGroup() : ""}
-      ${this.renderManipulationGroup()}
-      ${this.renderMeasureGroup()}
-      ${showSignal ? this.renderSignalGroup() : ""}
-      ${plan.selectors.length > 0 ? this.renderDimensionsGroup(plan.selectors) : ""}
-      ${plan.player ? this.renderPlaybackGroup(plan.player) : ""}
-      ${showCompare ? this.renderCompareGroup() : ""}
-      ${this.has3d ? this.render3dGroup() : ""}
-      ${this.renderOutputGroup(showExport)}
+      ${showLayout && this.allow("layout") ? this.renderLayoutGroup() : ""}
+      ${this.allow("manipulation") ? this.renderManipulationGroup() : ""}
+      ${this.allow("measure") ? this.renderMeasureGroup() : ""}
+      ${showSignal && this.allow("signal") ? this.renderSignalGroup() : ""}
+      ${plan.selectors.length > 0 && this.allow("dimensions") ? this.renderDimensionsGroup(plan.selectors) : ""}
+      ${plan.player && this.allow("playback") ? this.renderPlaybackGroup(plan.player) : ""}
+      ${showCompare && this.allow("compare") ? this.renderCompareGroup() : ""}
+      ${this.has3d && this.allow("3d") ? this.render3dGroup() : ""}
+      ${this.allow("output") ? this.renderOutputGroup(showExport) : ""}
+      ${this.extra.length > 0 && this.allow("extra") ? this.renderExtraGroup() : ""}
     `;
 	}
 
@@ -406,7 +489,8 @@ export class VolumeToolbar extends LitElement {
         data-tool=${id}
         aria-pressed=${active}
         aria-label=${PRIMARY_TOOL_LABELS[id]}
-        title=${PRIMARY_TOOL_LABELS[id]}
+        aria-keyshortcuts=${PRIMARY_TOOL_SHORTCUTS[id]}
+        title=${`${PRIMARY_TOOL_LABELS[id]} (${PRIMARY_TOOL_SHORTCUTS[id]})`}
         @click=${() => this.emit<PrimaryToolId>("vv-tool-change", id)}
       >
         ${glyph}
@@ -487,21 +571,50 @@ export class VolumeToolbar extends LitElement {
       <div class="group" data-group="output">
         <button
           data-role="reset"
-          title="Reset view"
+          title="Reset view (${OUTPUT_SHORTCUTS.reset})"
           aria-label="Reset view"
+          aria-keyshortcuts=${OUTPUT_SHORTCUTS.reset}
           @click=${() => this.emit<void>("vv-reset-view", undefined)}
         >
           ⟲
         </button>
         <button
           data-role="save-image"
-          title="Save image"
+          title="Save image (${OUTPUT_SHORTCUTS["save-image"]})"
           aria-label="Save image"
+          aria-keyshortcuts=${OUTPUT_SHORTCUTS["save-image"]}
           @click=${() => this.emit<void>("vv-save-image", undefined)}
         >
           🖼
         </button>
         ${showExport ? this.renderExportControls() : ""}
+      </div>
+    `;
+	}
+
+	/**
+	 * Host-supplied buttons (spec §10 `toolbar.extra`): a viewer embedded in a
+	 * larger product extends the one control surface rather than rebuilding it.
+	 * A click emits `vv-extra-action` carrying the button id; the element routes
+	 * it back to the host's callback.
+	 */
+	private renderExtraGroup() {
+		return html`
+      <div class="group" data-group="extra">
+        ${this.extra.map(
+					(b) => html`
+          <button
+            data-role=${b.id}
+            data-extra=${b.id}
+            title=${b.title ?? b.label}${b.key ? ` (${b.key})` : ""}
+            aria-label=${b.label}
+            aria-keyshortcuts=${b.key ?? ""}
+            @click=${() => this.emit<string>("vv-extra-action", b.id)}
+          >
+            ${b.label}
+          </button>
+        `,
+				)}
       </div>
     `;
 	}
@@ -751,6 +864,7 @@ export class VolumeToolbar extends LitElement {
         <button
           data-role="play"
           aria-label=${this.playing ? "Pause" : "Play"}
+          aria-keyshortcuts=${OUTPUT_SHORTCUTS.play}
           aria-pressed=${this.playing}
           @click=${() => this.emitPlaybackToggle()}
         >${this.playing ? "⏸" : "▶"}</button>

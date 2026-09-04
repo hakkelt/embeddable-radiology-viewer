@@ -6,9 +6,10 @@ import { ViewerHandle } from "../support/viewer";
  * the floating placement, the single radio set across Manipulation and
  * Measure, every measure tool actually drawing, annotations being session-only
  * but readable, and the layout menu disappearing when only one layout is
- * allowed. The parts of §10 the element does not implement yet (auto-hide,
- * `position`, a `groups` filter, host-supplied `extra` buttons, keyboard
- * shortcuts) are `fixme` below with the reason, not silently dropped.
+ * allowed. The host-facing configuration surface of §10 — auto-hide,
+ * `position`, a `groups` allow-list, host-supplied `extra` buttons and the
+ * single-key shortcuts — is exercised by the last three tests, driven by the
+ * fixture page's `toolbar*` query params.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -239,18 +240,75 @@ test("the toolbar stays inside the block at 480 px wide", async ({ page }) => {
 	expect(bar.height).toBeLessThan(block.height / 2);
 });
 
-test.fixme("the toolbar auto-hides until the pointer enters", async () => {
-	// Spec §10 describes a reduced-opacity resting state with `autoHide` and a
-	// `position` option. The toolbar is currently always fully opaque and
-	// always at the bottom, with no host configuration for either.
+test("the toolbar auto-hides until the pointer enters", async ({ page }) => {
+	// `autoHide` puts the bar at a reduced resting opacity; a pointer or
+	// keyboard focus entering it brings it back to full.
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		toolbarautohide: "1",
+	});
+	const bar = viewer.toolbar.element;
+	const opacity = () =>
+		bar.evaluate((el) => Number(getComputedStyle(el).opacity));
+
+	expect(await opacity()).toBeLessThan(0.6);
+	await bar.hover();
+	await expect.poll(opacity).toBe(1);
+
+	// `position: 'top'` floats the bar over the top of the block instead.
+	const top = await ViewerHandle.open(page, {
+		volume: "ct",
+		toolbarpos: "top",
+	});
+	const block = (await top.root.boundingBox())!;
+	const topBar = (await top.toolbar.element.boundingBox())!;
+	expect(topBar.y).toBeLessThan(block.y + block.height / 2);
+	expect(topBar.y).toBeGreaterThanOrEqual(block.y - 1);
 });
 
-test.fixme("a `groups` filter removes a group and `extra` adds a host button", async () => {
-	// No host-facing toolbar configuration exists yet: groups are chosen by
-	// the metadata alone and there is no slot or property for extra controls.
+test("a `groups` filter removes a group and `extra` adds a host button", async ({
+	page,
+}) => {
+	const filtered = await ViewerHandle.open(page, {
+		volume: "ct",
+		toolbargroups: "manipulation,output",
+	});
+	await expect(filtered.toolbar.group("manipulation")).toHaveCount(1);
+	await expect(filtered.toolbar.group("output")).toHaveCount(1);
+	await expect(filtered.toolbar.group("measure")).toHaveCount(0);
+	await expect(filtered.toolbar.group("layout")).toHaveCount(0);
+
+	const withExtra = await ViewerHandle.open(page, {
+		volume: "ct",
+		toolbarextra: "1",
+	});
+	const hostButton = withExtra.toolbar.group("extra").locator("button");
+	await expect(hostButton).toHaveText("Host X");
+	await hostButton.click();
+	await hostButton.click();
+	expect(
+		// biome-ignore lint/suspicious/noExplicitAny: page-side test counter
+		await page.evaluate(() => (window as any).__hostExtraClicks),
+	).toBe(2);
 });
 
-test.fixme("every control has a keyboard shortcut", async () => {
-	// The controls are focusable and operable by keyboard, but no single-key
-	// shortcuts are bound anywhere in the element.
+test("every control has a keyboard shortcut", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, { volume: "ct" });
+
+	// Every tool button advertises its shortcut, and so do the Output controls.
+	const tools = viewer.root.locator("[data-tool]");
+	const count = await tools.count();
+	expect(count).toBeGreaterThan(0);
+	for (let i = 0; i < count; i++)
+		expect(await tools.nth(i).getAttribute("aria-keyshortcuts")).toBeTruthy();
+	expect(
+		await viewer.toolbar.role("reset").getAttribute("aria-keyshortcuts"),
+	).toBeTruthy();
+
+	// …and the keys drive the one radio set once the bar holds focus.
+	await viewer.toolbar.tool("pan").focus();
+	await page.keyboard.press("z");
+	expect(await viewer.toolbar.activeTool()).toBe("zoom");
+	await page.keyboard.press("l");
+	expect(await viewer.toolbar.activeTool()).toBe("length");
 });

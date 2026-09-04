@@ -9,7 +9,8 @@ export type GroupName =
 	| "playback"
 	| "compare"
 	| "3d"
-	| "output";
+	| "output"
+	| "extra";
 
 export type ToolId =
 	| "pan"

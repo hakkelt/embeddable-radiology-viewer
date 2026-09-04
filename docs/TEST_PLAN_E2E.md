@@ -311,7 +311,9 @@ Runs the FastAPI reference backend as a second `webServer`.
 The highest-value spec in the suite: it is the product claim.
 
 1. Build the phase-5 notebook example, `nbconvert --to html`, open the result over `file://` with **all**
-   network blocked. Assert: renders, toolbar present, slice scroll works, window/level works.
+   network blocked. Assert: renders, toolbar present, slice scroll works, window/level works. The shell's
+   three CDN scripts (require.js, embed-amd, anywidget) are vendored into the HTML by
+   `export_notebook.py`, so the block is total — no host is contacted.
 2. Representation switching works offline on an embedded complex volume — magnitude → phase with no kernel.
 3. State restore: the exported page opens on the same slice, VOI, divider position and layout the author had
    (compare against the JSON in the `<script type="application/json">`).
@@ -437,6 +439,15 @@ Two related gaps were closed while wiring the above, both of them assertions in 
 to assert against: the divider is now keyboard-operable (§9.3) and the session-annotation read/write API
 exists on the element (§6.7–6.8).
 
+5. **Host toolbar surface (spec §10 `toolbar: {...}`).** `<volume-viewer>.configureToolbar({ position,
+   autoHide, groups, extra })` plus the `toolbar-position` / `toolbar-auto-hide` attributes. `position`
+   floats the bar top or bottom; `autoHide` gives it a reduced-opacity resting state that returns to full
+   on pointer or keyboard focus; `groups` is an allow-list that removes any group not named; `extra`
+   appends host buttons in a `data-group="extra"` pill, a click emitting `vv-extra-action`. Every
+   tool/output/play button now carries `aria-keyshortcuts`, and single-key shortcuts (`p z w s l a r e b`
+   for the tools, `v i k` for reset/save/play) fire while the viewer holds focus. This closed §6.9–6.11
+   and the last three `toolbar.spec.ts` fixmes.
+
 **Still open, and deliberately so:** the 3D group ships a preset menu plus a single opacity-scale handle,
 not the draggable opacity transfer *graph* of spec §10.
 
@@ -449,13 +460,12 @@ are not silently missing: they turn red the day the feature lands and the marker
 
 | Where | What is missing |
 |---|---|
-| `toolbar.spec.ts` | Toolbar `autoHide`/`position`, a host `groups` filter and `extra` buttons, single-key shortcuts — none of that configuration surface exists on the element yet |
 | `dimensions.spec.ts` | The twelve-axis overflow popover is unbuilt (the out-of-range-index rejection now asserts — see §21.5) |
 | `motion.spec.ts` | Stall-don't-skip buffering (needs a throttled source in the dynamic path) and the export burn-in overlay |
 | `three-d.spec.ts` | The opacity transfer *graph* and its `StateCodec` field |
 | `state.spec.ts` | Undo/redo — there is no history stack; the host owns it |
 | `loading.spec.ts` | Coarse-first (`level=1`) progressive paint — the client never asks for a coarse level |
-| `export-offline.spec.ts` | A fully offline open (`test.fail`, see §21), complex payload in the export, and a serialized view in the export |
+| `export-offline.spec.ts` | Complex payload in the export, and a serialized view in the export (a fully offline open now asserts — see §21.7) |
 | `frameworks.spec.ts` | All four: there is no minimal React/Vue/Angular app for the suite to serve |
 
 ## 21. Defects this suite found (and fixed)
@@ -481,3 +491,9 @@ Writing the assertions was worth it before a line of them passed:
    with no way in; the element itself kept rendering fine (its own shadow root is open) but never said so.
    `connectedCallback` now checks `getRootNode()` and logs once via `console.error` when it lands inside a
    closed root.
+7. **The exported HTML still needed the network to mount.** The viewer bundle was single-file, but
+   nbconvert's `lab` shell fetched require.js, `@jupyter-widgets/html-manager` (embed-amd) and the
+   anywidget front-end module from CDNs, so a fully offline open showed nothing. `export_notebook.py`
+   now vendors all three into the HTML (require.js and embed-amd inline from `scripts/vendor/`,
+   anywidget registered as a named AMD module from the installed package), and
+   `export-offline.spec.ts` asserts a network-blocked open paints.

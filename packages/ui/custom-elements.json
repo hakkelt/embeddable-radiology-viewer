@@ -17,14 +17,6 @@
         },
         {
           "kind": "js",
-          "name": "ToolConfig",
-          "declaration": {
-            "name": "ToolConfig",
-            "module": "@volview/core"
-          }
-        },
-        {
-          "kind": "js",
           "name": "Representation",
           "declaration": {
             "name": "Representation",
@@ -41,9 +33,17 @@
         },
         {
           "kind": "js",
-          "name": "VolumeSource",
+          "name": "ToolConfig",
           "declaration": {
-            "name": "VolumeSource",
+            "name": "ToolConfig",
+            "module": "@volview/core"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "ViewerState",
+          "declaration": {
+            "name": "ViewerState",
             "module": "@volview/core"
           }
         },
@@ -52,6 +52,14 @@
           "name": "VolumeMeta",
           "declaration": {
             "name": "VolumeMeta",
+            "module": "@volview/core"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "VolumeSource",
+          "declaration": {
+            "name": "VolumeSource",
             "module": "@volview/core"
           }
         },
@@ -262,6 +270,87 @@
               "default": "false"
             },
             {
+              "kind": "field",
+              "name": "extraButtons",
+              "type": {
+                "text": "(ToolbarExtraButton & { onClick?: () => void })[]"
+              },
+              "privacy": "private",
+              "default": "[]"
+            },
+            {
+              "kind": "field",
+              "name": "warnedLayoutAttribute",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "warnedClosedHost",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false"
+            },
+            {
+              "kind": "field",
+              "name": "onKeydown",
+              "privacy": "private",
+              "readonly": true,
+              "description": "Spec §10: every control carries a single-key shortcut. Bound while the\nviewer (or anything in its shadow tree) holds focus, so two viewers on one\npage never both react and a key never fires while the host is typing\nelsewhere. A shortcut is ignored when focus is in a text field."
+            },
+            {
+              "kind": "method",
+              "name": "warnClosedHostRoot",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "description": "A host that nests `<volume-viewer>` inside its own *closed* shadow root\nis documented as unsupported: nothing outside that root — devtools,\nanalytics, this library's own harness — has a way in. The element itself\nstill renders fine (its own shadow root is open, unaffected by an\nancestor's), but it says so once, loudly, since the host otherwise has\nno signal that they've boxed their own tooling out."
+            },
+            {
+              "kind": "method",
+              "name": "setLayouts",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "layouts",
+                  "type": {
+                    "text": "LayoutPreset[]"
+                  }
+                }
+              ],
+              "description": "Restrict the Layout menu. One entry hides the menu entirely (spec §10:\n\"hidden when only one layout is permitted\")."
+            },
+            {
+              "kind": "method",
+              "name": "configureToolbar",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "options",
+                  "type": {
+                    "text": "ToolbarOptions"
+                  }
+                }
+              ],
+              "description": "Host-facing toolbar surface (spec §10 `toolbar: {...}`): where the bar\nfloats, whether it rests at reduced opacity, which groups are permitted,\nand any extra buttons the host adds. Each field is independent — passing\n`{ groups }` alone leaves position and auto-hide untouched."
+            },
+            {
               "kind": "method",
               "name": "setLayout",
               "return": {
@@ -277,6 +366,163 @@
                   }
                 }
               ]
+            },
+            {
+              "kind": "method",
+              "name": "afterLayoutChange",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "previous",
+                  "type": {
+                    "text": "LayoutConfig"
+                  }
+                }
+              ],
+              "description": "A layout change rebuilds every cell, so the volume, tool groups, VOI and\ncomparison have to be re-established on the new viewports — otherwise\nswitching from `single` to `mpr+3d` yields three empty panes."
+            },
+            {
+              "kind": "field",
+              "name": "layoutPending",
+              "type": {
+                "text": "Promise<void> | null"
+              },
+              "privacy": "private",
+              "default": "null",
+              "description": "The tail of the last layout change. Re-establishing the volume and the\ncomparison split is asynchronous, so anything that reads or writes those\nright after a layout change — `applyState` in particular — has to wait for\nit, or it writes a divider position onto a split that is not up yet."
+            },
+            {
+              "kind": "method",
+              "name": "refreshToolbar3d",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "description": "Push 3D-group state (presence, preset list, current values) to the toolbar."
+            },
+            {
+              "kind": "method",
+              "name": "setPrimaryTool",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "id",
+                  "type": {
+                    "text": "PrimaryToolId"
+                  }
+                }
+              ],
+              "description": "Give the primary mouse button to one tool — Manipulation and Measure are one radio set."
+            },
+            {
+              "kind": "method",
+              "name": "getPrimaryTool",
+              "return": {
+                "type": {
+                  "text": "PrimaryToolId"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "name": "getAnnotations",
+              "return": {
+                "type": {
+                  "text": "SessionAnnotation[]"
+                }
+              },
+              "description": "Session annotations: readable and writable, never persisted (spec §1)."
+            },
+            {
+              "kind": "method",
+              "name": "setAnnotations",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "annotations",
+                  "type": {
+                    "text": "SessionAnnotation[]"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "clearAnnotations",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "name": "setVolume3dPreset",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "name",
+                  "type": {
+                    "text": "string"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "setVolume3dOpacityScale",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "scale",
+                  "type": {
+                    "text": "number"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "resetView",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "description": "Reset view: cameras back to their default framing and the window back to\nthe value range of the representation *currently* shown — reading the\nlive representation's range is the whole point (spec §5: reset after a\nrepresentation change must not land on a blank image)."
+            },
+            {
+              "kind": "method",
+              "name": "saveImage",
+              "return": {
+                "type": {
+                  "text": "Promise<Blob | null>"
+                }
+              },
+              "description": "Save the composed frame — every viewport canvas, clipped by the divider,\nexactly as the recorder composes an animation frame. Downloaded as a PNG."
             },
             {
               "kind": "method",
@@ -651,6 +897,54 @@
               ]
             },
             {
+              "kind": "method",
+              "name": "getState",
+              "return": {
+                "type": {
+                  "text": "ViewerState"
+                }
+              },
+              "description": "A portable snapshot of what is on screen — the input to `StateCodec` and\nthe thing that lets an exported notebook page reopen on the same slice,\nwindow and divider. Camera pose is deliberately omitted (see ViewerState)."
+            },
+            {
+              "kind": "method",
+              "name": "applyState",
+              "return": {
+                "type": {
+                  "text": "Promise<void>"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "state",
+                  "type": {
+                    "text": "ViewerState"
+                  }
+                }
+              ],
+              "description": "Best-effort restore. Missing pieces (no comparison, no time axis) are skipped."
+            },
+            {
+              "kind": "field",
+              "name": "statePending",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0"
+            },
+            {
+              "kind": "method",
+              "name": "emitState",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "description": "Fired after any state-affecting interaction; the widget bridges it to the\nkernel. Coalesced to one event per frame so a slider drag (per-pointermove\n`@input`) does not snapshot + serialize on every frame."
+            },
+            {
               "kind": "field",
               "name": "currentController",
               "type": {
@@ -698,6 +992,23 @@
               "type": {
                 "text": "CustomEvent"
               }
+            },
+            {
+              "name": "vv-state-change",
+              "type": {
+                "text": "CustomEvent"
+              }
+            }
+          ],
+          "attributes": [
+            {
+              "name": "layout"
+            },
+            {
+              "name": "toolbar-position"
+            },
+            {
+              "name": "toolbar-auto-hide"
             }
           ],
           "superclass": {
@@ -722,6 +1033,44 @@
           "declaration": {
             "name": "VolumeViewerElement",
             "module": "src/volume-viewer-element.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/widget.ts",
+      "declarations": [],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "module": "src/widget.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "InlineSource",
+          "declaration": {
+            "name": "InlineSource",
+            "module": "src/widget.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "inlineSourceFromTyped",
+          "declaration": {
+            "name": "inlineSourceFromTyped",
+            "module": "src/widget.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "KernelSource",
+          "declaration": {
+            "name": "KernelSource",
+            "module": "src/widget.ts"
           }
         }
       ]
@@ -896,6 +1245,24 @@
       "path": "src/toolbar/Toolbar.ts",
       "declarations": [
         {
+          "kind": "variable",
+          "name": "PRIMARY_TOOL_SHORTCUTS",
+          "type": {
+            "text": "Record<PrimaryToolId, string>"
+          },
+          "default": "{ pan: \"p\", zoom: \"z\", wwwc: \"w\", scroll: \"s\", length: \"l\", angle: \"a\", \"rect-roi\": \"r\", \"ellipse-roi\": \"e\", probe: \"b\", }",
+          "description": "Single-key shortcut for each primary-tool button (spec §10: every control carries one)."
+        },
+        {
+          "kind": "variable",
+          "name": "OUTPUT_SHORTCUTS",
+          "type": {
+            "text": "{\n\treset: \"v\",\n\t\"save-image\": \"i\",\n\tplay: \"k\",\n}"
+          },
+          "default": "{ reset: \"v\", \"save-image\": \"i\", play: \"k\", }",
+          "description": "Shortcuts for the always-present Output controls."
+        },
+        {
           "kind": "class",
           "description": "The floating toolbar: Tools (host provides the buttons via slots in a\nlater pass; phase 1 focuses on the data-driven groups) · Signal\n(representation, hidden when the volume is real) · Dimensions (generated\nfrom `meta.extra`) · Playback (armed by a `time` axis). Compare and Export\nare phase 2/3 and stay out of this element until then.\n\n`extra: []` — the common, zero-config case — renders none of Signal,\nDimensions or Playback: no empty containers, no disabled controls. See\n`./axisControls.ts` for the decision logic and its unit tests.",
           "name": "VolumeToolbar",
@@ -1015,6 +1382,126 @@
             },
             {
               "kind": "field",
+              "name": "position",
+              "type": {
+                "text": "\"top\" | \"bottom\""
+              },
+              "default": "\"bottom\"",
+              "description": "`'top'` or `'bottom'` — where the bar floats. Reflected for the CSS.",
+              "attribute": "position",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "autoHide",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "description": "Resting reduced-opacity state until the pointer or focus enters. Reflected for the CSS.",
+              "attribute": "auto-hide",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "groupFilter",
+              "type": {
+                "text": "Set<ToolbarGroupName> | null"
+              },
+              "default": "null",
+              "description": "Allow-list of groups the host permits. `null` means every group; otherwise\na group is rendered only when it is in the set *and* its data condition\nholds. Set from `<volume-viewer>.configureToolbar({ groups })`."
+            },
+            {
+              "kind": "field",
+              "name": "extra",
+              "type": {
+                "text": "ToolbarExtraButton[]"
+              },
+              "default": "[]",
+              "description": "Host-supplied buttons appended to the bar; a click emits `vv-extra-action`."
+            },
+            {
+              "kind": "method",
+              "name": "allow",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "name",
+                  "type": {
+                    "text": "ToolbarGroupName"
+                  }
+                }
+              ],
+              "description": "Whether a group passes the host's `groups` filter."
+            },
+            {
+              "kind": "field",
+              "name": "layouts",
+              "type": {
+                "text": "LayoutPreset[]"
+              },
+              "default": "[ \"single\", \"mpr\", \"mpr+3d\", ]",
+              "description": "Layout presets the host permits. One entry hides the Layout menu entirely."
+            },
+            {
+              "kind": "field",
+              "name": "layout",
+              "type": {
+                "text": "LayoutPreset"
+              },
+              "default": "\"single\""
+            },
+            {
+              "kind": "field",
+              "name": "primaryTool",
+              "type": {
+                "text": "PrimaryToolId"
+              },
+              "default": "\"wwwc\"",
+              "description": "Which tool owns the primary mouse button — one radio set across two groups."
+            },
+            {
+              "kind": "field",
+              "name": "has3d",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "description": "Set by the element: true when the current layout contains a 3D cell.",
+              "attribute": "has3d"
+            },
+            {
+              "kind": "field",
+              "name": "presets3d",
+              "type": {
+                "text": "string[]"
+              },
+              "default": "[]"
+            },
+            {
+              "kind": "field",
+              "name": "preset3d",
+              "type": {
+                "text": "string | null"
+              },
+              "default": "null"
+            },
+            {
+              "kind": "field",
+              "name": "opacity3d",
+              "type": {
+                "text": "number"
+              },
+              "default": "1",
+              "attribute": "opacity3d"
+            },
+            {
+              "kind": "field",
               "name": "comparisonMeta",
               "type": {
                 "text": "VolumeMeta | undefined"
@@ -1039,6 +1526,15 @@
             },
             {
               "kind": "field",
+              "name": "invalidAxes",
+              "type": {
+                "text": "Set<string>"
+              },
+              "default": "new Set()",
+              "description": "Axis names whose Dimensions input currently holds a rejected value. An\nout-of-range index is not silently clamped — the control reports it via\n`aria-invalid` and the selection is left untouched until the user fixes\nthe input."
+            },
+            {
+              "kind": "field",
               "name": "_dividerPosition",
               "type": {
                 "text": "number"
@@ -1053,6 +1549,30 @@
               "type": {
                 "text": "number"
               }
+            },
+            {
+              "kind": "method",
+              "name": "emit",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "type",
+                  "type": {
+                    "text": "string"
+                  }
+                },
+                {
+                  "name": "detail",
+                  "type": {
+                    "text": "T"
+                  }
+                }
+              ]
             },
             {
               "kind": "method",
@@ -1274,8 +1794,69 @@
             },
             {
               "kind": "method",
-              "name": "renderExportGroup",
+              "name": "renderLayoutGroup",
               "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderToolButton",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "id",
+                  "type": {
+                    "text": "PrimaryToolId"
+                  }
+                },
+                {
+                  "name": "glyph",
+                  "type": {
+                    "text": "string"
+                  }
+                }
+              ],
+              "description": "Exclusive: one active primary-button tool across Manipulation *and* Measure."
+            },
+            {
+              "kind": "method",
+              "name": "renderManipulationGroup",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderMeasureGroup",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "render3dGroup",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderOutputGroup",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "showExport",
+                  "type": {
+                    "text": "boolean"
+                  }
+                }
+              ],
+              "description": "Output (spec §10): reset view, save image, save animation. Always\npresent; the animation half degrades to a disabled control when the\ncurrent volume and layout offer no track to sweep."
+            },
+            {
+              "kind": "method",
+              "name": "renderExtraGroup",
+              "privacy": "private",
+              "description": "Host-supplied buttons (spec §10 `toolbar.extra`): a viewer embedded in a\nlarger product extends the one control surface rather than rebuilding it.\nA click emits `vv-extra-action` carrying the button id; the element routes\nit back to the host's callback."
+            },
+            {
+              "kind": "method",
+              "name": "renderExportControls",
+              "privacy": "private",
+              "description": "\"Save animation\": the track + format + record controls, inside Output."
             },
             {
               "kind": "method",
@@ -1346,6 +1927,12 @@
             }
           ],
           "events": [
+            {
+              "name": "type",
+              "type": {
+                "text": "CustomEvent"
+              }
+            },
             {
               "name": "vv-compare-toggle",
               "type": {
@@ -1458,6 +2045,41 @@
               "fieldName": "recordProgress"
             },
             {
+              "name": "position",
+              "type": {
+                "text": "\"top\" | \"bottom\""
+              },
+              "default": "\"bottom\"",
+              "description": "`'top'` or `'bottom'` — where the bar floats. Reflected for the CSS.",
+              "fieldName": "position"
+            },
+            {
+              "name": "auto-hide",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "description": "Resting reduced-opacity state until the pointer or focus enters. Reflected for the CSS.",
+              "fieldName": "autoHide"
+            },
+            {
+              "name": "has3d",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "description": "Set by the element: true when the current layout contains a 3D cell.",
+              "fieldName": "has3d"
+            },
+            {
+              "name": "opacity3d",
+              "type": {
+                "text": "number"
+              },
+              "default": "1",
+              "fieldName": "opacity3d"
+            },
+            {
               "name": "compareActive",
               "type": {
                 "text": "boolean"
@@ -1477,6 +2099,22 @@
       "exports": [
         {
           "kind": "js",
+          "name": "PRIMARY_TOOL_SHORTCUTS",
+          "declaration": {
+            "name": "PRIMARY_TOOL_SHORTCUTS",
+            "module": "src/toolbar/Toolbar.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "OUTPUT_SHORTCUTS",
+          "declaration": {
+            "name": "OUTPUT_SHORTCUTS",
+            "module": "src/toolbar/Toolbar.ts"
+          }
+        },
+        {
+          "kind": "js",
           "name": "VolumeToolbar",
           "declaration": {
             "name": "VolumeToolbar",
@@ -1489,6 +2127,26 @@
           "declaration": {
             "name": "VolumeToolbar",
             "module": "src/toolbar/Toolbar.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/shims/registerComputeWorker.ts",
+      "declarations": [
+        {
+          "kind": "function",
+          "name": "registerComputeWorker"
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "registerComputeWorker",
+          "declaration": {
+            "name": "registerComputeWorker",
+            "module": "src/shims/registerComputeWorker.ts"
           }
         }
       ]

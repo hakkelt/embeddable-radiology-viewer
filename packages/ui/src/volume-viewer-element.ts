@@ -32,13 +32,32 @@ import {
 	type VolumeSource,
 } from "@volview/core";
 import "./toolbar/Toolbar";
-import type {
-	ClearDiffDetail,
-	ComparisonSelectionDetail,
-	LinkChangeDetail,
-	RecordDetail,
-	VolumeToolbar,
+import {
+	type ClearDiffDetail,
+	type ComparisonSelectionDetail,
+	type LinkChangeDetail,
+	OUTPUT_SHORTCUTS,
+	PRIMARY_TOOL_SHORTCUTS,
+	type RecordDetail,
+	type ToolbarExtraButton,
+	type ToolbarGroupName,
+	type VolumeToolbar,
 } from "./toolbar/Toolbar";
+
+/** Host options for the floating toolbar (spec §10 `toolbar: {...}`). */
+export interface ToolbarOptions {
+	position?: "top" | "bottom";
+	autoHide?: boolean;
+	/** Groups the host permits; omit a group name to remove it. */
+	groups?: ToolbarGroupName[];
+	/** Host-supplied buttons appended to the bar. */
+	extra?: (ToolbarExtraButton & { onClick?: () => void })[];
+}
+
+/** key (lower-case) -> primary tool id, the inverse of `PRIMARY_TOOL_SHORTCUTS`. */
+const KEY_TO_TOOL = new Map(
+	Object.entries(PRIMARY_TOOL_SHORTCUTS).map(([id, key]) => [key, id]),
+) as Map<string, PrimaryToolId>;
 
 /**
  * `<volume-viewer>` — the implementation, not a wrapper. The React/Vue/Angular
@@ -81,6 +100,9 @@ export class VolumeViewerElement extends HTMLElement {
 	// ─── Motion (phase 3) ────────────────────────────────────────────────────
 	private readonly driver = new AnimationDriver();
 	private recording = false;
+
+	// ─── Host toolbar configuration (spec §10) ───────────────────────────────
+	private extraButtons: (ToolbarExtraButton & { onClick?: () => void })[] = [];
 
 	constructor() {
 		super();
@@ -161,6 +183,10 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar.addEventListener("vv-opacity-change", (e) => {
 			this.setVolume3dOpacityScale((e as CustomEvent<number>).detail);
 		});
+		this.toolbar.addEventListener("vv-extra-action", (e) => {
+			const id = (e as CustomEvent<string>).detail;
+			this.extraButtons.find((b) => b.id === id)?.onClick?.();
+		});
 
 		this.driver.onFrame = (frame) => this.onDriverFrame(frame);
 		this.driver.onStop = () => {
@@ -168,9 +194,9 @@ export class VolumeViewerElement extends HTMLElement {
 		};
 	}
 
-	/** The one reflected attribute — everything else is a property or a method. */
+	/** Reflected attributes — everything else is a property or a method. */
 	static get observedAttributes(): string[] {
-		return ["layout"];
+		return ["layout", "toolbar-position", "toolbar-auto-hide"];
 	}
 
 	attributeChangedCallback(
@@ -178,6 +204,14 @@ export class VolumeViewerElement extends HTMLElement {
 		_previous: string | null,
 		value: string | null,
 	): void {
+		if (name === "toolbar-position") {
+			this.toolbar.position = value === "top" ? "top" : "bottom";
+			return;
+		}
+		if (name === "toolbar-auto-hide") {
+			this.toolbar.autoHide = value !== null && value !== "false";
+			return;
+		}
 		if (name !== "layout") return;
 		if (value === null) return;
 		if (isLayoutPreset(value)) {
@@ -202,7 +236,51 @@ export class VolumeViewerElement extends HTMLElement {
 	connectedCallback(): void {
 		this.warnClosedHostRoot();
 		this.attachPromise = this.block.attach(this.stage, this.layout);
+		window.addEventListener("keydown", this.onKeydown);
 	}
+
+	/**
+	 * Spec §10: every control carries a single-key shortcut. Bound while the
+	 * viewer (or anything in its shadow tree) holds focus, so two viewers on one
+	 * page never both react and a key never fires while the host is typing
+	 * elsewhere. A shortcut is ignored when focus is in a text field.
+	 */
+	private readonly onKeydown = (event: KeyboardEvent): void => {
+		if (event.defaultPrevented) return;
+		if (event.ctrlKey || event.metaKey || event.altKey) return;
+		if (!this.matches(":focus-within")) return;
+		const target = event.composedPath()[0] as HTMLElement | undefined;
+		if (target && /^(input|select|textarea)$/i.test(target.tagName)) return;
+		if (target?.isContentEditable) return;
+
+		const key = event.key.toLowerCase();
+		const tool = KEY_TO_TOOL.get(key);
+		if (tool) {
+			this.setPrimaryTool(tool);
+			event.preventDefault();
+			return;
+		}
+		if (key === OUTPUT_SHORTCUTS.reset) {
+			this.resetView();
+			event.preventDefault();
+			return;
+		}
+		if (key === OUTPUT_SHORTCUTS["save-image"]) {
+			void this.saveImage();
+			event.preventDefault();
+			return;
+		}
+		if (key === OUTPUT_SHORTCUTS.play) {
+			this.onPlaybackToggle(!this.toolbar.playing);
+			event.preventDefault();
+			return;
+		}
+		const extra = this.extraButtons.find((b) => b.key?.toLowerCase() === key);
+		if (extra) {
+			extra.onClick?.();
+			event.preventDefault();
+		}
+	};
 
 	/**
 	 * A host that nests `<volume-viewer>` inside its own *closed* shadow root
@@ -225,6 +303,7 @@ export class VolumeViewerElement extends HTMLElement {
 	}
 
 	disconnectedCallback(): void {
+		window.removeEventListener("keydown", this.onKeydown);
 		this.comparisonGen++;
 		if (this.statePending) cancelAnimationFrame(this.statePending);
 		this.statePending = 0;
@@ -245,6 +324,30 @@ export class VolumeViewerElement extends HTMLElement {
 	 */
 	setLayouts(layouts: LayoutPreset[]): void {
 		this.toolbar.layouts = layouts.length > 0 ? layouts : ["single"];
+	}
+
+	/**
+	 * Host-facing toolbar surface (spec §10 `toolbar: {...}`): where the bar
+	 * floats, whether it rests at reduced opacity, which groups are permitted,
+	 * and any extra buttons the host adds. Each field is independent — passing
+	 * `{ groups }` alone leaves position and auto-hide untouched.
+	 */
+	configureToolbar(options: ToolbarOptions): void {
+		if (options.position !== undefined)
+			this.toolbar.position = options.position;
+		if (options.autoHide !== undefined)
+			this.toolbar.autoHide = options.autoHide;
+		if (options.groups !== undefined)
+			this.toolbar.groupFilter = new Set(options.groups);
+		if (options.extra !== undefined) {
+			this.extraButtons = options.extra;
+			this.toolbar.extra = options.extra.map(({ id, label, title, key }) => ({
+				id,
+				label,
+				title,
+				key,
+			}));
+		}
 	}
 
 	setLayout(layout: LayoutConfig): void {
