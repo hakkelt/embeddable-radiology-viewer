@@ -197,9 +197,31 @@ export class VolumeViewerElement extends HTMLElement {
 	}
 
 	private warnedLayoutAttribute = false;
+	private warnedClosedHost = false;
 
 	connectedCallback(): void {
+		this.warnClosedHostRoot();
 		this.attachPromise = this.block.attach(this.stage, this.layout);
+	}
+
+	/**
+	 * A host that nests `<volume-viewer>` inside its own *closed* shadow root
+	 * is documented as unsupported: nothing outside that root — devtools,
+	 * analytics, this library's own harness — has a way in. The element itself
+	 * still renders fine (its own shadow root is open, unaffected by an
+	 * ancestor's), but it says so once, loudly, since the host otherwise has
+	 * no signal that they've boxed their own tooling out.
+	 */
+	private warnClosedHostRoot(): void {
+		if (this.warnedClosedHost) return;
+		const root = this.getRootNode();
+		if (!(root instanceof ShadowRoot) || root.mode !== "closed") return;
+		this.warnedClosedHost = true;
+		console.error(
+			"<volume-viewer>: mounted inside a closed shadow root — unsupported. " +
+				"External tooling cannot reach an element nested this way; host it " +
+				"in an open shadow root (or the light DOM) instead.",
+		);
 	}
 
 	disconnectedCallback(): void {

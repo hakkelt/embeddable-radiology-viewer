@@ -94,11 +94,26 @@ if (params.get("button") === "1") {
 	document.body.insertBefore(button, hosts);
 }
 
+/**
+ * `?closedhost=1` — the viewer placed inside somebody else's *closed* shadow
+ * root, the one nesting the element documents as unsupported (§5's shadow-DOM
+ * risk). Nothing outside that root — including this harness — can reach in
+ * afterwards, so the element has to detect and report the situation itself
+ * from `connectedCallback`, before this function's caller ever touches it.
+ */
 function makeViewer(id: string): VolumeViewerElement {
 	const el = document.createElement("volume-viewer") as VolumeViewerElement;
 	el.id = id;
 	if (layoutAttribute !== null) el.setAttribute("layout", layoutAttribute);
-	hosts.appendChild(el);
+	if (params.get("closedhost") === "1") {
+		const outerHost = document.createElement("div");
+		outerHost.id = `${id}-closed-host`;
+		const closedRoot = outerHost.attachShadow({ mode: "closed" });
+		closedRoot.appendChild(el);
+		hosts.appendChild(outerHost);
+	} else {
+		hosts.appendChild(el);
+	}
 	if (layouts !== null) el.setLayouts(layouts.split(",") as LayoutPreset[]);
 	return el;
 }

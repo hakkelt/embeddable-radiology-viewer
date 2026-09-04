@@ -174,6 +174,14 @@ export class VolumeToolbar extends LitElement {
 	@property({ type: Boolean }) compareActive = false;
 
 	/**
+	 * Axis names whose Dimensions input currently holds a rejected value. An
+	 * out-of-range index is not silently clamped — the control reports it via
+	 * `aria-invalid` and the selection is left untouched until the user fixes
+	 * the input.
+	 */
+	@property({ attribute: false }) invalidAxes: Set<string> = new Set();
+
+	/**
 	 * Divider position (percent). Deliberately *not* a reactive property: a
 	 * divider drag emits ~60 updates/second and a full toolbar re-render each
 	 * time is wasteful (the drag itself does zero cornerstone work). The setter
@@ -703,18 +711,27 @@ export class VolumeToolbar extends LitElement {
                 type="number"
                 data-axis=${axis.name}
                 aria-label=${labelText}
+                aria-invalid=${this.invalidAxes.has(axis.name) ? "true" : "false"}
                 min="0"
                 max=${axis.size - 1}
                 .value=${String(value)}
                 @change=${(e: Event) => {
-									const v = Math.max(
-										0,
-										Math.min(
-											axis.size - 1,
-											Number((e.target as HTMLInputElement).value),
-										),
-									);
-									this.emitSelectionChange(axis.name, v);
+									const input = e.target as HTMLInputElement;
+									const raw = Number(input.value);
+									if (
+										!Number.isInteger(raw) ||
+										raw < 0 ||
+										raw > axis.size - 1
+									) {
+										this.invalidAxes = new Set(this.invalidAxes).add(axis.name);
+										this.requestUpdate();
+										return;
+									}
+									if (this.invalidAxes.has(axis.name)) {
+										this.invalidAxes = new Set(this.invalidAxes);
+										this.invalidAxes.delete(axis.name);
+									}
+									this.emitSelectionChange(axis.name, raw);
 								}}
               />
               <span>/ ${axis.size - 1}</span>
