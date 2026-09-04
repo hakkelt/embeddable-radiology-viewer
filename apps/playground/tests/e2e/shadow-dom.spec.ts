@@ -150,8 +150,31 @@ test("keyboard focus enters the toolbar from the light DOM", async ({
 	expect(focus.inner).not.toBeNull();
 });
 
-test.fixme("a closed shadow root is unsupported and says so", async () => {
+test("a closed shadow root is unsupported and says so", async ({ page }) => {
 	// Documented as unsupported: a host that puts `<volume-viewer>` inside its
 	// own *closed* root leaves the suite (and the element's own tooling) with
-	// no way in. The element does not currently detect or report this.
+	// no way in from outside. `ViewerHandle` relies on Playwright's CSS engine
+	// piercing shadow roots, which a closed one refuses, so this test drives
+	// the page directly and reaches the element via the one door still open:
+	// the harness's own JS reference into `window.__volview`.
+	const errors: string[] = [];
+	page.on("console", (msg) => {
+		if (msg.type() === "error") errors.push(msg.text());
+	});
+
+	await page.goto("/examples/fixture/index.html?volume=ct&closedhost=1");
+	await page.waitForFunction(() => window.__volview !== undefined);
+	await page.evaluate(() => window.__volview!.ready);
+
+	expect(errors.some((e) => e.includes("closed shadow root"))).toBe(true);
+
+	// The element still works — closedness only blocks tooling reaching in
+	// from outside, not the element's own (open) shadow root.
+	const rendered = await page.evaluate(() => {
+		const canvas = window.__volview!.viewers[0].shadowRoot?.querySelector(
+			"canvas",
+		) as HTMLCanvasElement | null | undefined;
+		return !!canvas;
+	});
+	expect(rendered).toBe(true);
 });

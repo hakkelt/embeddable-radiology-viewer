@@ -450,8 +450,7 @@ are not silently missing: they turn red the day the feature lands and the marker
 | Where | What is missing |
 |---|---|
 | `toolbar.spec.ts` | Toolbar `autoHide`/`position`, a host `groups` filter and `extra` buttons, single-key shortcuts — none of that configuration surface exists on the element yet |
-| `dimensions.spec.ts` | An out-of-range typed index is clamped silently rather than rejected visibly; the twelve-axis overflow popover is unbuilt |
-| `shadow-dom.spec.ts` | A *closed* host shadow root is documented as unsupported but not detected or reported |
+| `dimensions.spec.ts` | The twelve-axis overflow popover is unbuilt (the out-of-range-index rejection now asserts — see §21.5) |
 | `motion.spec.ts` | Stall-don't-skip buffering (needs a throttled source in the dynamic path) and the export burn-in overlay |
 | `three-d.spec.ts` | The opacity transfer *graph* and its `StateCodec` field |
 | `state.spec.ts` | Undo/redo — there is no history stack; the host owns it |
@@ -474,3 +473,11 @@ Writing the assertions was worth it before a line of them passed:
    asynchronously, so the divider position and link policies that followed landed on a split that was not
    up yet and were dropped. The rebuild is now awaited.
 4. **Cells had no accessible name.** `Block` now sets `role="img"` and an `aria-label` naming the plane.
+5. **An out-of-range typed index was clamped silently.** The Dimensions input now rejects a value outside
+   `[0, size-1]`, marking itself `aria-invalid` and leaving the selection untouched instead of applying a
+   clamped one the user never asked for.
+6. **A closed host shadow root went undetected.** A host that mounts `<volume-viewer>` inside its own
+   *closed* shadow root leaves everything outside it — devtools, analytics, this suite's own harness —
+   with no way in; the element itself kept rendering fine (its own shadow root is open) but never said so.
+   `connectedCallback` now checks `getRootNode()` and logs once via `console.error` when it lands inside a
+   closed root.

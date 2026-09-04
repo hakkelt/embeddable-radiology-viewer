@@ -65,12 +65,9 @@ test("the selector moves the index, clamps, and changes the image", async ({
 	await expect.poll(async () => (await viewer.selection()).channel).toBe(31);
 });
 
-test.fixme("an out-of-range index is rejected rather than silently clamped", async ({
+test("an out-of-range index is rejected rather than silently clamped", async ({
 	page,
 }) => {
-	// The toolbar currently clamps a typed index into range and applies it, so
-	// typing 99 silently shows channel 31. Spec §10 asks for a rejection the
-	// user can see. Fails until the control reports the bad input.
 	const viewer = await ViewerHandle.open(page, { volume: "cplx-nd" });
 	const channel = viewer.toolbar.axisInput("channel");
 	await channel.fill("99");
