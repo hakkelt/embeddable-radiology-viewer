@@ -466,7 +466,7 @@ are not silently missing: they turn red the day the feature lands and the marker
 | `three-d.spec.ts` | *(built)* draggable SVG opacity transfer graph in the 3D group (`data-role="opacity-graph"` / `opacity-point`); `Block.setVolume3dOpacityCurve`, `ViewerState.opacityCurve` normalised `[x,y]` points |
 | `state.spec.ts` | *(built)* `<volume-viewer>` keeps a `ViewerState` history off the coalesced `emitState`; `undo()`/`redo()`/`canUndo`/`canRedo` walk it and replay via a silent `applyState` |
 | `loading.spec.ts` | Coarse-first (`level=1`) progressive paint — the client never asks for a coarse level |
-| `export-offline.spec.ts` | Complex payload in the export, and a serialized view in the export (a fully offline open now asserts — see §21.7) |
+| `export-offline.spec.ts` | *(built)* `export_notebook.py` now also writes `complex-viewer.html` (interleaved complex payload → offline representation switch) and `saved-view.html` (`view(compare=…, split=30, fps=24)` → the export opens on the serialized `ViewerState`) |
 | `frameworks.spec.ts` | All four: there is no minimal React/Vue/Angular app for the suite to serve |
 
 ## 21. Defects this suite found (and fixed)

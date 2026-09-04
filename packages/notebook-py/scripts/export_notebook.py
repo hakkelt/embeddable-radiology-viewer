@@ -102,6 +102,56 @@ def _cell(shift: float) -> str:
     )
 
 
+def _complex_volume_b64(n: int = 24) -> str:
+    """A complex64 phase ramp: magnitude a sphere, phase sweeping -pi..pi in x."""
+    grid = np.linspace(-1, 1, n)
+    zz, yy, xx = np.meshgrid(grid, grid, grid, indexing="ij")
+    mag = np.where(xx**2 + yy**2 + zz**2 < 0.5, 1.0, 0.15)
+    phase = xx * np.pi
+    vol = (mag * np.exp(1j * phase)).astype(np.complex64)
+    buf = io.BytesIO()
+    np.save(buf, vol)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _complex_cell() -> str:
+    """§21.x: the export carries the *complex* payload, so a representation
+    switch (magnitude -> phase -> ...) works offline with no kernel."""
+    return textwrap.dedent(
+        f"""
+        import base64, io
+        import numpy as np
+        from volview import view
+        cvol = np.load(io.BytesIO(base64.b64decode("{_complex_volume_b64()}")))
+        view(cvol, spacing=(1, 1, 1), layout="single", embed=True)
+        """
+    )
+
+
+def _saved_view_cell() -> str:
+    """§14.3: `view(...)` writes a serialized ViewerState into the export, so the
+    page opens on the author's layout / divider / playback rate, not the
+    defaults."""
+    return textwrap.dedent(
+        f"""
+        import base64, io
+        import numpy as np
+        from volview import view
+        vol = np.load(io.BytesIO(base64.b64decode("{_volume_b64(shift=0.0)}")))
+        cmp = np.load(io.BytesIO(base64.b64decode("{_volume_b64(shift=0.45)}")))
+        view(
+            vol,
+            spacing=(1, 1, 1),
+            layout="single",
+            compare=cmp,
+            split=30,
+            fps=24,
+            embed=True,
+        )
+        """
+    )
+
+
 def _export(cells: list[str], out: pathlib.Path) -> None:
     nb = nbformat.v4.new_notebook()
     for source in cells:
@@ -118,6 +168,8 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     _export([_cell(0.0)], out_dir / "one-viewer.html")
     _export([_cell(0.0), _cell(0.45)], out_dir / "two-viewers.html")
+    _export([_complex_cell()], out_dir / "complex-viewer.html")
+    _export([_saved_view_cell()], out_dir / "saved-view.html")
     return 0
 
 
