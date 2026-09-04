@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { probes } from "../support/probes";
-import { ViewerHandle } from "../support/viewer";
+import { installPageHelpers, ViewerHandle } from "../support/viewer";
 
 /**
  * Spec §9 — motion. The existing `phase3.spec.ts` covers the four original
@@ -247,10 +247,76 @@ test("playback under comparison moves both sides per the time policy", async ({
 		.toBe(4);
 });
 
-test.fixme("a stalled source makes playback wait rather than skip frames", async () => {
-	// Needs the controllable source of wave 4: with an inline volume every
-	// frame is already resident, so the buffering indicator never appears and
-	// there is nothing to stall. Asserted properly in `loading.spec.ts`.
+test("a stalled source makes playback wait rather than skip frames", async ({
+	page,
+}) => {
+	await installPageHelpers(page);
+	await page.goto(
+		"/examples/fixture/index.html?volume=dyn-long&layout=single&transport=slow&delay=15&gate=3",
+	);
+	await page.waitForFunction(() => window.__volview !== undefined);
+	const viewer = new ViewerHandle(page);
+	// Deliberately not `viewer.ready()`: the gate holds frames 4+ so the source
+	// never finishes loading the volume. Wait for the first frame to paint, then
+	// drive playback into the gate while the rest is still unavailable.
+	await expect
+		.poll(async () => (await viewer.stats("axial")).variance, {
+			timeout: 30_000,
+		})
+		.toBeGreaterThan(1);
+
+	const fps = viewer.root.locator('input[aria-label="Frames per second"]');
+	await fps.fill("20");
+	await fps.dispatchEvent("change");
+
+	// Frames 0–3 are available; everything past frame 3 is held by the source
+	// until we release it. Arm playback into the gate and watch from the page.
+	const stalled = await page.evaluate(
+		(ms) =>
+			new Promise<{ frames: number[]; buffered: boolean }>((resolve) => {
+				// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
+				const v = (window as any).__volview.viewers[0];
+				const tb = v.shadowRoot.querySelector("volume-toolbar");
+				tb.dispatchEvent(
+					new CustomEvent("vv-playback-toggle", {
+						detail: true,
+						bubbles: true,
+						composed: true,
+					}),
+				);
+				const seen: number[] = [];
+				let buffered = false;
+				const stop = performance.now() + ms;
+				const tick = () => {
+					const t = v.currentController?.selection?.time ?? -1;
+					if (seen[seen.length - 1] !== t) seen.push(t);
+					if (tb.shadowRoot?.querySelector('[data-role="buffering"]'))
+						buffered = true;
+					if (performance.now() >= stop) resolve({ frames: seen, buffered });
+					else requestAnimationFrame(tick);
+				};
+				requestAnimationFrame(tick);
+			}),
+		3000,
+	);
+
+	// Playback ran into the wall: the buffering indicator showed, the index
+	// climbed one frame at a time and then held — it never jumped past frame 3
+	// to a loaded-later position.
+	expect(stalled.buffered).toBe(true);
+	expect(stalled.frames.length).toBeGreaterThan(2);
+	expect(Math.max(...stalled.frames)).toBeLessThanOrEqual(4);
+	for (let i = 1; i < stalled.frames.length; i++)
+		expect(stalled.frames[i] - stalled.frames[i - 1]).toBe(1);
+
+	// Release the gate: the held frames arrive and playback resumes past 3.
+	await page.evaluate(() => {
+		// biome-ignore lint/suspicious/noExplicitAny: fixture reach-in
+		(window as any).__releaseGate();
+	});
+	await expect
+		.poll(async () => (await viewer.selection()).time, { timeout: 15_000 })
+		.toBeGreaterThan(6);
 });
 
 test("an exported frame carries the burn-in overlay", async ({ page }) => {

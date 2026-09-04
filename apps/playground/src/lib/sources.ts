@@ -35,6 +35,19 @@ function describe(req: GetSlabRequest): string {
 export interface ControllableOptions {
 	/** Milliseconds every slab request waits before it resolves. */
 	delayMs?: number;
+	/**
+	 * Max slab requests in flight at once. `1` makes the source strictly
+	 * serial, so even cornerstone's eager whole-volume streaming cannot outrun
+	 * playback — the case the stall-don't-skip assertion needs.
+	 */
+	concurrency?: number;
+	/**
+	 * Hold every slab whose `sel.time` exceeds this index until `releaseGate()`
+	 * is called. Deterministically makes far frames unavailable — the
+	 * stall-don't-skip assertion arms playback into the gate, checks it waits,
+	 * then releases.
+	 */
+	gateAboveFrame?: number;
 }
 
 /**
@@ -48,6 +61,30 @@ export class ControllableSource implements VolumeSource {
 	readonly deliversComplex: boolean;
 
 	private seq = 0;
+	private active = 0;
+	private readonly waiters: (() => void)[] = [];
+	private gateOpen = false;
+	private readonly gateWaiters: (() => void)[] = [];
+
+	/** Release every slab held by `gateAboveFrame` and stop gating. */
+	releaseGate(): void {
+		this.gateOpen = true;
+		for (const w of this.gateWaiters.splice(0)) w();
+	}
+
+	private async passGate(req: GetSlabRequest): Promise<void> {
+		const limit = this.opts.gateAboveFrame;
+		if (limit === undefined || this.gateOpen) return;
+		const time = req.sel.time;
+		if (typeof time !== "number" || time <= limit) return;
+		// A generous timeout backstops the manual release so a page that never
+		// calls `releaseGate()` (or cornerstone's own eager whole-volume load)
+		// does not hang forever.
+		await new Promise<void>((resolve) => {
+			this.gateWaiters.push(resolve);
+			setTimeout(resolve, 20_000);
+		});
+	}
 
 	constructor(
 		private readonly inner: VolumeSource,
@@ -55,6 +92,21 @@ export class ControllableSource implements VolumeSource {
 	) {
 		this.kind = inner.kind;
 		this.deliversComplex = inner.deliversComplex;
+	}
+
+	private async acquire(): Promise<void> {
+		const limit = this.opts.concurrency ?? Number.POSITIVE_INFINITY;
+		if (this.active < limit) {
+			this.active++;
+			return;
+		}
+		await new Promise<void>((resolve) => this.waiters.push(resolve));
+		this.active++;
+	}
+
+	private release(): void {
+		this.active--;
+		this.waiters.shift()?.();
 	}
 
 	getMeta(): Promise<VolumeMeta> {
@@ -65,22 +117,28 @@ export class ControllableSource implements VolumeSource {
 		const id = `${++this.seq}:${describe(req)}`;
 		recordRequest(id, tierOf(req));
 
-		const delay = this.opts.delayMs ?? 0;
-		if (delay > 0) {
-			await new Promise<void>((resolve, reject) => {
-				const timer = setTimeout(resolve, delay);
-				req.signal?.addEventListener("abort", () => {
-					clearTimeout(timer);
-					markRequestAborted(id);
-					reject(new DOMException("Aborted", "AbortError"));
+		await this.passGate(req);
+		await this.acquire();
+		try {
+			const delay = this.opts.delayMs ?? 0;
+			if (delay > 0) {
+				await new Promise<void>((resolve, reject) => {
+					const timer = setTimeout(resolve, delay);
+					req.signal?.addEventListener("abort", () => {
+						clearTimeout(timer);
+						markRequestAborted(id);
+						reject(new DOMException("Aborted", "AbortError"));
+					});
 				});
-			});
-		} else if (req.signal?.aborted) {
-			markRequestAborted(id);
-			throw new DOMException("Aborted", "AbortError");
-		}
+			} else if (req.signal?.aborted) {
+				markRequestAborted(id);
+				throw new DOMException("Aborted", "AbortError");
+			}
 
-		return this.inner.getSlab(req);
+			return await this.inner.getSlab(req);
+		} finally {
+			this.release();
+		}
 	}
 }
 

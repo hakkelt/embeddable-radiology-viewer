@@ -853,14 +853,30 @@ export class VolumeViewerElement extends HTMLElement {
 			return;
 		}
 		if (active) {
-			this.driver.load(this.buildAxisTrack(timeAxis.name), {
+			const axisName = timeAxis.name;
+			// Stall-don't-skip (spec §9): the clock may not step onto a frame whose
+			// slices are not resident yet. It holds instead, and we warm that frame.
+			this.driver.canAdvanceTo = (frame) => {
+				const c = this.controller;
+				if (!c?.isDynamic) return true;
+				return c.isSelectionResident({ ...c.selection, [axisName]: frame });
+			};
+			this.driver.onStall = (frame) => {
+				this.toolbar.buffering = true;
+				const c = this.controller;
+				if (c?.isDynamic)
+					c.prefetchSelections([{ ...c.selection, [axisName]: frame }]);
+			};
+			this.driver.load(this.buildAxisTrack(axisName), {
 				fps: this.toolbar.fps,
 				loop: this.toolbar.loop,
 			});
-			this.driver.seek(this.controller.selection[timeAxis.name] ?? 0);
+			this.driver.seek(this.controller.selection[axisName] ?? 0);
 			this.driver.play();
 		} else {
 			this.driver.pause();
+			this.driver.canAdvanceTo = null;
+			this.driver.onStall = null;
 			this.toolbar.buffering = false;
 		}
 		this.toolbar.playing = this.driver.playing;

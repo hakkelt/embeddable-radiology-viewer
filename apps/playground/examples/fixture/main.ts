@@ -189,8 +189,20 @@ function sourceFor(name: FixtureName): VolumeSource {
 				deliversComplex: remote === "raw",
 			});
 		}
-		case "slow":
-			return new ControllableSource(fixtureSource(name), { delayMs });
+		case "slow": {
+			const concurrency = Number(params.get("concurrency") ?? 0) || undefined;
+			const gateRaw = params.get("gate");
+			const gateAboveFrame = gateRaw === null ? undefined : Number(gateRaw);
+			const src = new ControllableSource(fixtureSource(name), {
+				delayMs,
+				concurrency,
+				gateAboveFrame,
+			});
+			if (gateAboveFrame !== undefined)
+				(window as unknown as Record<string, unknown>).__releaseGate = () =>
+					src.releaseGate();
+			return src;
+		}
 		default:
 			return fixtureSource(name);
 	}
