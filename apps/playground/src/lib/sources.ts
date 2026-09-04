@@ -29,7 +29,7 @@ function describe(req: GetSlabRequest): string {
 		.sort()
 		.join(",");
 	const z = req.z === undefined ? "all" : String(req.z);
-	return `${sel || "-"}|z=${z}|${req.repr ?? "magnitude"}`;
+	return `${sel || "-"}|z=${z}|${req.repr ?? "magnitude"}|level=${req.level ?? 0}`;
 }
 
 export interface ControllableOptions {
@@ -59,6 +59,7 @@ export interface ControllableOptions {
 export class ControllableSource implements VolumeSource {
 	readonly kind: VolumeSource["kind"];
 	readonly deliversComplex: boolean;
+	readonly pyramidLevels?: number;
 
 	private seq = 0;
 	private active = 0;
@@ -92,6 +93,7 @@ export class ControllableSource implements VolumeSource {
 	) {
 		this.kind = inner.kind;
 		this.deliversComplex = inner.deliversComplex;
+		this.pyramidLevels = inner.pyramidLevels;
 	}
 
 	private async acquire(): Promise<void> {

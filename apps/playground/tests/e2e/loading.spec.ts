@@ -156,8 +156,42 @@ test("removing the element mid-load cancels cleanly", async ({ page }) => {
 	expect(errors).toEqual([]);
 });
 
-test.fixme("a coarse level paints before the full-resolution slab", async () => {
-	// `HttpSource` sends `level`, and the backend serves a 2**level pyramid, but
-	// nothing in the viewer asks for a coarse level first — there is no
-	// progressive path to observe yet (spec §13).
+test("a coarse level paints before the full-resolution slab", async ({
+	page,
+}) => {
+	// The backend serves a 2**level pyramid; `?pyramid=1` opts the volume into
+	// coarse-first loading and `delay` makes the ordering observable.
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "single",
+		transport: "http",
+		remote: "ct",
+		pyramid: "1",
+		delay: "300",
+	});
+
+	// The viewer is interactive…
+	expect((await viewer.stats("axial")).variance).toBeGreaterThan(1);
+
+	const log = await probes.requestLog(page);
+	expect(log.length).toBeGreaterThan(0);
+	// …the very first request was for a decimated level, ahead of full res…
+	expect(log[0].id).toContain("level=1");
+	const firstFull = log.find((r) => r.id.includes("level=0"));
+	expect(firstFull).toBeTruthy();
+	expect(firstFull!.t).toBeGreaterThan(log[0].t);
+
+	// …and the viewport ends up pointed at the full-resolution build.
+	await expect
+		.poll(
+			async () =>
+				page.evaluate(
+					() =>
+						// biome-ignore lint/suspicious/noExplicitAny: controller reach-in
+						(window as any).__volview.viewers[0].currentController
+							.activeVolumeId as string,
+				),
+			{ timeout: 20_000 },
+		)
+		.not.toContain("__L1");
 });

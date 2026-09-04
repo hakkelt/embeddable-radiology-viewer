@@ -185,9 +185,12 @@ function sourceFor(name: FixtureName): VolumeSource {
 		case "http": {
 			const base = params.get("base") ?? "http://127.0.0.1:8199";
 			const remote = params.get("remote") ?? "ct";
-			return new HttpSource(base, remote, {
+			const http = new HttpSource(base, remote, {
 				deliversComplex: remote === "raw",
+				// `?pyramid=1` opts the backend volume into coarse-first loading.
+				pyramidLevels: params.get("pyramid") === "1" ? 3 : undefined,
 			});
+			return delayMs > 0 ? new ControllableSource(http, { delayMs }) : http;
 		}
 		case "slow": {
 			const concurrency = Number(params.get("concurrency") ?? 0) || undefined;

@@ -42,6 +42,8 @@ export interface HttpSourceOptions {
 	fetchInit?: RequestInit;
 	/** Test seam; defaults to the global `fetch`. */
 	fetchImpl?: typeof fetch;
+	/** Resolution pyramid levels the backend serves (see `VolumeSource.pyramidLevels`). */
+	pyramidLevels?: number;
 }
 
 /**
@@ -62,6 +64,7 @@ export interface HttpSourceOptions {
 export class HttpSource implements VolumeSource {
 	readonly kind = "http";
 	readonly deliversComplex: boolean;
+	readonly pyramidLevels?: number;
 
 	private readonly base: string;
 	private readonly volumeId: string;
@@ -75,6 +78,7 @@ export class HttpSource implements VolumeSource {
 		this.base = baseUrl.replace(/\/$/, "");
 		this.volumeId = encodeURIComponent(volumeId);
 		this.deliversComplex = opts.deliversComplex;
+		this.pyramidLevels = opts.pyramidLevels;
 		this.fetchImpl = opts.fetchImpl ?? globalThis.fetch.bind(globalThis);
 		this.fetchInit = opts.fetchInit ?? {};
 	}
