@@ -392,7 +392,7 @@ Snapshots are per-project (GPU-dependent) and only ever updated deliberately.
 | 2 | `render-correctness`, `shadow-dom`, `toolbar`, `signal`, `dimensions` | **done** |
 | 3 | `compare`, `motion`, `three-d`, `state` | **done** |
 | 4 | `loading`, `http-backend`, `transport-parity` | **done** — the FastAPI backend runs as a second `webServer` on :8199 |
-| 5 | `export-offline`, `a11y`, `visual` | **done** (`visual` is `@gpu`, so its snapshots are still unwritten); `frameworks` blocked on the example apps |
+| 5 | `export-offline`, `a11y`, `visual` | **done** (`visual` is `@gpu`, so its snapshots are still unwritten); `frameworks` React + Vue done, Angular + SSR deliberately `fixme` (see §20) |
 
 ### What the harness actually looks like
 
@@ -467,7 +467,7 @@ are not silently missing: they turn red the day the feature lands and the marker
 | `state.spec.ts` | *(built)* `<volume-viewer>` keeps a `ViewerState` history off the coalesced `emitState`; `undo()`/`redo()`/`canUndo`/`canRedo` walk it and replay via a silent `applyState` |
 | `loading.spec.ts` | *(built)* coarse-first progressive paint: `VolumeSource.pyramidLevels`; the static path paints `level=1` then `refineStaticVolume` swaps in `level=0` via `VolumeController.onVolumeRefined`; fixture `?transport=http&pyramid=1&delay=` |
 | `export-offline.spec.ts` | *(built)* `export_notebook.py` now also writes `complex-viewer.html` (interleaved complex payload → offline representation switch) and `saved-view.html` (`view(compare=…, split=30, fps=24)` → the export opens on the serialized `ViewerState`) |
-| `frameworks.spec.ts` | All four: there is no minimal React/Vue/Angular app for the suite to serve |
+| `frameworks.spec.ts` | *(React + Vue built)* `examples/framework-{react,vue}/` are served by the playground Vite server (`@vitejs/plugin-{react,vue}`); the React and Vue specs are real + green. **Angular** stays `fixme`: Angular 19's compiler-cli refuses TypeScript ≥ 5.9 (repo is on 5.9.3). **SSR** stays `fixme`: the adapters `import "@volview/ui"` at module load, which calls `customElements.define` — needs deferred registration to be SSR-safe. |
 
 ## 21. Defects this suite found (and fixed)
 
