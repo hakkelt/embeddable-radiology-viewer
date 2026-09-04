@@ -115,6 +115,38 @@ function makeViewer(id: string): VolumeViewerElement {
 		hosts.appendChild(el);
 	}
 	if (layouts !== null) el.setLayouts(layouts.split(",") as LayoutPreset[]);
+
+	// Spec §10 toolbar configuration surface, driven by query params so a spec
+	// varies it without a new page.
+	//   ?toolbarpos=top  ?toolbarautohide=1
+	//   ?toolbargroups=manipulation,output   (allow-list; others removed)
+	//   ?toolbarextra=1  (adds one host button, shortcut "x", counting clicks)
+	const toolbarPos = params.get("toolbarpos");
+	const toolbarGroups = params.get("toolbargroups");
+	const options: Parameters<VolumeViewerElement["configureToolbar"]>[0] = {};
+	if (toolbarPos === "top" || toolbarPos === "bottom")
+		options.position = toolbarPos;
+	if (params.get("toolbarautohide") === "1") options.autoHide = true;
+	if (toolbarGroups !== null)
+		options.groups = toolbarGroups.split(",").filter(Boolean) as NonNullable<
+			typeof options.groups
+		>;
+	if (params.get("toolbarextra") === "1") {
+		const w = window as unknown as Record<string, unknown>;
+		w.__hostExtraClicks = 0;
+		options.extra = [
+			{
+				id: "host-x",
+				label: "Host X",
+				title: "Host action",
+				key: "x",
+				onClick: () => {
+					w.__hostExtraClicks = (w.__hostExtraClicks as number) + 1;
+				},
+			},
+		];
+	}
+	if (Object.keys(options).length > 0) el.configureToolbar(options);
 	return el;
 }
 
