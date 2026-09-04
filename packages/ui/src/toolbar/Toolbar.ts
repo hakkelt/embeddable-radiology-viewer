@@ -170,6 +170,41 @@ export class VolumeToolbar extends LitElement {
       align-items: center;
       gap: 6px;
     }
+    /* Spec §10: many named axes collapse into a popover so the later groups
+       stay on screen. The panel is absolutely positioned so an open popover
+       never widens the bar. */
+    .dim-popover {
+      position: relative;
+    }
+    .dim-popover > summary {
+      list-style: none;
+      cursor: pointer;
+      user-select: none;
+    }
+    .dim-popover > summary::-webkit-details-marker {
+      display: none;
+    }
+    .dim-popover[open] > summary {
+      font-weight: 700;
+    }
+    .dim-panel {
+      position: absolute;
+      bottom: calc(100% + 8px);
+      left: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: color-mix(in srgb, canvas 92%, transparent);
+      backdrop-filter: blur(6px);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+      z-index: 1;
+    }
+    :host([position='top']) .dim-panel {
+      bottom: auto;
+      top: calc(100% + 8px);
+    }
     button {
       font: inherit;
       cursor: pointer;
@@ -807,50 +842,74 @@ export class VolumeToolbar extends LitElement {
     `;
 	}
 
+	/** One axis selector. Shared by the inline row and the overflow popover. */
+	private renderAxisSelector(
+		axis: ReturnType<typeof planDimensions>["selectors"][number],
+	) {
+		const value = this.selection[axis.name] ?? 0;
+		const labelText = axis.labels?.[value]
+			? `${axis.name} ${value} · ${axis.labels[value]}${axis.unit ? ` ${axis.unit}` : ""}`
+			: axis.name;
+		return html`
+      <label title=${labelText} data-axis=${axis.name}>
+        <span>${axis.name}</span>
+        <input
+          type="number"
+          data-axis=${axis.name}
+          aria-label=${labelText}
+          aria-invalid=${this.invalidAxes.has(axis.name) ? "true" : "false"}
+          min="0"
+          max=${axis.size - 1}
+          .value=${String(value)}
+          @change=${(e: Event) => {
+						const input = e.target as HTMLInputElement;
+						const raw = Number(input.value);
+						if (!Number.isInteger(raw) || raw < 0 || raw > axis.size - 1) {
+							this.invalidAxes = new Set(this.invalidAxes).add(axis.name);
+							this.requestUpdate();
+							return;
+						}
+						if (this.invalidAxes.has(axis.name)) {
+							this.invalidAxes = new Set(this.invalidAxes);
+							this.invalidAxes.delete(axis.name);
+						}
+						this.emitSelectionChange(axis.name, raw);
+					}}
+        />
+        <span>/ ${axis.size - 1}</span>
+      </label>
+    `;
+	}
+
+	/** Above this many axis selectors the Dimensions group becomes a popover. */
+	private static readonly DIM_INLINE_LIMIT = 4;
+
 	private renderDimensionsGroup(
 		selectors: ReturnType<typeof planDimensions>["selectors"],
 	) {
+		const overflow = selectors.length > VolumeToolbar.DIM_INLINE_LIMIT;
+		if (!overflow) {
+			return html`
+      <div class="group" data-group="dimensions">
+        ${selectors.map((axis) => this.renderAxisSelector(axis))}
+      </div>
+    `;
+		}
+		const invalid = selectors.some((a) => this.invalidAxes.has(a.name));
 		return html`
       <div class="group" data-group="dimensions">
-        ${selectors.map((axis) => {
-					const value = this.selection[axis.name] ?? 0;
-					const labelText = axis.labels?.[value]
-						? `${axis.name} ${value} · ${axis.labels[value]}${axis.unit ? ` ${axis.unit}` : ""}`
-						: axis.name;
-					return html`
-            <label title=${labelText} data-axis=${axis.name}>
-              <span>${axis.name}</span>
-              <input
-                type="number"
-                data-axis=${axis.name}
-                aria-label=${labelText}
-                aria-invalid=${this.invalidAxes.has(axis.name) ? "true" : "false"}
-                min="0"
-                max=${axis.size - 1}
-                .value=${String(value)}
-                @change=${(e: Event) => {
-									const input = e.target as HTMLInputElement;
-									const raw = Number(input.value);
-									if (
-										!Number.isInteger(raw) ||
-										raw < 0 ||
-										raw > axis.size - 1
-									) {
-										this.invalidAxes = new Set(this.invalidAxes).add(axis.name);
-										this.requestUpdate();
-										return;
-									}
-									if (this.invalidAxes.has(axis.name)) {
-										this.invalidAxes = new Set(this.invalidAxes);
-										this.invalidAxes.delete(axis.name);
-									}
-									this.emitSelectionChange(axis.name, raw);
-								}}
-              />
-              <span>/ ${axis.size - 1}</span>
-            </label>
-          `;
-				})}
+        <details class="dim-popover" data-role="dimensions-popover">
+          <summary
+            aria-label=${`Dimensions (${selectors.length} axes)`}
+            aria-invalid=${invalid ? "true" : "false"}
+            title="Named axes"
+          >
+            ⋯ ${selectors.length} axes
+          </summary>
+          <div class="dim-panel" role="group" aria-label="Named axes">
+            ${selectors.map((axis) => this.renderAxisSelector(axis))}
+          </div>
+        </details>
       </div>
     `;
 	}
