@@ -214,24 +214,31 @@ export class VolumeController {
 
 	// ─── Static (extra: []) path ────────────────────────────────────────────
 
-	private async buildStaticVolume(repr: Representation): Promise<string> {
-		const cached = this.volumeIds.get(repr);
-		if (cached) return cached;
+	/**
+	 * Fired when a coarse-first static volume has been replaced by its
+	 * full-resolution build. The host re-points its viewport at the new id.
+	 */
+	onVolumeRefined: ((volumeId: string) => void) | null = null;
 
-		// The one volume the viewer is about to display: tier 1.
-		const raw = (await this.source.getSlab({ sel: {}, priority: 0 })) as
-			| Float32Array
-			| Uint8Array
-			| Int16Array
-			| Uint16Array;
-		const scalarData = await this.projectIfNeeded(raw, repr);
+	/** The coarse pyramid level to paint first, or 0 for "go straight to full res". */
+	private coarseLevel(): number {
+		const n = this.source.pyramidLevels;
+		return typeof n === "number" && n > 1 ? 1 : 0;
+	}
 
-		const volumeId = `${this.instanceId}__static__${repr}`;
+	private makeStaticVolume(
+		volumeId: string,
+		scalarData: ArrayBufferView,
+		level: number,
+	): void {
+		const step = 2 ** level;
+		const dims = this.meta.dims.map((d) => Math.ceil(d / step));
+		const spacing = this.meta.spacing.map((s) => s * step);
 		const volume = volumeLoader.createLocalVolume(volumeId, {
 			scalarData: scalarData as never,
 			metadata: buildMetadata(this.meta),
-			dimensions: this.meta.dims as unknown as CsPoint3,
-			spacing: this.meta.spacing as unknown as CsPoint3,
+			dimensions: dims as unknown as CsPoint3,
+			spacing: spacing as unknown as CsPoint3,
 			origin: (this.meta.origin ?? [0, 0, 0]) as unknown as CsPoint3,
 			direction: (this.meta.direction ?? DEFAULT_DIRECTION) as unknown as Mat3,
 		});
@@ -241,8 +248,64 @@ export class VolumeController {
 		// the streaming path gets for free as slices arrive. Without this the
 		// whole zero-config case (`extra: []`) shows an empty viewport.
 		volume.invalidate();
-		this.volumeIds.set(repr, volumeId);
-		return volumeId;
+	}
+
+	private async buildStaticVolume(repr: Representation): Promise<string> {
+		const cached = this.volumeIds.get(repr);
+		if (cached) return cached;
+
+		const coarse = this.coarseLevel();
+		const level0Id = `${this.instanceId}__static__${repr}`;
+
+		if (coarse > 0) {
+			// Progressive (spec §13): paint a decimated level immediately, then
+			// fetch full resolution and swap the viewport onto it.
+			const coarseId = `${level0Id}__L${coarse}`;
+			const coarseRaw = (await this.source.getSlab({
+				sel: {},
+				priority: 0,
+				level: coarse,
+			})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
+			this.makeStaticVolume(
+				coarseId,
+				await this.projectIfNeeded(coarseRaw, repr),
+				coarse,
+			);
+			this.volumeIds.set(repr, coarseId);
+			void this.refineStaticVolume(repr, level0Id);
+			return coarseId;
+		}
+
+		// The one volume the viewer is about to display: tier 1.
+		const raw = (await this.source.getSlab({ sel: {}, priority: 0 })) as
+			| Float32Array
+			| Uint8Array
+			| Int16Array
+			| Uint16Array;
+		this.makeStaticVolume(level0Id, await this.projectIfNeeded(raw, repr), 0);
+		this.volumeIds.set(repr, level0Id);
+		return level0Id;
+	}
+
+	private async refineStaticVolume(
+		repr: Representation,
+		level0Id: string,
+	): Promise<void> {
+		try {
+			const raw = (await this.source.getSlab({
+				sel: {},
+				priority: 1,
+				level: 0,
+			})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
+			// A representation switch (or teardown) may have moved on while the
+			// full-resolution slab was in flight.
+			if (this.currentRepr !== repr) return;
+			this.makeStaticVolume(level0Id, await this.projectIfNeeded(raw, repr), 0);
+			this.volumeIds.set(repr, level0Id);
+			this.onVolumeRefined?.(level0Id);
+		} catch {
+			// The coarse level stays on screen; a failed refine is not fatal.
+		}
 	}
 
 	// ─── Dynamic (extra.length > 0) path ────────────────────────────────────

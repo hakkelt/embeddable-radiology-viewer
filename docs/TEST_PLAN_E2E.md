@@ -465,7 +465,7 @@ are not silently missing: they turn red the day the feature lands and the marker
 | `motion.spec.ts` | Stall-don't-skip buffering (needs a throttled source in the dynamic path). *(built)* export burn-in overlay: `FrameComposer.compose(layers, overlay?)` stamps a bottom-left plate; `<volume-viewer>.configureExport({burnIn})` + `getComposedFrame()`; fixture `?burnin=1` |
 | `three-d.spec.ts` | *(built)* draggable SVG opacity transfer graph in the 3D group (`data-role="opacity-graph"` / `opacity-point`); `Block.setVolume3dOpacityCurve`, `ViewerState.opacityCurve` normalised `[x,y]` points |
 | `state.spec.ts` | *(built)* `<volume-viewer>` keeps a `ViewerState` history off the coalesced `emitState`; `undo()`/`redo()`/`canUndo`/`canRedo` walk it and replay via a silent `applyState` |
-| `loading.spec.ts` | Coarse-first (`level=1`) progressive paint — the client never asks for a coarse level |
+| `loading.spec.ts` | *(built)* coarse-first progressive paint: `VolumeSource.pyramidLevels`; the static path paints `level=1` then `refineStaticVolume` swaps in `level=0` via `VolumeController.onVolumeRefined`; fixture `?transport=http&pyramid=1&delay=` |
 | `export-offline.spec.ts` | *(built)* `export_notebook.py` now also writes `complex-viewer.html` (interleaved complex payload → offline representation switch) and `saved-view.html` (`view(compare=…, split=30, fps=24)` → the export opens on the serialized `ViewerState`) |
 | `frameworks.spec.ts` | All four: there is no minimal React/Vue/Angular app for the suite to serve |
 

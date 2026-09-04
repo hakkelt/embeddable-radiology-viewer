@@ -28,6 +28,13 @@ export interface VolumeSource {
 	 * `repr` and returns the projection already applied.
 	 */
 	readonly deliversComplex: boolean;
+	/**
+	 * Number of resolution pyramid levels the source can serve (level 0 is full
+	 * resolution, level L is decimated by `2**L`). Absent or `<= 1` means no
+	 * pyramid: the viewer always asks for full resolution. When set, the static
+	 * path paints a coarse level first, then refines (spec §13).
+	 */
+	readonly pyramidLevels?: number;
 
 	getMeta(): Promise<VolumeMeta>;
 

@@ -602,6 +602,17 @@ export class VolumeViewerElement extends HTMLElement {
 
 		this.controller?.destroy();
 		this.controller = await VolumeController.create(source);
+		// Progressive load (spec §13): when the controller paints a coarse
+		// pyramid level first, re-point the viewport at the full-resolution
+		// build once it lands.
+		this.controller.onVolumeRefined = (volumeId) => {
+			const voi = this.controller?.voiRange;
+			if (!voi) return;
+			void this.block.setVolume(volumeId, voi).then(() => {
+				this.block.setNearestInterpolation();
+				this.block.getRenderingEngine().render();
+			});
+		};
 
 		this.toolBinding.setupToolGroups(this.block.getCells(), this.toolConfig);
 		await this.block.setVolume(
