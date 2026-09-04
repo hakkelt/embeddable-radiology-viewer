@@ -1,4 +1,6 @@
 import { resolve } from "node:path";
+import react from "@vitejs/plugin-react";
+import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
 const spike = (name: string) =>
@@ -10,6 +12,23 @@ export default defineConfig({
 	server: { port: 5180, strictPort: true },
 	preview: { port: 4173, strictPort: true },
 	worker: { format: "es" },
+	// The framework example apps (spec §11 / §15). React and Vue transform only
+	// their own files.
+	plugins: [
+		react({ include: "**/examples/framework-react/**/*.{ts,tsx}" }),
+		vue(),
+	],
+	resolve: {
+		alias: {
+			// Runtime template compilation for the Vue example's raw
+			// `<volume-viewer>` (exercises `compilerOptions.isCustomElement`).
+			vue: "vue/dist/vue.esm-bundler.js",
+		},
+	},
+	define: {
+		"process.env.NODE_ENV": JSON.stringify("development"),
+		ngDevMode: "false",
+	},
 	build: {
 		target: "es2022",
 		rollupOptions: {
@@ -33,6 +52,8 @@ export default defineConfig({
 				phase3Orbit: example("phase3-orbit"),
 				phase5Notebook: example("phase5-notebook"),
 				phase6Server: example("phase6-server"),
+				frameworkReact: example("framework-react"),
+				frameworkVue: example("framework-vue"),
 			},
 		},
 	},

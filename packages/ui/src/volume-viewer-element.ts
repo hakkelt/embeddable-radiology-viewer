@@ -1269,7 +1269,10 @@ export class VolumeViewerElement extends HTMLElement {
 		const current = this.history[this.historyIndex];
 		if (current && JSON.stringify(current) === JSON.stringify(state)) return;
 		this.history.splice(this.historyIndex + 1);
-		this.history.push(structuredClone(state));
+		// A plain JSON clone: ViewerState is JSON by definition (it is the
+		// StateCodec input), and it survives a caller that hands us reactive
+		// proxies (Vue) or other non-structured-cloneable wrappers.
+		this.history.push(JSON.parse(JSON.stringify(state)) as ViewerState);
 		if (this.history.length > VolumeViewerElement.HISTORY_LIMIT)
 			this.history.shift();
 		this.historyIndex = this.history.length - 1;
@@ -1300,7 +1303,9 @@ export class VolumeViewerElement extends HTMLElement {
 	private async replayHistory(): Promise<void> {
 		const target = this.history[this.historyIndex];
 		if (!target) return;
-		await this.applyState(structuredClone(target), { silent: true });
+		await this.applyState(JSON.parse(JSON.stringify(target)) as ViewerState, {
+			silent: true,
+		});
 	}
 
 	get currentController(): VolumeController | null {
