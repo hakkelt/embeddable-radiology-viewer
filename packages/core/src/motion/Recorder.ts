@@ -47,7 +47,12 @@ export class FrameComposer {
 		this.ctx = ctx;
 	}
 
-	compose(layers: CanvasLayer[]): void {
+	/**
+	 * Compose `layers`, then — if `overlay` is a non-empty string — burn it into
+	 * the bottom-left corner (spec §9). The text sits on a translucent plate so
+	 * it stays legible over any slice, and it is drawn last so nothing covers it.
+	 */
+	compose(layers: CanvasLayer[], overlay?: string): void {
 		const { ctx } = this;
 		ctx.save();
 		ctx.globalCompositeOperation = "source-over";
@@ -79,6 +84,29 @@ export class FrameComposer {
 			}
 			ctx.restore();
 		}
+		if (overlay?.trim()) this.drawOverlay(overlay.trim());
+		ctx.restore();
+	}
+
+	/** The burn-in plate + text, bottom-left, sized to the frame. */
+	private drawOverlay(text: string): void {
+		const { ctx } = this;
+		const h = this.canvas.height;
+		const fontPx = Math.max(11, Math.round(h * 0.028));
+		const pad = Math.round(fontPx * 0.5);
+		const margin = Math.round(fontPx * 0.8);
+		ctx.save();
+		ctx.font = `${fontPx}px system-ui, -apple-system, Segoe UI, sans-serif`;
+		ctx.textBaseline = "alphabetic";
+		const metrics = ctx.measureText(text);
+		const boxW = Math.ceil(metrics.width) + pad * 2;
+		const boxH = fontPx + pad * 2;
+		const x = margin;
+		const y = h - margin - boxH;
+		ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+		ctx.fillRect(x, y, boxW, boxH);
+		ctx.fillStyle = "#fff";
+		ctx.fillText(text, x + pad, y + pad + fontPx * 0.82);
 		ctx.restore();
 	}
 
@@ -105,6 +133,8 @@ export interface RecordOptions {
 	settleFrames?: number;
 	onProgress?: (done: number, total: number) => void;
 	signal?: AbortSignal;
+	/** Burn-in text for frame `i` (spec §9). Empty / undefined draws nothing. */
+	overlayFor?: (frame: number) => string | undefined;
 }
 
 /**
@@ -145,7 +175,7 @@ export async function recordApng(
 		if (aborted(opts.signal)) throw new DOMException("aborted", "AbortError");
 		await track.seek(i);
 		await settle(opts.settleFrames ?? 2);
-		composer.compose(layersFor(i));
+		composer.compose(layersFor(i), opts.overlayFor?.(i));
 		frames.push({
 			data: composer.rgba(),
 			width: composer.width,
@@ -203,7 +233,7 @@ export async function recordWebm(
 			if (aborted(opts.signal)) break;
 			await track.seek(i);
 			await settle(opts.settleFrames ?? 2);
-			composer.compose(layersFor(i));
+			composer.compose(layersFor(i), opts.overlayFor?.(i));
 			videoTrack.requestFrame?.();
 			opts.onProgress?.(i + 1, total);
 			await new Promise((r) => setTimeout(r, frameMs));

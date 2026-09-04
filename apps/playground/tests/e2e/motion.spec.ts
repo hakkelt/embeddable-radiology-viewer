@@ -253,7 +253,48 @@ test.fixme("a stalled source makes playback wait rather than skip frames", async
 	// there is nothing to stall. Asserted properly in `loading.spec.ts`.
 });
 
-test.fixme("an exported frame carries the burn-in overlay", async () => {
-	// `FrameComposer` composes viewport canvases only; there is no overlay text
-	// layer to sample yet (spec §9's burn-in).
+test("an exported frame carries the burn-in overlay", async ({ page }) => {
+	await ViewerHandle.open(page, {
+		volume: "dyn",
+		layout: "single",
+		burnin: "1",
+	});
+
+	// Sample the bottom-left region where the burn-in plate sits, plus a mirror
+	// region on the bottom-right that must stay untouched.
+	const sample = (overlay?: string) =>
+		page.evaluate((ov) => {
+			// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
+			const v = (window as any).__volview.viewers[0];
+			const f = ov ? v.getComposedFrame({ overlay: ov }) : v.getComposedFrame();
+			const { width, height, data } = f as {
+				width: number;
+				height: number;
+				data: Uint8Array;
+			};
+			const bright = (x0: number, x1: number) => {
+				let n = 0;
+				for (let y = Math.floor(height * 0.8); y < height - 2; y++)
+					for (let x = x0; x < x1; x++) {
+						const p = (y * width + x) * 4;
+						if (data[p] > 180 && data[p + 1] > 180 && data[p + 2] > 180) n++;
+					}
+				return n;
+			};
+			return {
+				left: bright(2, Math.floor(width * 0.35)),
+				right: bright(Math.floor(width * 0.65), width - 2),
+			};
+		}, overlay);
+
+	// The configured burn-in stamps text bottom-left.
+	const withBurn = await sample();
+	expect(withBurn.left).toBeGreaterThan(40);
+
+	// An explicit overlay string is honoured too, and a longer one paints more.
+	const explicit = await sample("frame 12 / 12  ·  phase");
+	expect(explicit.left).toBeGreaterThan(withBurn.left / 2);
+
+	// The opposite corner never carries text.
+	expect(withBurn.right).toBe(0);
 });

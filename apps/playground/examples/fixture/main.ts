@@ -147,6 +147,9 @@ function makeViewer(id: string): VolumeViewerElement {
 		];
 	}
 	if (Object.keys(options).length > 0) el.configureToolbar(options);
+
+	// `?burnin=1` — stamp the burn-in overlay onto exported frames (spec §9).
+	if (params.get("burnin") === "1") el.configureExport({ burnIn: true });
 	return el;
 }
 

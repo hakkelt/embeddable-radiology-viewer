@@ -112,6 +112,9 @@ export class VolumeViewerElement extends HTMLElement {
 	private historyIndex = -1;
 	private static readonly HISTORY_LIMIT = 200;
 
+	/** Burn-in overlay on exported frames (spec §9). Off by default. */
+	private exportBurnIn = false;
+
 	// ─── Host toolbar configuration (spec §10) ───────────────────────────────
 	private extraButtons: (ToolbarExtraButton & { onClick?: () => void })[] = [];
 
@@ -492,10 +495,77 @@ export class VolumeViewerElement extends HTMLElement {
 			stageRect.width * scale,
 			stageRect.height * scale,
 		);
-		composer.compose(this.composeLayers(stageRect, scale));
+		composer.compose(
+			this.composeLayers(stageRect, scale),
+			this.exportBurnIn ? this.burnInText() : undefined,
+		);
 		const blob = await composer.toBlob("image/png");
 		if (blob) this.downloadBlob(blob, `volview-${Date.now()}.png`);
 		return blob;
+	}
+
+	/** Host control over what an export contains beyond the pixels (spec §9). */
+	configureExport(opts: { burnIn?: boolean }): void {
+		if (typeof opts.burnIn === "boolean") this.exportBurnIn = opts.burnIn;
+	}
+
+	/**
+	 * The burn-in string for a given export frame: the swept axis position (or
+	 * the track kind), plus the representation when the volume is complex.
+	 * `undefined` when there is nothing worth stamping.
+	 */
+	private burnInText(
+		frame?: number,
+		track?: AnimationTrack,
+	): string | undefined {
+		const parts: string[] = [];
+		if (track?.kind === "axis") {
+			const dim = this.controller?.meta.extra.find(
+				(d) => d.name === track.name,
+			);
+			parts.push(
+				dim
+					? `${track.name} ${(frame ?? 0) + 1}/${dim.size}`
+					: `frame ${(frame ?? 0) + 1}`,
+			);
+		} else if (track) {
+			parts.push(track.kind);
+		} else if (this.controller?.isDynamic) {
+			const sel = this.controller.selection;
+			const name = Object.keys(sel)[0];
+			if (name) parts.push(`${name} ${(sel[name] ?? 0) + 1}`);
+		}
+		if (this.controller?.meta.dtype.startsWith("complex"))
+			parts.push(this.controller.representation);
+		return parts.length ? parts.join("  ·  ") : "VolView";
+	}
+
+	/**
+	 * A freshly composed frame's RGBA — every viewport canvas, clipped by the
+	 * divider, exactly as an export composes it. `overlay` (or the configured
+	 * burn-in) is stamped in. Host-facing: lets an embedder grab the pixels
+	 * without going through a download.
+	 */
+	getComposedFrame(opts: { overlay?: string } = {}): {
+		width: number;
+		height: number;
+		data: Uint8Array;
+	} | null {
+		if (!this.controller) return null;
+		const stageRect = this.stage.getBoundingClientRect();
+		const scale = window.devicePixelRatio || 1;
+		const composer = new FrameComposer(
+			stageRect.width * scale,
+			stageRect.height * scale,
+		);
+		const overlay =
+			opts.overlay ?? (this.exportBurnIn ? this.burnInText() : undefined);
+		composer.compose(this.composeLayers(stageRect, scale), overlay);
+		return {
+			width: composer.width,
+			height: composer.height,
+			data: composer.rgba(),
+		};
 	}
 
 	setToolConfig(config: ToolConfig | "default"): void {
@@ -983,6 +1053,9 @@ export class VolumeViewerElement extends HTMLElement {
 				onProgress: (done: number, total: number) => {
 					this.toolbar.recordProgress = (done / total) * 100;
 				},
+				overlayFor: this.exportBurnIn
+					? (frame: number) => this.burnInText(frame, detail.track)
+					: undefined,
 			};
 
 			let blob: Blob;
