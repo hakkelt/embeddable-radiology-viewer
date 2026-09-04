@@ -51,6 +51,14 @@ export class AnimationDriver {
 	onFrame: ((frame: number, length: number) => void) | null = null;
 	/** Fired when playback stops for any reason, including a `once` sweep finishing. */
 	onStop: (() => void) | null = null;
+	/**
+	 * Optional residency gate (spec §9 stall-don't-skip). When it returns false
+	 * for the frame the clock wants to show next, the driver holds the current
+	 * frame — it never jumps past an unloaded position — and fires `onStall`.
+	 */
+	canAdvanceTo: ((frame: number) => boolean) | null = null;
+	/** Fired on each tick the gate blocks advancing; the arg is the awaited frame. */
+	onStall: ((frame: number) => void) | null = null;
 
 	constructor(private readonly clock: DriverClock = defaultClock()) {}
 
@@ -122,6 +130,7 @@ export class AnimationDriver {
 			return;
 		}
 		let next = this._frame + this.dir;
+		let dir = this.dir;
 		switch (this.cfg.loop) {
 			case "wrap":
 				next = wrapFrame(next, len);
@@ -129,10 +138,10 @@ export class AnimationDriver {
 			case "pingpong":
 				if (next >= len) {
 					next = len - 2;
-					this.dir = -1;
+					dir = -1;
 				} else if (next < 0) {
 					next = 1;
-					this.dir = 1;
+					dir = 1;
 				}
 				break;
 			case "once":
@@ -143,6 +152,12 @@ export class AnimationDriver {
 				}
 				break;
 		}
+		// Stall rather than skip: never step onto a frame that is not resident.
+		if (this.canAdvanceTo && !this.canAdvanceTo(next)) {
+			this.onStall?.(next);
+			return;
+		}
+		this.dir = dir;
 		this._frame = next;
 		this.emit();
 	}
