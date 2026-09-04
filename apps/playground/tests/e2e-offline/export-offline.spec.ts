@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -33,6 +33,8 @@ const BUNDLE = path.join(NOTEBOOK_PKG, "src/volview/static/widget.js");
 
 const ONE = path.join(OUT_DIR, "one-viewer.html");
 const TWO = path.join(OUT_DIR, "two-viewers.html");
+const COMPLEX = path.join(OUT_DIR, "complex-viewer.html");
+const SAVED = path.join(OUT_DIR, "saved-view.html");
 
 test.beforeAll(async () => {
 	test.skip(
@@ -40,7 +42,7 @@ test.beforeAll(async () => {
 		"needs packages/notebook-py/.venv and the widget bundle " +
 			"(pnpm --filter @volview/ui build:widget)",
 	);
-	if (existsSync(ONE) && existsSync(TWO)) return;
+	if ([ONE, TWO, COMPLEX, SAVED].every((p) => existsSync(p))) return;
 	execFileSync(PYTHON, ["scripts/export_notebook.py", OUT_DIR], {
 		cwd: NOTEBOOK_PKG,
 		timeout: 600_000,
@@ -215,13 +217,49 @@ test("two exported viewers keep independent state", async ({ page }) => {
 	expect((await stats(page, 1)).hash).toBe(beforeB);
 });
 
-test.fixme("a representation switch works offline on an embedded complex volume", async () => {
-	// `view()` embeds a real projection of a complex array, so the exported
-	// file holds no complex payload to switch representations on (spec §12).
+test("a representation switch works offline on an embedded complex volume", async ({
+	page,
+}) => {
+	// `view()` embeds the interleaved complex payload, so the projection is done
+	// in the page — magnitude -> phase with the kernel dead and every non-local
+	// request refused.
+	await open(page, COMPLEX, { offline: true });
+	await waitPainted(page);
+
+	const hash = async () => (await stats(page)).hash;
+	const before = await hash();
+
+	const select = page.locator('[data-group="signal"] select');
+	await expect(select).toHaveCount(1);
+	await select.selectOption("phase");
+	await expect.poll(hash).not.toBe(before);
+
+	// Round-trips: back to magnitude restores the first picture.
+	await select.selectOption("magnitude");
+	await expect.poll(hash).toBe(before);
 });
 
-test.fixme("the exported page opens on the author's saved view", async () => {
-	// `view()` writes no serialized `ViewerState` into the export, so it always
-	// opens on the defaults rather than the author's slice, VOI and divider
-	// (spec §14.3).
+test("the exported page opens on the author's saved view", async ({ page }) => {
+	// `view(layout=..., compare=..., split=30, fps=24)` writes a serialized
+	// ViewerState into the export; the page must open on it, not the defaults.
+	const html = readFileSync(SAVED, "utf-8");
+	// The serialized state rode along in the widget-state JSON.
+	expect(html).toContain("divider");
+	expect(html.replace(/\\+"/g, '"')).toMatch(/"divider":\s*30/);
+
+	await open(page, SAVED, { offline: true });
+	await waitPainted(page);
+
+	const state = await page.evaluate(() => {
+		const host = document.querySelector("volume-viewer") as
+			| (HTMLElement & { getState(): Record<string, unknown> })
+			| null;
+		return host?.getState() ?? null;
+	});
+	expect(state).not.toBeNull();
+	expect(state).toMatchObject({
+		layout: "single",
+		divider: 30,
+		playback: { fps: 24 },
+	});
 });
