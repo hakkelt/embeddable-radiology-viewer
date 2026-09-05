@@ -46,6 +46,8 @@ export class ComparisonCell {
 	private divider: HTMLDivElement | null = null;
 	private position = 50;
 	private dragging = false;
+	/** Container geometry captured at drag start — see {@link startDrag}. */
+	private dragRect: DOMRect | null = null;
 	private readonly onPointerMove = (e: PointerEvent) => this.handleMove(e);
 	private readonly onPointerUp = (e: PointerEvent) => this.endDrag(e);
 
@@ -158,6 +160,10 @@ export class ComparisonCell {
 	private startDrag(e: PointerEvent): void {
 		e.preventDefault();
 		this.dragging = true;
+		// Measured once per drag: the container cannot resize mid-drag, and
+		// reading it in the pointermove handler forces a synchronous layout on
+		// every event, interleaved with the clip-path writes `applyPosition` does.
+		this.dragRect = this.container.getBoundingClientRect();
 		this.divider?.setPointerCapture(e.pointerId);
 		window.addEventListener("pointermove", this.onPointerMove);
 		window.addEventListener("pointerup", this.onPointerUp);
@@ -165,8 +171,8 @@ export class ComparisonCell {
 
 	private handleMove(e: PointerEvent): void {
 		if (!this.dragging) return;
-		const rect = this.container.getBoundingClientRect();
-		if (rect.width === 0) return;
+		const rect = this.dragRect;
+		if (!rect || rect.width === 0) return;
 		const pct = clampDivider(((e.clientX - rect.left) / rect.width) * 100);
 		this.position = pct;
 		this.applyPosition();
@@ -176,6 +182,7 @@ export class ComparisonCell {
 	private endDrag(e?: PointerEvent): void {
 		if (!this.dragging) return;
 		this.dragging = false;
+		this.dragRect = null;
 		if (e) this.divider?.releasePointerCapture(e.pointerId);
 		window.removeEventListener("pointermove", this.onPointerMove);
 		window.removeEventListener("pointerup", this.onPointerUp);

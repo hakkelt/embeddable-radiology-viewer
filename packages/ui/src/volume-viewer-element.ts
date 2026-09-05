@@ -46,6 +46,16 @@ import {
 	type VolumeToolbar,
 } from "./toolbar/Toolbar";
 
+/**
+ * Detail of the `vv-recording-complete` event this element dispatches. Declared
+ * here, with the dispatcher, so the framework wrappers describe the event
+ * instead of each re-declaring it.
+ */
+export interface RecordingCompleteDetail {
+	blob: Blob;
+	format: "apng" | "webm";
+}
+
 /** Host options for the floating toolbar (spec §10 `toolbar: {...}`). */
 export interface ToolbarOptions {
 	position?: "top" | "bottom";
@@ -112,7 +122,14 @@ export class VolumeViewerElement extends HTMLElement {
 	 * redo tail. `undo()`/`redo()` walk the pointer and re-apply; capture is
 	 * suppressed while they do so.
 	 */
-	private history: ViewerState[] = [];
+	/**
+	 * Undo/redo snapshots, held as JSON text. `ViewerState` is JSON by
+	 * definition (it is the StateCodec input), and storing the serialized form
+	 * is both the identity check and the defensive copy — a drag records once
+	 * per animation frame, so serializing the same state three times per entry
+	 * (compare, clone, and again on replay) was the bulk of the cost.
+	 */
+	private history: string[] = [];
 	private historyIndex = -1;
 	private static readonly HISTORY_LIMIT = 200;
 
@@ -139,24 +156,84 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar = document.createElement("volume-toolbar") as VolumeToolbar;
 		root.appendChild(this.toolbar);
 
-		this.toolbar.addEventListener("vv-selection-change", (e) => {
-			void this.applySelection((e as CustomEvent<Selection>).detail);
+		const on = <T>(type: string, handler: (detail: T) => void): void => {
+			this.toolbar.addEventListener(type, (e) =>
+				handler((e as CustomEvent<T>).detail),
+			);
+		};
+
+		on<Selection>("vv-selection-change", (sel) => {
+			void this.applySelection(sel);
 		});
-		this.toolbar.addEventListener("vv-representation-change", (e) => {
-			void this.applyRepresentation((e as CustomEvent<Representation>).detail);
+		on<Representation>("vv-representation-change", (repr) => {
+			void this.applyRepresentation(repr);
 		});
-		this.toolbar.addEventListener("vv-compare-toggle", (e) => {
-			void this.onCompareToggle((e as CustomEvent<boolean>).detail);
+		on<boolean>("vv-compare-toggle", (active) => {
+			void this.onCompareToggle(active);
 		});
-		this.toolbar.addEventListener("vv-binding-change", (e) => {
-			this.mouseBindings = (e as CustomEvent<MouseToolBinding[]>).detail;
+		on<MouseToolBinding[]>("vv-binding-change", (bindings) => {
+			this.mouseBindings = bindings;
 			saveMouseBindings(this.mouseBindings);
 			this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
 		});
-		this.toolbar.addEventListener("vv-slice-change", (e) => {
-			this.block.setSliceIndex((e as CustomEvent<number>).detail);
+		on<number>("vv-slice-change", (index) => {
+			this.block.setSliceIndex(index);
 			this.emitState();
 		});
+		on<LinkChangeDetail>("vv-link-change", (detail) => {
+			this.onLinkChange(detail);
+		});
+		on<ClearDiffDetail>("vv-clear-diff", (target) => {
+			this.onClearDiff(target);
+		});
+		on<boolean>("vv-playback-toggle", (active) => {
+			this.onPlaybackToggle(active);
+		});
+		on<number>("vv-fps-change", (fps) => {
+			this.driver.configure({ fps });
+			this.emitState();
+		});
+		on<LoopMode>("vv-loop-change", (loop) => {
+			this.driver.configure({ loop });
+			this.emitState();
+		});
+		on<RecordDetail>("vv-record", (detail) => {
+			void this.runRecording(detail);
+		});
+		on<ComparisonSelectionDetail>(
+			"vv-comparison-selection-change",
+			(detail) => {
+				this.onComparisonSelectionChange(detail);
+			},
+		);
+		on<LayoutPreset>("vv-layout-change", (preset) => {
+			this.setLayout(preset);
+			this.emitState();
+		});
+		on<PrimaryToolId>("vv-tool-change", (id) => {
+			this.setPrimaryTool(id);
+		});
+		on<void>("vv-clear-measurements", () => {
+			this.toolBinding.clearAnnotations();
+			this.block.getRenderingEngine().render();
+		});
+		on<void>("vv-reset-view", () => this.resetView());
+		on<void>("vv-save-image", () => {
+			void this.saveImage();
+		});
+		on<string>("vv-preset-change", (name) => {
+			this.setVolume3dPreset(name);
+		});
+		on<number>("vv-opacity-change", (scale) => {
+			this.setVolume3dOpacityScale(scale);
+		});
+		on<[number, number][]>("vv-opacity-curve-change", (points) => {
+			this.setVolume3dOpacityCurve(points);
+		});
+		on<string>("vv-extra-action", (id) => {
+			this.extraButtons.find((b) => b.id === id)?.onClick?.();
+		});
+
 		this.block.onSliceIndexChange = (index) => {
 			this.toolbar.sliceIndex = index;
 		};
@@ -164,63 +241,10 @@ export class VolumeViewerElement extends HTMLElement {
 			this.emitState();
 		};
 		this.toolbar.mouseBindings = this.mouseBindings;
-		this.toolbar.addEventListener("vv-link-change", (e) => {
-			void this.onLinkChange((e as CustomEvent<LinkChangeDetail>).detail);
-		});
-		this.toolbar.addEventListener("vv-clear-diff", (e) => {
-			this.onClearDiff((e as CustomEvent<ClearDiffDetail>).detail);
-		});
-		this.toolbar.addEventListener("vv-playback-toggle", (e) => {
-			this.onPlaybackToggle((e as CustomEvent<boolean>).detail);
-		});
-		this.toolbar.addEventListener("vv-fps-change", (e) => {
-			this.driver.configure({ fps: (e as CustomEvent<number>).detail });
-			this.emitState();
-		});
-		this.toolbar.addEventListener("vv-loop-change", (e) => {
-			this.driver.configure({ loop: (e as CustomEvent<LoopMode>).detail });
-			this.emitState();
-		});
-		this.toolbar.addEventListener("vv-record", (e) => {
-			void this.runRecording((e as CustomEvent<RecordDetail>).detail);
-		});
-		this.toolbar.addEventListener("vv-comparison-selection-change", (e) => {
-			this.onComparisonSelectionChange(
-				(e as CustomEvent<ComparisonSelectionDetail>).detail,
-			);
-		});
-		this.toolbar.addEventListener("vv-layout-change", (e) => {
-			this.setLayout((e as CustomEvent<LayoutPreset>).detail);
-			this.emitState();
-		});
-		this.toolbar.addEventListener("vv-tool-change", (e) => {
-			this.setPrimaryTool((e as CustomEvent<PrimaryToolId>).detail);
-		});
-		this.toolbar.addEventListener("vv-clear-measurements", () => {
-			this.toolBinding.clearAnnotations();
-			this.block.getRenderingEngine().render();
-		});
-		this.toolbar.addEventListener("vv-reset-view", () => this.resetView());
-		this.toolbar.addEventListener("vv-save-image", () => {
-			void this.saveImage();
-		});
-		this.toolbar.addEventListener("vv-preset-change", (e) => {
-			this.setVolume3dPreset((e as CustomEvent<string>).detail);
-		});
-		this.toolbar.addEventListener("vv-opacity-change", (e) => {
-			this.setVolume3dOpacityScale((e as CustomEvent<number>).detail);
-		});
-		this.toolbar.addEventListener("vv-opacity-curve-change", (e) => {
-			this.setVolume3dOpacityCurve(
-				(e as CustomEvent<[number, number][]>).detail,
-			);
-		});
-		this.toolbar.addEventListener("vv-extra-action", (e) => {
-			const id = (e as CustomEvent<string>).detail;
-			this.extraButtons.find((b) => b.id === id)?.onClick?.();
-		});
 
-		this.driver.onFrame = (frame) => this.onDriverFrame(frame);
+		// No `onFrame` handler: the driver already calls `track.seek` on every
+		// frame, and the axis track's `apply` (the only track playback ever
+		// loads) does the whole job — selection, toolbar, comparison, render.
 		this.driver.onStop = () => {
 			this.toolbar.playing = false;
 		};
@@ -386,43 +410,37 @@ export class VolumeViewerElement extends HTMLElement {
 		const previous = this.layout;
 		this.layout = layout;
 		if (isLayoutPreset(layout)) this.toolbar.layout = layout;
-		if (this.block.getCells().length > 0) {
+		const apply = () => {
 			this.block.setLayout(layout);
 			this.afterLayoutChange(previous);
 			this.updateMotionCapabilities();
 			this.refreshSliceInfo();
+		};
+		if (this.block.getCells().length > 0) {
+			apply();
 		} else if (this.attachPromise) {
 			// Called before the initial attach resolved — attach captured the old
-			// layout, so re-apply once it is up.
+			// layout, so re-apply once it is up (unless another layout won in the
+			// meantime).
 			void this.attachPromise.then(() => {
-				if (this.layout === layout) {
-					this.block.setLayout(layout);
-					this.afterLayoutChange(previous);
-					this.updateMotionCapabilities();
-					this.refreshSliceInfo();
-				}
+				if (this.layout === layout) apply();
 			});
 		}
 	}
 
 	/**
-	 * A layout change rebuilds every cell, so the volume, tool groups, VOI and
-	 * comparison have to be re-established on the new viewports — otherwise
-	 * switching from `single` to `mpr+3d` yields three empty panes.
+	 * A layout change rebuilds every cell. The block puts its own volumes and
+	 * window back (`restoreVolumes`); what is left here is what only the element
+	 * knows — tool groups, and bringing the comparison split back up.
 	 */
 	private afterLayoutChange(previous: LayoutConfig): void {
 		if (previous === this.layout || !this.controller) {
 			this.refreshToolbar3d();
 			return;
 		}
-		const controller = this.controller;
 		this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
 		this.layoutPending = (async () => {
-			await this.block.setVolume(
-				controller.activeVolumeId,
-				this.block.getPrimaryVoi() ?? controller.voiRange,
-			);
-			this.block.setNearestInterpolation();
+			await this.block.restoreVolumes();
 			this.refreshToolbar3d();
 			if (this.comparisonSource && this.compareEnabled)
 				await this.activateComparison();
@@ -538,17 +556,8 @@ export class VolumeViewerElement extends HTMLElement {
 	 * exactly as the recorder composes an animation frame. Downloaded as a PNG.
 	 */
 	async saveImage(): Promise<Blob | null> {
-		if (!this.controller) return null;
-		const stageRect = this.stage.getBoundingClientRect();
-		const scale = window.devicePixelRatio || 1;
-		const composer = new FrameComposer(
-			stageRect.width * scale,
-			stageRect.height * scale,
-		);
-		composer.compose(
-			this.composeLayers(stageRect, scale),
-			this.exportBurnIn ? this.burnInText() : undefined,
-		);
+		const composer = this.composeFrame();
+		if (!composer) return null;
 		const blob = await composer.toBlob("image/png");
 		if (blob) this.downloadBlob(blob, `volview-${Date.now()}.png`);
 		return blob;
@@ -601,16 +610,8 @@ export class VolumeViewerElement extends HTMLElement {
 		height: number;
 		data: Uint8Array;
 	} | null {
-		if (!this.controller) return null;
-		const stageRect = this.stage.getBoundingClientRect();
-		const scale = window.devicePixelRatio || 1;
-		const composer = new FrameComposer(
-			stageRect.width * scale,
-			stageRect.height * scale,
-		);
-		const overlay =
-			opts.overlay ?? (this.exportBurnIn ? this.burnInText() : undefined);
-		composer.compose(this.composeLayers(stageRect, scale), overlay);
+		const composer = this.composeFrame(opts.overlay);
+		if (!composer) return null;
 		return {
 			width: composer.width,
 			height: composer.height,
@@ -660,7 +661,6 @@ export class VolumeViewerElement extends HTMLElement {
 			const voi = this.controller?.voiRange;
 			if (!voi) return;
 			void this.block.setVolume(volumeId, voi).then(() => {
-				this.block.setNearestInterpolation();
 				this.block.getRenderingEngine().render();
 			});
 		};
@@ -670,7 +670,6 @@ export class VolumeViewerElement extends HTMLElement {
 			this.controller.activeVolumeId,
 			this.controller.voiRange,
 		);
-		this.block.setNearestInterpolation();
 
 		this.toolbar.meta = this.controller.meta;
 		this.toolbar.selection = this.controller.selection;
@@ -750,7 +749,6 @@ export class VolumeViewerElement extends HTMLElement {
 				comparison.voiRange,
 			);
 			if (gen !== this.comparisonGen) return;
-			this.block.setNearestInterpolation();
 
 			this.linkManager = new LinkManager(this.block.getRenderingEngine());
 			this.linkManager.setPairs(pairs);
@@ -889,7 +887,6 @@ export class VolumeViewerElement extends HTMLElement {
 		if (!this.controller) return;
 		const volumeId = await this.controller.setRepresentation(repr);
 		await this.block.setVolume(volumeId, this.controller.voiRange);
-		this.block.setNearestInterpolation();
 		this.toolbar.representation = repr;
 		// Representation is always synced while a comparison is active — it is
 		// not a link property (see `activateComparison`).
@@ -906,7 +903,6 @@ export class VolumeViewerElement extends HTMLElement {
 			id,
 			this.comparisonController.voiRange,
 		);
-		this.block.setNearestInterpolation();
 	}
 
 	// ─── Motion (phase 3) ────────────────────────────────────────────────────
@@ -933,14 +929,14 @@ export class VolumeViewerElement extends HTMLElement {
 			// slices are not resident yet. It holds instead, and we warm that frame.
 			this.driver.canAdvanceTo = (frame) => {
 				const c = this.controller;
-				if (!c?.isDynamic) return true;
+				if (!c) return true;
 				return c.isSelectionResident({ ...c.selection, [axisName]: frame });
 			};
 			this.driver.onStall = (frame) => {
 				this.toolbar.buffering = true;
-				const c = this.controller;
-				if (c?.isDynamic)
-					c.prefetchSelections([{ ...c.selection, [axisName]: frame }]);
+				this.controller?.prefetchSelections([
+					{ ...this.controller.selection, [axisName]: frame },
+				]);
 			};
 			this.driver.load(this.buildAxisTrack(axisName), {
 				fps: this.toolbar.fps,
@@ -957,21 +953,6 @@ export class VolumeViewerElement extends HTMLElement {
 		this.toolbar.playing = this.driver.playing;
 	}
 
-	private onDriverFrame(frame: number): void {
-		if (!this.controller?.isDynamic) return;
-		const timeAxis = findTimeAxis(this.controller.meta.extra);
-		if (!timeAxis) return;
-		const sel: Selection = {
-			...this.controller.selection,
-			[timeAxis.name]: frame,
-		};
-		this.controller.setSelection(sel);
-		this.toolbar.selection = sel;
-		this.toolbar.buffering = !this.controller.isSelectionResident(sel);
-		this.syncComparisonSelection();
-		this.block.getRenderingEngine().render();
-	}
-
 	/** An axis track whose `seek` drives the primary selection and re-renders. */
 	private buildAxisTrack(name: string, range?: [number, number]): MotionTrack {
 		const dim = this.controller?.meta.extra.find((d) => d.name === name);
@@ -979,7 +960,7 @@ export class VolumeViewerElement extends HTMLElement {
 			size: dim?.size ?? 1,
 			range,
 			apply: (index) => {
-				if (!this.controller?.isDynamic) return;
+				if (!this.controller) return;
 				const sel: Selection = { ...this.controller.selection, [name]: index };
 				this.controller.setSelection(sel);
 				this.toolbar.selection = sel;
@@ -992,7 +973,7 @@ export class VolumeViewerElement extends HTMLElement {
 			// after this one is already resident.
 			prefetch: (indices) => {
 				const c = this.controller;
-				if (!c?.isDynamic) return;
+				if (!c) return;
 				c.prefetchSelections(
 					indices.map((i) => ({ ...c.selection, [name]: i })),
 				);
@@ -1052,59 +1033,61 @@ export class VolumeViewerElement extends HTMLElement {
 		this.emitState();
 	}
 
+	/**
+	 * One composed still of what is on screen, at device-pixel resolution: the
+	 * shared body of `saveImage` (which encodes it) and `getComposedFrame` (which
+	 * hands back the pixels). `null` before a volume is set. `overlay` overrides
+	 * the configured burn-in text.
+	 */
+	private composeFrame(overlay?: string): FrameComposer | null {
+		if (!this.controller) return null;
+		const stageRect = this.stage.getBoundingClientRect();
+		const scale = window.devicePixelRatio || 1;
+		const composer = new FrameComposer(
+			stageRect.width * scale,
+			stageRect.height * scale,
+		);
+		composer.compose(
+			this.composeLayers(stageRect, scale),
+			overlay ?? (this.exportBurnIn ? this.burnInText() : undefined),
+		);
+		return composer;
+	}
+
 	/** Cornerstone viewport canvases, positioned within the composed frame. */
 	private composeLayers(stageRect: DOMRect, scale: number): CanvasLayer[] {
 		const engine = this.block.getRenderingEngine();
+		const split = this.block.comparisonEnabled;
 		const layers: CanvasLayer[] = [];
+
+		/** Place one viewport canvas; `side` decides which half of the split it keeps. */
+		const push = (
+			viewportId: string,
+			side: "primary" | "comparison",
+			frac: number,
+		): void => {
+			const canvas = engine.getViewport(viewportId)?.getCanvas?.();
+			if (!canvas) return;
+			const r = canvas.getBoundingClientRect();
+			const dx = (r.left - stageRect.left) * scale;
+			const dy = (r.top - stageRect.top) * scale;
+			const dw = r.width * scale;
+			const dh = r.height * scale;
+			if (!split) {
+				layers.push({ canvas, dx, dy, dw, dh });
+				return;
+			}
+			const clip =
+				side === "primary"
+					? { x: dx, y: dy, w: dw * frac, h: dh }
+					: { x: dx + dw * frac, y: dy, w: dw * (1 - frac), h: dh };
+			layers.push({ canvas, dx, dy, dw, dh, clip });
+		};
+
 		for (const cell of this.block.getCells()) {
-			const dividerFrac = this.block.comparisonEnabled
-				? this.block.getDividerPosition(cell.cellId) / 100
-				: 1;
-			const primary = engine.getViewport(cell.primaryViewportId)?.getCanvas?.();
-			if (primary) {
-				const r = primary.getBoundingClientRect();
-				const dx = (r.left - stageRect.left) * scale;
-				const dy = (r.top - stageRect.top) * scale;
-				const dw = r.width * scale;
-				const dh = r.height * scale;
-				layers.push(
-					this.block.comparisonEnabled
-						? {
-								canvas: primary,
-								dx,
-								dy,
-								dw,
-								dh,
-								clip: { x: dx, y: dy, w: dw * dividerFrac, h: dh },
-							}
-						: { canvas: primary, dx, dy, dw, dh },
-				);
-			}
-			if (this.block.comparisonEnabled) {
-				const comparison = engine
-					.getViewport(cell.comparisonViewportId)
-					?.getCanvas?.();
-				if (comparison) {
-					const r = comparison.getBoundingClientRect();
-					const dx = (r.left - stageRect.left) * scale;
-					const dy = (r.top - stageRect.top) * scale;
-					const dw = r.width * scale;
-					const dh = r.height * scale;
-					layers.push({
-						canvas: comparison,
-						dx,
-						dy,
-						dw,
-						dh,
-						clip: {
-							x: dx + dw * dividerFrac,
-							y: dy,
-							w: dw * (1 - dividerFrac),
-							h: dh,
-						},
-					});
-				}
-			}
+			const frac = split ? this.block.getDividerPosition(cell.cellId) / 100 : 1;
+			push(cell.primaryViewportId, "primary", frac);
+			if (split) push(cell.comparisonViewportId, "comparison", frac);
 		}
 		return layers;
 	}
@@ -1153,6 +1136,9 @@ export class VolumeViewerElement extends HTMLElement {
 				onProgress: (done: number, total: number) => {
 					this.toolbar.recordProgress = (done / total) * 100;
 				},
+				// The block knows when its viewports actually painted; without this
+				// the recorder can only wait a couple of animation frames and hope.
+				waitForRender: () => this.block.whenRendered(),
 				overlayFor: this.exportBurnIn
 					? (frame: number) => this.burnInText(frame, detail.track)
 					: undefined,
@@ -1174,7 +1160,7 @@ export class VolumeViewerElement extends HTMLElement {
 				`volview-${detail.track.kind}-${Date.now()}.${ext}`,
 			);
 			this.dispatchEvent(
-				new CustomEvent("vv-recording-complete", {
+				new CustomEvent<RecordingCompleteDetail>("vv-recording-complete", {
 					detail: { blob, format: detail.format },
 					bubbles: true,
 					composed: true,
@@ -1272,7 +1258,9 @@ export class VolumeViewerElement extends HTMLElement {
 		this.block.setVolume3dOpacityCurve(state.opacityCurve ?? null);
 		this.syncOpacityCurve();
 		if (this.block.comparisonEnabled) {
-			if (state.divider) {
+			if (typeof state.divider === "number") {
+				this.block.setAllDividerPositions(state.divider);
+			} else if (state.divider) {
 				for (const [cellId, pct] of Object.entries(state.divider))
 					this.block.setDividerPosition(cellId, pct);
 			}
@@ -1327,13 +1315,13 @@ export class VolumeViewerElement extends HTMLElement {
 
 	/** Push a snapshot unless it matches the current entry; drops the redo tail. */
 	private recordHistory(state: ViewerState): void {
-		const current = this.history[this.historyIndex];
-		if (current && JSON.stringify(current) === JSON.stringify(state)) return;
+		// Serializing also flattens a caller's reactive proxies (Vue) and other
+		// non-structured-cloneable wrappers, which is why this is JSON and not
+		// structuredClone.
+		const json = JSON.stringify(state);
+		if (this.history[this.historyIndex] === json) return;
 		this.history.splice(this.historyIndex + 1);
-		// A plain JSON clone: ViewerState is JSON by definition (it is the
-		// StateCodec input), and it survives a caller that hands us reactive
-		// proxies (Vue) or other non-structured-cloneable wrappers.
-		this.history.push(JSON.parse(JSON.stringify(state)) as ViewerState);
+		this.history.push(json);
 		if (this.history.length > VolumeViewerElement.HISTORY_LIMIT)
 			this.history.shift();
 		this.historyIndex = this.history.length - 1;
@@ -1364,9 +1352,7 @@ export class VolumeViewerElement extends HTMLElement {
 	private async replayHistory(): Promise<void> {
 		const target = this.history[this.historyIndex];
 		if (!target) return;
-		await this.applyState(JSON.parse(JSON.stringify(target)) as ViewerState, {
-			silent: true,
-		});
+		await this.applyState(JSON.parse(target) as ViewerState, { silent: true });
 	}
 
 	get currentController(): VolumeController | null {

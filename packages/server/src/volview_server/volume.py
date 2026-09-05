@@ -48,6 +48,11 @@ class Volume(Protocol):
 
 
 def _project(block: np.ndarray, repr_: str) -> np.ndarray:
+    """Complex -> real, one representation.
+
+    Mirrors `volview._encode._project` deliberately: the two packages are
+    independent distributions sharing only numpy (see the note there).
+    """
     if repr_ == "real":
         return block.real
     if repr_ == "imaginary":
@@ -113,6 +118,7 @@ class ArrayVolume:
         self.direction = None if direction is None else [float(v) for v in direction]
         self.labels = labels or {}
         self.unit = unit or {}
+        self._ranges: dict | None = None
 
         self.is_complex = bool(np.iscomplexobj(self.array))
         if self.is_complex:
@@ -120,6 +126,19 @@ class ArrayVolume:
         else:
             key = self.array.dtype.name
             self.dtype = key if key in _REAL_WIRE else "float32"
+
+    @property
+    def value_ranges(self) -> dict:
+        """Per-representation ranges, computed once.
+
+        `_value_ranges` walks the whole hypervolume (and, for complex data,
+        builds two full-size temporaries); the array never changes after
+        construction, so recomputing it on every `GET /v1/volumes/{id}` is pure
+        waste.
+        """
+        if self._ranges is None:
+            self._ranges = _value_ranges(self.array, self.is_complex)
+        return self._ranges
 
     # ─── metadata ──────────────────────────────────────────────────────────
     def meta(self) -> dict:
@@ -140,7 +159,7 @@ class ArrayVolume:
             "spacing": list(self.spacing),
             "extra": extra,
             "dtype": self.dtype,
-            "valueRanges": _value_ranges(self.array, self.is_complex),
+            "valueRanges": self.value_ranges,
         }
         if self.origin is not None:
             m["origin"] = self.origin
@@ -221,9 +240,11 @@ class ArrayVolume:
 
         if np.iscomplexobj(block):
             if repr_ is None:
-                c = np.ascontiguousarray(block, dtype=np.complex64)
-                stacked = np.stack([c.real, c.imag], axis=0).astype(np.float32)
-                return np.ravel(stacked, order="F").tobytes()
+                # A complex64 element *is* an interleaved [re, im] float32 pair,
+                # so serialising the block in F order gives exactly the wire
+                # layout (component fastest, then x, y, z) with one copy —
+                # stacking real/imag first would build three full-size temporaries.
+                return np.asarray(block, dtype=np.complex64).tobytes(order="F")
             block = _project(block, repr_)
             return np.ravel(np.asarray(block, dtype=np.float32), order="F").tobytes()
 

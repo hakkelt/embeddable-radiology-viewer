@@ -1,28 +1,11 @@
 import type { Locator } from "@playwright/test";
+import type { PrimaryToolId } from "@volview/core";
+import type { ToolbarGroupName } from "@volview/ui";
 
-export type GroupName =
-	| "layout"
-	| "bindings"
-	| "manipulation"
-	| "measure"
-	| "signal"
-	| "dimensions"
-	| "playback"
-	| "compare"
-	| "3d"
-	| "output"
-	| "extra";
-
-export type ToolId =
-	| "pan"
-	| "zoom"
-	| "wwwc"
-	| "scroll"
-	| "length"
-	| "angle"
-	| "rect-roi"
-	| "ellipse-roi"
-	| "probe";
+// The group and tool vocabularies are the shipped ones, not a copy: a spec that
+// asks for a group the toolbar no longer renders should fail to compile.
+export type GroupName = ToolbarGroupName;
+export type ToolId = PrimaryToolId;
 
 /**
  * Locators for the toolbar's documented test hooks (§1.3). Nothing here knows

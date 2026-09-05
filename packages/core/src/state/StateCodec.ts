@@ -29,8 +29,13 @@ export interface ViewerState {
 	/**
 	 * Divider percent [0, 100] per cell (keyed by cell id) when a comparison
 	 * split is active — the divider is independent per viewport, not shared.
+	 *
+	 * A bare number means "every cell at this position". Cell ids are generated
+	 * per block at runtime, so a producer that never saw the block — the
+	 * notebook's `view(split=…)`, a hand-written state — has no id to key by;
+	 * `getState` always emits the per-cell map.
 	 */
-	divider?: Record<string, number>;
+	divider?: Record<string, number> | number;
 	/** Per-property link policy when a comparison split is active. */
 	links?: Links;
 	/** Comparison-side selection when it is decoupled from the primary. */
@@ -106,16 +111,15 @@ export function migrate(raw: unknown): ViewerState {
 	) {
 		state.voi = { lower: raw.voi.lower, upper: raw.voi.upper };
 	}
+	const clampPct = (v: number) => Math.min(100, Math.max(0, v));
 	if (isIndexMap(raw.divider)) {
 		state.divider = Object.fromEntries(
-			Object.entries(raw.divider).map(([k, v]) => [
-				k,
-				Math.min(100, Math.max(0, v)),
-			]),
+			Object.entries(raw.divider).map(([k, v]) => [k, clampPct(v)]),
 		);
+	} else if (typeof raw.divider === "number" && Number.isFinite(raw.divider)) {
+		// A single number is "every cell here" — see the field's doc comment.
+		state.divider = clampPct(raw.divider);
 	}
-	// An older single-number divider (before the per-cell rework) is dropped —
-	// there is no cell id to attach it to, and a per-cell default is harmless.
 	if (isPlainObject(raw.links)) {
 		state.links = raw.links as unknown as Links;
 	}

@@ -122,15 +122,25 @@ export class FrameComposer {
 			this.canvas.width,
 			this.canvas.height,
 		).data;
-		return new Uint8Array(d.buffer.slice(0));
+		// `getImageData` already hands back a fresh buffer nobody else holds, so
+		// wrapping it costs nothing — copying it again would double the
+		// per-frame allocation for every exported frame.
+		return new Uint8Array(d.buffer);
 	}
 }
 
 export interface RecordOptions {
 	fps: number;
 	loop?: LoopMode;
-	/** rAF waits between `seek` and capture, for render settle. Default 2. */
+	/** rAF waits between `seek` and capture, when there is no `waitForRender`. Default 2. */
 	settleFrames?: number;
+	/**
+	 * Resolves once the viewports have actually painted the frame just sought.
+	 * The caller that owns the viewports can say this exactly (cornerstone's
+	 * `IMAGE_RENDERED`); without it the recorder falls back to waiting
+	 * `settleFrames` animation frames and hoping the paint landed.
+	 */
+	waitForRender?: () => Promise<void>;
 	onProgress?: (done: number, total: number) => void;
 	signal?: AbortSignal;
 	/** Burn-in text for frame `i` (spec §9). Empty / undefined draws nothing. */
@@ -158,6 +168,13 @@ async function settle(n: number): Promise<void> {
 	}
 }
 
+/** The configured render wait: a real paint signal when the caller has one. */
+function settled(opts: RecordOptions): Promise<void> {
+	return opts.waitForRender
+		? opts.waitForRender()
+		: settle(opts.settleFrames ?? 2);
+}
+
 function aborted(signal?: AbortSignal): boolean {
 	return !!signal?.aborted;
 }
@@ -174,7 +191,7 @@ export async function recordApng(
 	for (let i = 0; i < total; i++) {
 		if (aborted(opts.signal)) throw new DOMException("aborted", "AbortError");
 		await track.seek(i);
-		await settle(opts.settleFrames ?? 2);
+		await settled(opts);
 		composer.compose(layersFor(i), opts.overlayFor?.(i));
 		frames.push({
 			data: composer.rgba(),
@@ -232,7 +249,7 @@ export async function recordWebm(
 		for (let i = 0; i < total; i++) {
 			if (aborted(opts.signal)) break;
 			await track.seek(i);
-			await settle(opts.settleFrames ?? 2);
+			await settled(opts);
 			composer.compose(layersFor(i), opts.overlayFor?.(i));
 			videoTrack.requestFrame?.();
 			opts.onProgress?.(i + 1, total);

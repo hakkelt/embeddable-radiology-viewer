@@ -165,16 +165,8 @@ test("a server error surfaces, and a retry then works", async ({ page }) => {
 	await page.goto(
 		"/examples/fixture/index.html?volume=ct&layout=single&transport=http&remote=ct",
 	);
-	await page.waitForFunction(() => window.__volview !== undefined);
-	const reported = await page.evaluate(async () => {
-		try {
-			await window.__volview!.ready;
-			return null;
-		} catch (err) {
-			return String(err);
-		}
-	});
-	expect(reported).toContain("500");
+	const viewer = new ViewerHandle(page);
+	expect(await viewer.readyError()).toContain("500");
 	await expect(page.locator("#status")).toContainText("error");
 
 	// The host retries with a fresh source and gets its picture.
@@ -183,7 +175,6 @@ test("a server error surfaces, and a retry then works", async ({ page }) => {
 		const w = window as any;
 		await w.__volview.viewers[0].setSource(w.__volviewMakeSource());
 	});
-	const viewer = new ViewerHandle(page);
 	await expect
 		.poll(async () => (await viewer.stats("axial")).variance, {
 			timeout: 30_000,

@@ -1,17 +1,15 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import { installPageHelpers, ViewerHandle } from "../support/viewer";
 
 /**
  * Phase 3 — motion. These checks need a real WebGL context and a live
  * `requestAnimationFrame`, so they run here rather than in the node unit suite.
  *
- * Playwright's CSS selector engine pierces open shadow roots, so a control
- * inside `<volume-viewer>`'s → `<volume-toolbar>`'s shadow is reachable by a
- * plain selector.
- *
  * The four scenarios live on one page, `examples/motion-3d/`, selected by
- * `?scene=`. It exposes the same globals the phase-3 pages did:
- * `window.__viewer`, `window.__PHASE3_READY__`, `window.__LAST_RECORDING__`.
+ * `?scene=`. That page installs the standard harness, so everything here goes
+ * through `ViewerHandle` / `ToolbarHandle` like the rest of the suite — only
+ * `__LAST_RECORDING__`, which is this page's own export probe, is read directly.
  */
 
 const PLAYBACK = "/examples/motion-3d/index.html?scene=playback";
@@ -19,82 +17,44 @@ const SWEEP = "/examples/motion-3d/index.html?scene=sweep";
 const DUAL_TIME = "/examples/motion-3d/index.html?scene=dual-time";
 const ORBIT = "/examples/motion-3d/index.html?scene=orbit";
 
-async function waitReady(page: Page) {
-	await page.waitForFunction(
-		// biome-ignore lint/suspicious/noExplicitAny: window reach-in
-		() => (window as any).__PHASE3_READY__ === true,
-		null,
-		{ timeout: 30_000 },
-	);
+/** Open one scene and wait for its first paint. */
+async function openScene(page: Page, url: string): Promise<ViewerHandle> {
+	await installPageHelpers(page);
+	await page.goto(url);
+	const viewer = new ViewerHandle(page);
+	await viewer.ready();
+	return viewer;
 }
 
 /** Current `time` index the primary controller is displaying. */
-function timeIndex(page: Page) {
-	// biome-ignore lint/suspicious/noExplicitAny: window reach-in
-	return page.evaluate(
-		() => (window as any).__viewer?.currentController?.selection?.time ?? -1,
-	);
-}
-
-/** Divider percent of the first cell the block is currently at. */
-function dividerPos(page: Page) {
-	return page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: window reach-in
-		const block = (window as any).__viewer?.block;
-		const cellId = block?.getCells?.()[0]?.cellId;
-		return cellId ? (block.getDividerPosition(cellId) ?? -1) : -1;
-	});
-}
-
-/** Open the Output group's Export popover (the track/format selects and record button live there). */
-async function openExportMenu(page: Page) {
-	await page
-		.locator('[data-role="export-menu"] summary')
-		.click();
-}
-
-/**
- * Click the record button via a direct DOM dispatch rather than a
- * coordinate-based pointer click. The Export popover floats above the block,
- * which on these pages is a single 3D (WebGL volume-rendering) viewport —
- * some browser/GPU combinations composite that canvas above ordinary DOM
- * content regardless of z-index, which can make a pointer-based click
- * spuriously report the canvas as "intercepting" the click.
- */
-async function clickRecord(page: Page) {
-	await page
-		.locator('[data-role="record"]')
-		.evaluate((el) => (el as HTMLElement).click());
+async function timeIndex(viewer: ViewerHandle): Promise<number> {
+	return (await viewer.selection()).time ?? -1;
 }
 
 test("play advances the time axis, pause halts it", async ({ page }) => {
-	await page.goto(PLAYBACK);
-	await waitReady(page);
+	const viewer = await openScene(page, PLAYBACK);
 
-	expect(await timeIndex(page)).toBe(0);
+	expect(await timeIndex(viewer)).toBe(0);
 
-	const playButton = page.locator('[data-group="playback"] button').first();
-	await playButton.click();
-
+	await viewer.toolbar.playButton.click();
 	await expect
-		.poll(() => timeIndex(page), { timeout: 10_000 })
+		.poll(() => timeIndex(viewer), { timeout: 10_000 })
 		.toBeGreaterThan(0);
 
-	await playButton.click(); // pause
-	const a = await timeIndex(page);
+	await viewer.toolbar.playButton.click(); // pause
+	const a = await timeIndex(viewer);
 	await page.waitForTimeout(600);
-	expect(await timeIndex(page)).toBe(a);
+	expect(await timeIndex(viewer)).toBe(a);
 });
 
 test("APNG export downloads a file and restores the selection", async ({
 	page,
 }) => {
-	await page.goto(PLAYBACK);
-	await waitReady(page);
+	const viewer = await openScene(page, PLAYBACK);
 
-	await openExportMenu(page);
+	await viewer.toolbar.openPopover("export-menu");
 	const downloadPromise = page.waitForEvent("download", { timeout: 45_000 });
-	await clickRecord(page);
+	await viewer.toolbar.clickRecord();
 	const download = await downloadPromise;
 
 	expect(download.suggestedFilename()).toMatch(/^volview-axis-\d+\.png$/);
@@ -104,41 +64,34 @@ test("APNG export downloads a file and restores the selection", async ({
 	expect(rec?.format).toBe("apng");
 	expect(rec?.size).toBeGreaterThan(1024);
 
-	expect(await timeIndex(page)).toBe(0);
+	expect(await timeIndex(viewer)).toBe(0);
 });
 
 test("divider sweep export restores the divider position", async ({ page }) => {
-	await page.goto(SWEEP);
-	await waitReady(page);
+	const viewer = await openScene(page, SWEEP);
 
-	const before = await dividerPos(page);
+	const before = await viewer.dividerPercent();
 	expect(before).toBeGreaterThan(0);
 
-	await openExportMenu(page);
+	await viewer.toolbar.openPopover("export-menu");
 	const downloadPromise = page.waitForEvent("download", { timeout: 45_000 });
-	await clickRecord(page);
+	await viewer.toolbar.clickRecord();
 	await downloadPromise;
 
-	expect(await dividerPos(page)).toBe(before);
+	expect(await viewer.dividerPercent()).toBe(before);
 });
 
 test("the t₂ slider moves only the comparison series", async ({ page }) => {
-	await page.goto(DUAL_TIME);
-	await waitReady(page);
+	const viewer = await openScene(page, DUAL_TIME);
 
-	const state = () =>
-		page.evaluate(() => {
-			// biome-ignore lint/suspicious/noExplicitAny: window reach-in
-			const v = (window as any).__viewer;
-			return {
-				prim: v.currentController?.selection?.time ?? -1,
-				comp: v.currentComparisonController?.selection?.time ?? -1,
-			};
-		});
+	const state = async () => ({
+		prim: (await viewer.selection()).time ?? -1,
+		comp: (await viewer.comparisonSelection()).time ?? -1,
+	});
 
-	const t2 = page.locator(
-		'[data-group="compare"] input[aria-label="Comparison time"]',
-	);
+	const t2 = viewer.toolbar
+		.group("compare")
+		.locator('input[aria-label="Comparison time"]');
 	await expect(t2).toBeEnabled(); // default time policy is "offset"
 
 	const start = await state();
@@ -150,26 +103,18 @@ test("the t₂ slider moves only the comparison series", async ({ page }) => {
 });
 
 test("orbit export spins the 3D camera and restores it", async ({ page }) => {
-	await page.goto(ORBIT);
-	await waitReady(page);
+	const viewer = await openScene(page, ORBIT);
 
-	const camPos = () =>
-		page.evaluate(() => {
-			// biome-ignore lint/suspicious/noExplicitAny: window reach-in
-			const b = (window as any).__viewer.block;
-			const id = b.volume3dViewportIds[0];
-			return b.getRenderingEngine().getViewport(id).getCamera().position as
-				| number[]
-				| undefined;
-		});
+	const camPos = async () =>
+		(await viewer.camera("3d"))?.position as number[] | undefined;
 
-	await openExportMenu(page);
+	await viewer.toolbar.openPopover("export-menu");
 	await page.selectOption('[aria-label="Animation track"]', "orbit");
 	const before = await camPos();
 	expect(before).toBeTruthy();
 
 	const downloadPromise = page.waitForEvent("download", { timeout: 45_000 });
-	await clickRecord(page);
+	await viewer.toolbar.clickRecord();
 	const download = await downloadPromise;
 	expect(download.suggestedFilename()).toMatch(/^volview-orbit-\d+\.png$/);
 

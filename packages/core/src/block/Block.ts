@@ -6,7 +6,7 @@ import {
 } from "@cornerstonejs/core";
 import { createRenderingEngine, ensureCornerstoneInitialized } from "../init";
 import type { LinkPair } from "../link/LinkManager";
-import { voiClose } from "../link/linkMath";
+import { readVoiRange, writeVoiRange } from "../link/viewportIo";
 import type {
 	CustomLayout,
 	LayoutConfig,
@@ -21,6 +21,27 @@ const { ViewportType: CSViewportType, OrientationAxis } = Enums;
 
 /** Hard ceiling of four cells per block — see the implementation plan, phase 1e. */
 export const MAX_CELLS = 4;
+
+/**
+ * The vtk scalar-opacity transfer function, as much of it as the 3D controls
+ * touch. Nodes are `[x, y, midpoint, sharpness]`.
+ */
+interface ScalarOpacityFunction {
+	getSize(): number;
+	getNodeValue(i: number, out: number[]): number;
+	setNodeValue(i: number, value: number[]): void;
+}
+
+/** `[min, max]` of the node x positions — the domain the graph normalises over. */
+function nodeXRange(nodes: number[][]): [number, number] {
+	let lo = Number.POSITIVE_INFINITY;
+	let hi = Number.NEGATIVE_INFINITY;
+	for (const n of nodes) {
+		if (n[0] < lo) lo = n[0];
+		if (n[0] > hi) hi = n[0];
+	}
+	return [lo, hi];
+}
 
 export interface Cell {
 	cellId: string;
@@ -149,6 +170,14 @@ export class Block {
 			throw new Error("Block.attach() must be called before setLayout()");
 		}
 		this.background = background;
+		// The user's live window survives the rebuild; reading it after the
+		// teardown would be too late.
+		const liveVoi = this.getPrimaryVoi();
+		if (this.attached.primary && liveVoi)
+			this.attached.primary = {
+				...this.attached.primary,
+				voiRange: liveVoi,
+			};
 		this.destroyLayout();
 
 		const resolved = isPreset(layout) ? resolvePreset(layout) : layout;
@@ -260,23 +289,12 @@ export class Block {
 				try {
 					for (const target of this.cells) {
 						if (target.cellId === source.cellId) continue;
-						const vp = engine.getViewport(target.primaryViewportId) as
-							| Types.IVolumeViewport
-							| undefined;
-						if (!vp || !("setProperties" in vp)) continue;
-						const current = vp.getProperties?.()?.voiRange;
-						if (
-							current &&
-							typeof current.lower === "number" &&
-							typeof current.upper === "number" &&
-							voiClose(
-								{ lower: current.lower, upper: current.upper },
-								range,
-							)
-						)
-							continue;
-						vp.setProperties({ voiRange: range });
-						vp.render();
+						writeVoiRange(
+							engine.getViewport(target.primaryViewportId) as
+								| Types.IVolumeViewport
+								| undefined,
+							range,
+						);
 					}
 				} finally {
 					this.suppressVoiSync = false;
@@ -344,16 +362,69 @@ export class Block {
 	 * prevent (see model/types.ts). Never rely on inference for this.
 	 */
 	async setVolume(volumeId: string, voiRange?: VOIRange): Promise<void> {
-		if (!this.renderingEngine) return;
-		for (const cell of this.cells) {
-			const viewport = this.renderingEngine.getViewport(cell.primaryViewportId);
-			if (viewport && "setVolumes" in viewport) {
+		await this.attachVolume("primary", volumeId, voiRange);
+	}
+
+	/**
+	 * Attaches `volumeId` to one side of every cell. Nearest-neighbour
+	 * interpolation is re-applied here rather than left to the caller: it is an
+	 * invariant of this viewer (see {@link setNearestInterpolation}), and a new
+	 * actor resets it, so any path that forgot the follow-up call would silently
+	 * start inventing voxel values.
+	 */
+	private async attachVolume(
+		side: "primary" | "comparison",
+		volumeId: string,
+		voiRange?: VOIRange,
+	): Promise<void> {
+		const engine = this.renderingEngine;
+		if (!engine) return;
+		// Remembered so a layout change can put the same volumes back on the new
+		// viewports itself — see {@link restoreVolumes}.
+		this.attached[side] = { volumeId, voiRange };
+		// Per-viewport uploads are independent; awaiting them in sequence
+		// serializes up to four GPU attachments on every source/representation
+		// /layout change.
+		await Promise.all(
+			this.cells.map(async (cell) => {
+				const viewport = engine.getViewport(
+					side === "primary" ? cell.primaryViewportId : cell.comparisonViewportId,
+				);
+				if (!viewport || !("setVolumes" in viewport)) return;
 				await (viewport as Types.IVolumeViewport).setVolumes([{ volumeId }]);
 				if (voiRange)
 					(viewport as Types.IVolumeViewport).setProperties({ voiRange });
 				viewport.render();
-			}
-		}
+			}),
+		);
+		this.setNearestInterpolation();
+	}
+
+	/** What is attached to each side, for re-attachment after a layout rebuild. */
+	private attached: Partial<
+		Record<"primary" | "comparison", { volumeId: string; voiRange?: VOIRange }>
+	> = {};
+
+	/**
+	 * Put the volumes back on the viewports after a layout change rebuilt them.
+	 *
+	 * A layout change destroys every cell, so the volume, its window and the
+	 * comparison side all have to be re-established or the new panes come up
+	 * empty. That is this object's own invariant, not something each caller
+	 * should have to remember: `setLayout` captures the live window before the
+	 * teardown, and this restores it. Callers still own what only they know —
+	 * tool groups, and bringing the comparison split back up.
+	 */
+	async restoreVolumes(): Promise<void> {
+		const primary = this.attached.primary;
+		if (primary) await this.attachVolume("primary", primary.volumeId, primary.voiRange);
+		const comparison = this.attached.comparison;
+		if (comparison && this.comparisonEnabled)
+			await this.attachVolume(
+				"comparison",
+				comparison.volumeId,
+				comparison.voiRange,
+			);
 	}
 
 	/** The live VOI (window/level) of the primary viewport — what the user set with the WindowLevel tool, not the metadata default. */
@@ -361,15 +432,11 @@ export class Block {
 		if (!this.renderingEngine) return undefined;
 		const cell = this.cells[0];
 		if (!cell) return undefined;
-		const viewport = this.renderingEngine.getViewport(cell.primaryViewportId) as
-			| Types.IVolumeViewport
-			| undefined;
-		const voiRange = viewport?.getProperties?.()?.voiRange;
-		return voiRange &&
-			typeof voiRange.lower === "number" &&
-			typeof voiRange.upper === "number"
-			? { lower: voiRange.lower, upper: voiRange.upper }
-			: undefined;
+		return readVoiRange(
+			this.renderingEngine.getViewport(cell.primaryViewportId) as
+				| Types.IVolumeViewport
+				| undefined,
+		);
 	}
 
 	/** Apply a VOI to every primary viewport without re-attaching the volume (cheap; no GPU re-upload). */
@@ -501,38 +568,52 @@ export class Block {
 	 * the graph always defaulted to a flat identity line regardless of preset.
 	 */
 	getVolume3dOpacityBaselineCurve(): [number, number][] | null {
-		if (!this.renderingEngine) return null;
 		for (const id of this.allVolume3dViewportIds()) {
-			const vp = this.renderingEngine.getViewport(id) as
-				| Types.IVolumeViewport
-				| undefined;
-			const property = vp?.getDefaultActor?.()?.actor as
-				| Types.VolumeActor
-				| undefined;
-			const fn = property?.getProperty?.()?.getScalarOpacity?.(0) as
-				| { getSize(): number; getNodeValue(i: number, out: number[]): number }
-				| undefined;
+			const fn = this.scalarOpacity(id);
 			if (!fn) continue;
-			let baseline = this.opacityBaseline.get(id);
-			if (!baseline) {
-				baseline = [];
-				for (let i = 0; i < fn.getSize(); i++) {
-					const node = [0, 0, 0, 0];
-					fn.getNodeValue(i, node);
-					baseline.push([...node]);
-				}
-				if (baseline.length > 0) this.opacityBaseline.set(id, baseline);
-			}
+			const baseline = this.baselineNodes(id, fn);
 			if (baseline.length < 2) continue;
-			const xs = baseline.map((n) => n[0]);
-			const lo = Math.min(...xs);
-			const hi = Math.max(...xs);
+			const [lo, hi] = nodeXRange(baseline);
 			if (hi <= lo) continue;
 			return baseline.map(
 				([x, y]) => [(x - lo) / (hi - lo), y] as [number, number],
 			);
 		}
 		return null;
+	}
+
+	/** The live scalar-opacity transfer function of one 3D viewport, if it has rendered. */
+	private scalarOpacity(viewportId: string): ScalarOpacityFunction | undefined {
+		const vp = this.renderingEngine?.getViewport(viewportId) as
+			| Types.IVolumeViewport
+			| undefined;
+		const actor = vp?.getDefaultActor?.()?.actor as
+			| Types.VolumeActor
+			| undefined;
+		return actor?.getProperty?.()?.getScalarOpacity?.(0) as
+			| ScalarOpacityFunction
+			| undefined;
+	}
+
+	/**
+	 * The preset's own nodes for one viewport, read once and cached. Everything
+	 * the user does — the scale handle, the graph — is applied *onto* these, so
+	 * they must be captured before the first write or the shape compounds.
+	 */
+	private baselineNodes(
+		viewportId: string,
+		fn: ScalarOpacityFunction,
+	): number[][] {
+		const cached = this.opacityBaseline.get(viewportId);
+		if (cached) return cached;
+		const baseline: number[][] = [];
+		for (let i = 0; i < fn.getSize(); i++) {
+			const node = [0, 0, 0, 0];
+			fn.getNodeValue(i, node);
+			baseline.push([...node]);
+		}
+		if (baseline.length > 0) this.opacityBaseline.set(viewportId, baseline);
+		return baseline;
 	}
 
 	/** Linear interpolation of the graph at normalised x. */
@@ -565,34 +646,11 @@ export class Block {
 	private applyOpacityScale(): void {
 		if (!this.renderingEngine) return;
 		for (const id of this.allVolume3dViewportIds()) {
-			const vp = this.renderingEngine.getViewport(id) as
-				| Types.IVolumeViewport
-				| undefined;
-			const property = vp?.getDefaultActor?.()?.actor as
-				| Types.VolumeActor
-				| undefined;
-			const fn = property?.getProperty?.()?.getScalarOpacity?.(0) as
-				| {
-						getSize(): number;
-						getNodeValue(i: number, out: number[]): number;
-						setNodeValue(i: number, value: number[]): void;
-				  }
-				| undefined;
+			const fn = this.scalarOpacity(id);
 			if (!fn) continue;
 
-			let baseline = this.opacityBaseline.get(id);
-			if (!baseline) {
-				baseline = [];
-				for (let i = 0; i < fn.getSize(); i++) {
-					const node = [0, 0, 0, 0];
-					fn.getNodeValue(i, node);
-					baseline.push([...node]);
-				}
-				this.opacityBaseline.set(id, baseline);
-			}
-			const xs = baseline.map((n) => n[0]);
-			const lo = Math.min(...xs);
-			const hi = Math.max(...xs);
+			const baseline = this.baselineNodes(id, fn);
+			const [lo, hi] = nodeXRange(baseline);
 			for (let i = 0; i < baseline.length; i++) {
 				const [x, y, mid, sharp] = baseline[i];
 				const shaped =
@@ -606,7 +664,7 @@ export class Block {
 					sharp,
 				]);
 			}
-			vp?.render();
+			this.renderingEngine.getViewport(id)?.render();
 		}
 	}
 
@@ -708,18 +766,7 @@ export class Block {
 		volumeId: string,
 		voiRange?: VOIRange,
 	): Promise<void> {
-		if (!this.renderingEngine) return;
-		for (const cell of this.cells) {
-			const viewport = this.renderingEngine.getViewport(
-				cell.comparisonViewportId,
-			);
-			if (viewport && "setVolumes" in viewport) {
-				await (viewport as Types.IVolumeViewport).setVolumes([{ volumeId }]);
-				if (voiRange)
-					(viewport as Types.IVolumeViewport).setProperties({ voiRange });
-				viewport.render();
-			}
-		}
+		await this.attachVolume("comparison", volumeId, voiRange);
 	}
 
 	// ─── Motion helpers (phase 3) ───────────────────────────────────────────
@@ -736,6 +783,49 @@ export class Block {
 		return this.cells
 			.filter((c) => c.viewportType !== "3d")
 			.map((c) => c.primaryViewportId);
+	}
+
+	/**
+	 * Resolves once every live viewport has painted again — cornerstone's own
+	 * `IMAGE_RENDERED`, rather than "wait two animation frames and hope".
+	 *
+	 * A seek that changes nothing renders nothing, and a throttled or
+	 * background tab may not paint at all, so this always resolves by
+	 * `timeoutMs` at the latest: a slightly early capture beats a hung export.
+	 */
+	whenRendered(timeoutMs = 400): Promise<void> {
+		const elements: HTMLDivElement[] = [];
+		for (const cell of this.cells) {
+			elements.push(cell.element);
+			if (this.comparisonEnabled && cell.comparisonElement)
+				elements.push(cell.comparisonElement);
+		}
+		if (elements.length === 0) return Promise.resolve();
+
+		return new Promise<void>((resolve) => {
+			let pending = elements.length;
+			let done = false;
+			const finish = () => {
+				if (done) return;
+				done = true;
+				clearTimeout(timer);
+				for (const [el, handler] of handlers)
+					el.removeEventListener(Enums.Events.IMAGE_RENDERED, handler);
+				resolve();
+			};
+			const handlers: Array<[HTMLDivElement, EventListener]> = elements.map(
+				(el) => {
+					const handler = (() => {
+						if (--pending <= 0) finish();
+					}) as EventListener;
+					el.addEventListener(Enums.Events.IMAGE_RENDERED, handler, {
+						once: true,
+					});
+					return [el, handler];
+				},
+			);
+			const timer = setTimeout(finish, timeoutMs);
+		});
 	}
 
 	private orbitBaseline: Map<string, Types.ICamera> | null = null;

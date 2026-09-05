@@ -52,8 +52,12 @@ describe("StateCodec", () => {
 		});
 	});
 
-	it("drops a legacy single-number divider", () => {
-		expect(migrate({ divider: 42 }).divider).toBeUndefined();
+	it("keeps a single-number divider as the every-cell position", () => {
+		// A producer with no cell ids to key by — `view(split=42)` — says it this
+		// way; the viewer applies it to every cell.
+		expect(migrate({ divider: 42 }).divider).toBe(42);
+		expect(migrate({ divider: 140 }).divider).toBe(100);
+		expect(migrate({ divider: Number.NaN }).divider).toBeUndefined();
 	});
 
 	it("drops a malformed playback block rather than throwing", () => {

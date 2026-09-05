@@ -3,8 +3,9 @@ import type {
 	LayoutConfig,
 	ToolConfig,
 	VolumeSource,
+	VolumeViewerElement,
 } from "@volview/ui";
-import type { VolumeViewerElement } from "@volview/ui";
+import { applyViewerProps } from "@volview/ui";
 import {
 	Component,
 	CUSTOM_ELEMENTS_SCHEMA,
@@ -21,10 +22,10 @@ import {
 	ViewChild,
 } from "@angular/core";
 
-export interface RecordingCompleteDetail {
-	blob: Blob;
-	format: "apng" | "webm";
-}
+// Re-exported from the element that dispatches it, so all three wrappers
+// describe one event contract rather than three copies of it.
+import type { RecordingCompleteDetail } from "@volview/ui";
+export type { RecordingCompleteDetail };
 
 /**
  * Hand-written Angular wrapper (the committed framework target). The
@@ -71,11 +72,12 @@ export class VolumeViewerComponent
 		const el = this.elRef.nativeElement;
 		el.addEventListener("vv-recording-complete", this.onRecord);
 		this.zone.runOutsideAngular(() => {
-			if (this.layout !== undefined) el.setLayout(this.layout);
-			if (this.toolConfig !== undefined) el.setToolConfig(this.toolConfig);
-			if (this.source) void el.setSource(this.source);
-			if (this.comparisonSource)
-				void el.setComparisonSource(this.comparisonSource);
+			applyViewerProps(el, {
+				layout: this.layout,
+				toolConfig: this.toolConfig,
+				source: this.source,
+				comparisonSource: this.comparisonSource,
+			});
 		});
 		this.ready = true;
 	}
@@ -83,17 +85,17 @@ export class VolumeViewerComponent
 	ngOnChanges(changes: SimpleChanges): void {
 		if (!this.ready) return;
 		const el = this.elRef.nativeElement;
+		// Only the inputs Angular reports as changed are forwarded; what each
+		// one does is `applyViewerProps`, shared with the React and Vue wrappers.
 		this.zone.runOutsideAngular(() => {
-			if (changes["layout"] && this.layout !== undefined)
-				el.setLayout(this.layout);
-			if (changes["toolConfig"] && this.toolConfig !== undefined)
-				el.setToolConfig(this.toolConfig);
-			if (changes["source"] && this.source) void el.setSource(this.source);
-			if (changes["comparisonSource"]) {
-				if (this.comparisonSource)
-					void el.setComparisonSource(this.comparisonSource);
-				else el.clearComparison();
-			}
+			applyViewerProps(el, {
+				...(changes["layout"] ? { layout: this.layout } : {}),
+				...(changes["toolConfig"] ? { toolConfig: this.toolConfig } : {}),
+				...(changes["source"] ? { source: this.source } : {}),
+				...(changes["comparisonSource"]
+					? { comparisonSource: this.comparisonSource }
+					: {}),
+			});
 		});
 	}
 

@@ -33,6 +33,13 @@ const DEFAULT_REPR: Representation = "magnitude";
 /** Derived per-slice data rarely exceeds a few MB per group; this is a soft ceiling, not a hard budget. */
 const SLAB_CACHE_BYTES = 64 * 1024 * 1024;
 
+/**
+ * How far from the current group queued tier-2 work stays alive across a
+ * selection change. Wide enough to cover the playback look-ahead window, so a
+ * sweep does not cancel and re-issue its own prefetches every frame.
+ */
+const PREFETCH_KEEP_RADIUS = 8;
+
 function buildMetadata(meta: VolumeMeta): Metadata {
 	const range = meta.valueRanges.magnitude ??
 		meta.valueRanges.real ?? { lower: 0, upper: 1600 };
@@ -116,6 +123,16 @@ export class VolumeController {
 		ArrayBufferView & { byteLength: number }
 	>(SLAB_CACHE_BYTES);
 	private readonly prefetcher = new Prefetcher();
+	/**
+	 * Slabs currently being fetched+projected, keyed the same way as `slabCache`.
+	 * cornerstone's image loader (tier 1) and a tier-2 prefetch routinely ask for
+	 * the same (group, z, repr) at once; without this both would issue the source
+	 * read *and* run the CPU projection.
+	 */
+	private readonly inFlightSlabs = new Map<
+		string,
+		Promise<ArrayBufferView & { byteLength: number }>
+	>();
 
 	private constructor(source: VolumeSource, meta: VolumeMeta) {
 		this.source = source;
@@ -178,11 +195,9 @@ export class VolumeController {
 		repr: Representation,
 	) {
 		if (!this.source.deliversComplex) return raw;
-		// transferable: true is safe here — ProjectionWorkerPool copies the view
-		// into a right-sized buffer before transferring it, so this never
-		// detaches `raw`'s (possibly shared, possibly a subarray view onto a
-		// larger multi-group buffer) backing ArrayBuffer.
-		return this.projectionPool.project(raw as Float32Array, repr, true);
+		// `raw` may be a subarray view onto a source-owned buffer; the pool copies
+		// before it transfers, so nothing here ever detaches it.
+		return this.projectionPool.project(raw as Float32Array, repr);
 	}
 
 	/**
@@ -201,15 +216,29 @@ export class VolumeController {
 		const key = cacheKey({ volumeId: this.scheme, sel, repr, level: z });
 		const cached = this.slabCache.get(key);
 		if (cached) return cached;
-		const raw = (await this.source.getSlab({
-			sel,
-			z,
-			priority: opts.priority,
-			signal: opts.signal,
-		})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
-		const scalarData = await this.projectIfNeeded(raw, repr);
-		this.slabCache.set(key, scalarData);
-		return scalarData;
+		const pending = this.inFlightSlabs.get(key);
+		if (pending) return pending;
+		const load = (async () => {
+			const raw = (await this.source.getSlab({
+				sel,
+				z,
+				// A source that projects server-side needs to be told which
+				// representation; one that delivers complex ignores this and the
+				// projection happens below.
+				repr,
+				priority: opts.priority,
+				signal: opts.signal,
+			})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
+			const scalarData = await this.projectIfNeeded(raw, repr);
+			this.slabCache.set(key, scalarData);
+			return scalarData;
+		})();
+		this.inFlightSlabs.set(key, load);
+		try {
+			return await load;
+		} finally {
+			this.inFlightSlabs.delete(key);
+		}
 	}
 
 	// ─── Static (extra: []) path ────────────────────────────────────────────
@@ -263,6 +292,7 @@ export class VolumeController {
 			const coarseId = `${level0Id}__L${coarse}`;
 			const coarseRaw = (await this.source.getSlab({
 				sel: {},
+				repr,
 				priority: 0,
 				level: coarse,
 			})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
@@ -277,7 +307,7 @@ export class VolumeController {
 		}
 
 		// The one volume the viewer is about to display: tier 1.
-		const raw = (await this.source.getSlab({ sel: {}, priority: 0 })) as
+		const raw = (await this.source.getSlab({ sel: {}, repr, priority: 0 })) as
 			| Float32Array
 			| Uint8Array
 			| Int16Array
@@ -294,6 +324,7 @@ export class VolumeController {
 		try {
 			const raw = (await this.source.getSlab({
 				sel: {},
+				repr,
 				priority: 1,
 				level: 0,
 			})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
@@ -478,12 +509,14 @@ export class VolumeController {
 		return volumeId;
 	}
 
-	/** Advances `dimensionGroupNumber` in place — per the phase-0 spike, this issues zero new requests when the group is already resident. */
+	/**
+	 * Advances `dimensionGroupNumber` in place — per the phase-0 spike, this
+	 * issues zero new requests when the group is already resident. A volume with
+	 * no extra dims has exactly one selection (`{}`), so this is a no-op there
+	 * rather than an error: callers should not have to branch on `isDynamic`.
+	 */
 	setSelection(sel: Selection): void {
-		if (!this.isDynamic)
-			throw new Error(
-				"setSelection is only meaningful for volumes with extra dims",
-			);
+		if (!this.isDynamic) return;
 		const group = groupIndexFromSelection(this.meta, sel);
 		this.currentGroup = group;
 		const volume = this.dynamicVolume as unknown as {
@@ -492,12 +525,50 @@ export class VolumeController {
 		if (volume) volume.dimensionGroupNumber = group + 1; // 1-based
 
 		// Tier 2: warm the neighbouring groups so the next step is instant.
-		// Whatever the previous selection queued for its own neighbours is now
-		// abandoned — cancel it (tier 1, if any existed, would be exempt, but
-		// this controller never enqueues a tier-1 job itself: cornerstone's own
-		// request pool already fetches the group that just became active).
-		this.prefetcher.cancelAbandoned(() => true);
-		this.enqueueNeighbourPrefetch(group);
+		// Only work for groups the sweep has left well behind is abandoned:
+		// cancelling *every* tier-2 job here would also kill the playback
+		// look-ahead `prefetchSelections` queued for groups just ahead, which at
+		// playback rates means those fetches are re-issued from scratch on every
+		// frame and never complete. (Tier 1, if any existed, would be exempt
+		// anyway — this controller never enqueues a tier-1 job itself:
+		// cornerstone's own request pool fetches the group that just went active.)
+		this.prefetcher.cancelAbandoned((id) => {
+			const g = this.groupOfJobId(id);
+			return g === null || Math.abs(g - group) > PREFETCH_KEEP_RADIUS;
+		});
+		for (const g of [group - 1, group + 1]) this.enqueueGroupPrefetch(g);
+	}
+
+	private groupJobId(group: number): string {
+		return `${this.scheme}:g${group}`;
+	}
+
+	private groupOfJobId(id: string): number | null {
+		if (!id.startsWith(`${this.scheme}:g`)) return null;
+		const g = Number(id.slice(this.scheme.length + 2));
+		return Number.isFinite(g) ? g : null;
+	}
+
+	/** Enqueue a tier-2 fetch of every z slab of `group`, unless it is out of range or already queued. */
+	private enqueueGroupPrefetch(group: number): void {
+		if (group < 0 || group >= this.groupCount) return;
+		const id = this.groupJobId(group);
+		if (this.prefetcher.hasPending(id)) return;
+		const [, , z] = this.meta.dims;
+		this.prefetcher.enqueue({
+			id,
+			tier: 2,
+			run: async (signal) => {
+				const sel = selectionFromGroupIndex(this.meta, group);
+				for (let zi = 0; zi < z; zi++) {
+					if (signal.aborted) return;
+					await this.loadSlab(sel, zi, this.currentRepr, {
+						priority: 2,
+						signal,
+					});
+				}
+			},
+		});
 	}
 
 	/**
@@ -510,27 +581,9 @@ export class VolumeController {
 	 */
 	prefetchSelections(sels: Selection[]): void {
 		if (!this.isDynamic) return;
-		const [, , z] = this.meta.dims;
 		for (const sel of sels) {
 			const g = groupIndexFromSelection(this.meta, sel);
-			if (g < 0 || g >= this.groupCount) continue;
-			if (g === this.currentGroup) continue;
-			const id = `${this.scheme}:g${g}`;
-			if (this.prefetcher.hasPending(id)) continue;
-			this.prefetcher.enqueue({
-				id: `${this.scheme}:g${g}`,
-				tier: 2,
-				run: async (signal) => {
-					const groupSel = selectionFromGroupIndex(this.meta, g);
-					for (let zi = 0; zi < z; zi++) {
-						if (signal.aborted) return;
-						await this.loadSlab(groupSel, zi, this.currentRepr, {
-							priority: 2,
-							signal,
-						});
-					}
-				},
-			});
+			if (g !== this.currentGroup) this.enqueueGroupPrefetch(g);
 		}
 	}
 
@@ -540,36 +593,19 @@ export class VolumeController {
 		const [, , z] = this.meta.dims;
 		const g = groupIndexFromSelection(this.meta, sel);
 		const groupSel = selectionFromGroupIndex(this.meta, g);
+		// Built once rather than per z: this runs several times per playback
+		// frame, and `cacheKey` sorts the selection's keys on every call. `has`
+		// rather than `get` so a residency probe does not reorder the LRU.
+		const prefix = cacheKey({
+			volumeId: this.scheme,
+			sel: groupSel,
+			repr: this.currentRepr,
+			level: 0,
+		}).slice(0, -1);
 		for (let zi = 0; zi < z; zi++) {
-			const key = cacheKey({
-				volumeId: this.scheme,
-				sel: groupSel,
-				repr: this.currentRepr,
-				level: zi,
-			});
-			if (!this.slabCache.get(key)) return false;
+			if (!this.slabCache.has(prefix + zi)) return false;
 		}
 		return true;
-	}
-
-	private enqueueNeighbourPrefetch(group: number): void {
-		const [, , z] = this.meta.dims;
-		const neighbours = [group - 1, group + 1].filter(
-			(g) => g >= 0 && g < this.groupCount,
-		);
-		for (const g of neighbours) {
-			this.prefetcher.enqueue({
-				id: `${this.scheme}:g${g}`,
-				tier: 2,
-				run: async (signal) => {
-					const sel = selectionFromGroupIndex(this.meta, g);
-					for (let zi = 0; zi < z; zi++) {
-						if (signal.aborted) return;
-						await this.loadSlab(sel, zi, this.currentRepr);
-					}
-				},
-			});
-		}
 	}
 
 	/** Rebuilds under a new id; caller must re-set the returned id on every viewport showing this volume. */
