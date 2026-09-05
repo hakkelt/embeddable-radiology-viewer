@@ -1,4 +1,4 @@
-# volumetric-viewer
+# embeddable-radiology-viewer
 
 An embeddable volumetric medical image viewer built on cornerstone3D. One library, published as a web
 component, that behaves identically whether the data is embedded in the page, served over HTTP, or streamed

@@ -20,7 +20,7 @@ dev = ["pytest>=8", "httpx>=0.27", "uvicorn>=0.29"]
 volview-server = "volview_server.demo:main"
 
 [project.urls]
-Homepage = "https://github.com/volview/volumetric-viewer"
+Homepage = "https://github.com/hakkelt/embeddable-radiology-viewer"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/volview_server"]
