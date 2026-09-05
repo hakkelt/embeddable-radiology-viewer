@@ -1,10 +1,6 @@
 import "@volview/ui";
-import type {
-	LayoutConfig,
-	ToolConfig,
-	VolumeSource,
-} from "@volview/ui";
-import { VolumeViewerElement } from "@volview/ui";
+import type { ViewerProps } from "@volview/ui";
+import { applyViewerProps, VolumeViewerElement } from "@volview/ui";
 import {
 	createElement,
 	forwardRef,
@@ -14,18 +10,12 @@ import {
 	type CSSProperties,
 } from "react";
 
-export interface RecordingCompleteDetail {
-	blob: Blob;
-	format: "apng" | "webm";
-}
+// Re-exported from the element that dispatches it, so all three wrappers
+// describe one event contract rather than three copies of it.
+import type { RecordingCompleteDetail } from "@volview/ui";
+export type { RecordingCompleteDetail };
 
-export interface VolumeViewerProps {
-	/** The volume to render. Re-assigning calls `setSource` on the element. */
-	source?: VolumeSource | null;
-	/** Second volume for a divider split; `null`/omitted clears the split. */
-	comparisonSource?: VolumeSource | null;
-	layout?: LayoutConfig;
-	toolConfig?: ToolConfig | "default";
+export interface VolumeViewerProps extends ViewerProps {
 	/** Fires when an APNG/WebM export finishes (`vv-recording-complete`). */
 	onRecordingComplete?: (detail: RecordingCompleteDetail) => void;
 	className?: string;
@@ -76,23 +66,27 @@ export const VolumeViewer = forwardRef<VolumeViewerHandle, VolumeViewerProps>(
 			return () => el.removeEventListener("vv-recording-complete", handler);
 		}, []);
 
+		// One effect per prop so React only re-applies what actually changed;
+		// what each one *means* is `applyViewerProps`, shared with the other
+		// wrappers.
 		useEffect(() => {
-			if (layout !== undefined) elRef.current?.setLayout(layout);
+			const el = elRef.current;
+			if (el) applyViewerProps(el, { layout });
 		}, [layout]);
 
 		useEffect(() => {
-			if (toolConfig !== undefined) elRef.current?.setToolConfig(toolConfig);
+			const el = elRef.current;
+			if (el) applyViewerProps(el, { toolConfig });
 		}, [toolConfig]);
 
 		useEffect(() => {
-			if (source) void elRef.current?.setSource(source);
+			const el = elRef.current;
+			if (el) applyViewerProps(el, { source });
 		}, [source]);
 
 		useEffect(() => {
 			const el = elRef.current;
-			if (!el) return;
-			if (comparisonSource) void el.setComparisonSource(comparisonSource);
-			else el.clearComparison();
+			if (el) applyViewerProps(el, { comparisonSource: comparisonSource ?? null });
 		}, [comparisonSource]);
 
 		// Built without JSX so no `volume-viewer` entry in JSX.IntrinsicElements

@@ -2,9 +2,11 @@ import "@volview/ui";
 import type {
 	LayoutConfig,
 	ToolConfig,
+	ViewerProps,
 	VolumeSource,
+	VolumeViewerElement,
 } from "@volview/ui";
-import type { VolumeViewerElement } from "@volview/ui";
+import { applyViewerProps } from "@volview/ui";
 import {
 	defineComponent,
 	h,
@@ -15,17 +17,12 @@ import {
 	watch,
 } from "vue";
 
-export interface RecordingCompleteDetail {
-	blob: Blob;
-	format: "apng" | "webm";
-}
+// Re-exported from the element that dispatches it, so all three wrappers
+// describe one event contract rather than three copies of it.
+import type { RecordingCompleteDetail } from "@volview/ui";
+export type { RecordingCompleteDetail };
 
-export interface VolumeViewerProps {
-	source?: VolumeSource | null;
-	comparisonSource?: VolumeSource | null;
-	layout?: LayoutConfig;
-	toolConfig?: ToolConfig | "default";
-}
+export type VolumeViewerProps = ViewerProps;
 
 /**
  * Thin Vue adapter over `<volume-viewer>`. Maps props to the element's
@@ -70,40 +67,41 @@ export const VolumeViewer = defineComponent({
 			const node = el.value;
 			if (!node) return;
 			node.addEventListener("vv-recording-complete", onRecord);
-			if (props.layout !== undefined) node.setLayout(props.layout);
-			if (props.toolConfig !== undefined) node.setToolConfig(props.toolConfig);
-			if (props.source) void node.setSource(props.source);
-			if (props.comparisonSource)
-				void node.setComparisonSource(props.comparisonSource);
+			applyViewerProps(node, {
+				layout: props.layout,
+				toolConfig: props.toolConfig,
+				source: props.source,
+				comparisonSource: props.comparisonSource,
+			});
 		});
 
 		onBeforeUnmount(() => {
 			el.value?.removeEventListener("vv-recording-complete", onRecord);
 		});
 
+		// One watcher per prop; the meaning of each lives in `applyViewerProps`.
 		watch(
 			() => props.layout,
-			(v) => {
-				if (v !== undefined) el.value?.setLayout(v);
+			(layout) => {
+				if (el.value) applyViewerProps(el.value, { layout });
 			},
 		);
 		watch(
 			() => props.toolConfig,
-			(v) => {
-				if (v !== undefined) el.value?.setToolConfig(v);
+			(toolConfig) => {
+				if (el.value) applyViewerProps(el.value, { toolConfig });
 			},
 		);
 		watch(
 			() => props.source,
-			(v) => {
-				if (v) void el.value?.setSource(v);
+			(source) => {
+				if (el.value) applyViewerProps(el.value, { source });
 			},
 		);
 		watch(
 			() => props.comparisonSource,
-			(v) => {
-				if (v) void el.value?.setComparisonSource(v);
-				else el.value?.clearComparison();
+			(comparisonSource) => {
+				if (el.value) applyViewerProps(el.value, { comparisonSource });
 			},
 		);
 

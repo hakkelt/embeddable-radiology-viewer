@@ -2,6 +2,8 @@ import {
 	type GetSlabRequest,
 	type KernelComm,
 	KernelSource,
+	project,
+	type Representation,
 	type VolumeMeta,
 	type VolumeSource,
 } from "@volview/core";
@@ -144,32 +146,6 @@ export class ControllableSource implements VolumeSource {
 	}
 }
 
-/** Kernel-side projection of interleaved [re, im, …] samples. */
-function project(interleaved: Float32Array, repr: string): Float32Array {
-	const out = new Float32Array(interleaved.length / 2);
-	for (let i = 0; i < out.length; i++) {
-		const re = interleaved[2 * i];
-		const im = interleaved[2 * i + 1];
-		switch (repr) {
-			case "real":
-				out[i] = re;
-				break;
-			case "imaginary":
-				out[i] = im;
-				break;
-			case "phase":
-				out[i] = Math.atan2(im, re);
-				break;
-			case "logMagnitude":
-				out[i] = Math.log(Math.hypot(re, im) + 1e-12);
-				break;
-			default:
-				out[i] = Math.hypot(re, im);
-		}
-	}
-	return out;
-}
-
 /**
  * A `KernelComm` answering from a fixture array — the same wire shape the
  * notebook widget speaks, without a kernel. `transport-parity.spec.ts` uses it
@@ -221,7 +197,7 @@ export function fixtureKernelComm(
 				components === 2
 					? project(
 							slab as Float32Array,
-							(payload.repr as string) ?? "magnitude",
+							(payload.repr as Representation) ?? "magnitude",
 						)
 					: Float32Array.from(slab);
 

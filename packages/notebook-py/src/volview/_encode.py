@@ -75,9 +75,10 @@ def _spatial_and_extra(shape: tuple[int, ...], dims: list[str] | None):
 
 def _flatten(arr: np.ndarray, is_complex: bool, wire_dtype) -> bytes:
     if is_complex:
-        c = np.ascontiguousarray(arr, dtype=np.complex64)
-        stacked = np.stack([c.real, c.imag], axis=0).astype(np.float32)
-        return np.ravel(stacked, order="F").tobytes()
+        # A complex64 element *is* an interleaved [re, im] float32 pair, so
+        # serialising in F order already gives the wire layout (component
+        # fastest, then x, y, z) with one copy instead of three temporaries.
+        return np.asarray(arr, dtype=np.complex64).tobytes(order="F")
     return np.ravel(arr.astype(wire_dtype), order="F").tobytes()
 
 
@@ -157,23 +158,25 @@ def encode(
     **meta_kwargs,
 ) -> EncodedVolume:
     """Encode `arr` for the widget. `embed` is 'auto' | True | False | 'preview'."""
-    meta, is_complex, wire_dtype = build_meta(arr, **meta_kwargs)
-
-    if is_complex:
+    delivers_complex = bool(np.iscomplexobj(arr))
+    if delivers_complex:
         stem = "complex64"
-        delivers_complex = True
     else:
+        if arr.dtype.name not in _REAL_DTYPES:
+            raise TypeError(f"unsupported array dtype: {arr.dtype}")
         stem = _REAL_DTYPES[arr.dtype.name][1]
-        delivers_complex = False
 
     if embed == "preview":
         # Downsample every spatial axis by 2 for the inline copy; full res is
         # streamed from the kernel while it lives (KernelSource handles the rest).
+        # The meta is built from the downsampled array only — building it for the
+        # full-resolution one first would walk the whole hypervolume (twice, for
+        # complex data) just to throw the result away.
         sl = tuple(slice(None, None, 2) for _ in range(3)) + tuple(
             slice(None) for _ in range(arr.ndim - 3)
         )
         small = np.ascontiguousarray(arr[sl])
-        prev_meta, _, prev_wire = build_meta(small, **meta_kwargs)
+        prev_meta, is_complex, prev_wire = build_meta(small, **meta_kwargs)
         raw_bytes = _flatten(small, is_complex, prev_wire)
         blob = gzip.compress(raw_bytes, 5)
         return EncodedVolume(
@@ -183,6 +186,8 @@ def encode(
             delivers_complex=delivers_complex,
             raw=arr,
         )
+
+    meta, is_complex, wire_dtype = build_meta(arr, **meta_kwargs)
 
     if embed is False:
         return EncodedVolume(meta, None, None, delivers_complex, arr)
@@ -240,15 +245,25 @@ def slab_bytes(
 
     if np.iscomplexobj(block):
         if repr_ is None:
-            c = np.ascontiguousarray(block, dtype=np.complex64)
-            stacked = np.stack([c.real, c.imag], axis=0).astype(np.float32)
-            return np.ravel(stacked, order="F").tobytes()
+            # Same one-copy trick as `_flatten`: a complex64 element *is* an
+            # interleaved [re, im] float32 pair, so F-order bytes are already
+            # the wire layout — stacking real/imag first built three temporaries.
+            return np.asarray(block, dtype=np.complex64).tobytes(order="F")
         block = _project(block, repr_)
 
     return np.ravel(np.asarray(block, dtype=np.float32), order="F").tobytes()
 
 
 def _project(block: np.ndarray, repr_: str) -> np.ndarray:
+    """Complex -> real, one representation.
+
+    Mirrors `volview_server.volume._project` (and `project()` in
+    `core/src/signal/SignalTransform.ts`) deliberately: `volview` and
+    `volview-server` are independent distributions sharing only numpy, so
+    importing across them would drag fastapi into notebooks or anywidget into
+    the server. Any change here belongs in all three — the wire-format tests
+    on both sides assert they agree.
+    """
     if repr_ == "real":
         return block.real
     if repr_ == "imaginary":

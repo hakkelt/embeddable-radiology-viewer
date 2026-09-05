@@ -1,9 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
+import type { ViewportType } from "@volview/core";
 import { type CanvasStats, canvasStats, isRendered } from "./canvas";
 import { ToolbarHandle } from "./toolbar";
 
-export type CellName = "axial" | "coronal" | "sagittal" | "3d";
+/** A cell is addressed by the viewport type it holds — core's own vocabulary. */
+export type CellName = ViewportType;
 export type Side = "a" | "b";
 
 /**
@@ -47,25 +49,30 @@ export class ViewerHandle {
 
 	/** Resolves after first paint; throws with the page's own error if it failed. */
 	async ready(timeout = 60_000): Promise<void> {
+		const failed = await this.readyError(timeout);
+		if (failed) throw new Error(`page reported: ${failed}`);
+		await expect.poll(() => isRendered(this.canvas()), { timeout }).toBe(true);
+	}
+
+	/**
+	 * Wait for the page's load promise and report how it settled: `null` on
+	 * success, the error text otherwise. For specs asserting that a failure is
+	 * *visible* rather than a blank canvas — {@link ready} throws on it instead.
+	 */
+	async readyError(timeout = 60_000): Promise<string | null> {
 		await this.page.waitForFunction(
 			() => window.__volview !== undefined,
 			null,
-			{
-				timeout,
-			},
+			{ timeout },
 		);
-		const failed = await this.page.evaluate(
-			async (): Promise<string | null> => {
-				try {
-					await window.__volview!.ready;
-					return null;
-				} catch (err) {
-					return String(err);
-				}
-			},
-		);
-		if (failed) throw new Error(`page reported: ${failed}`);
-		await expect.poll(() => isRendered(this.canvas()), { timeout }).toBe(true);
+		return this.page.evaluate(async (): Promise<string | null> => {
+			try {
+				await window.__volview!.ready;
+				return null;
+			} catch (err) {
+				return String(err);
+			}
+		});
 	}
 
 	cell(name: CellName = "axial"): Locator {
@@ -132,9 +139,7 @@ export class ViewerHandle {
 		return this.page.evaluate(
 			([i, name]) => {
 				const block = viewerIn(i as number).block;
-				const match = (block?.getCells?.() ?? []).find(
-					(c: { viewportType: string }) => c.viewportType === name,
-				);
+				const match = cellIn(i as number, name as string);
 				if (!match) return -1;
 				return block.getDividerPosition?.(match.cellId) ?? -1;
 			},
@@ -146,20 +151,10 @@ export class ViewerHandle {
 		cell: CellName = "axial",
 		side: Side = "a",
 	): Promise<Record<string, unknown> | null> {
-		return this.page.evaluate(
-			([i, name, which]) => {
-				const block = viewerIn(i as number).block;
-				const match = (block?.getCells?.() ?? []).find(
-					(c: { viewportType: string }) => c.viewportType === name,
-				);
-				if (!match) return null;
-				const viewportId =
-					which === "b" ? match.comparisonViewportId : match.primaryViewportId;
-				const viewport = block.getRenderingEngine().getViewport(viewportId);
-				return viewport?.getCamera?.() ?? null;
-			},
-			[this.index, cell, side] as const,
-		);
+		return this.viewportProp(cell, side, "camera") as Promise<Record<
+			string,
+			unknown
+		> | null>;
 	}
 
 	/** VOI of one side of a cell, read from the viewport rather than the model. */
@@ -167,19 +162,31 @@ export class ViewerHandle {
 		cell: CellName = "axial",
 		side: Side = "a",
 	): Promise<{ lower: number; upper: number } | null> {
+		return this.viewportProp(cell, side, "voi") as Promise<{
+			lower: number;
+			upper: number;
+		} | null>;
+	}
+
+	/** One property off one cell's cornerstone viewport, primary or comparison side. */
+	private viewportProp(
+		cell: CellName,
+		side: Side,
+		prop: "camera" | "voi",
+	): Promise<unknown> {
 		return this.page.evaluate(
-			([i, name, which]) => {
-				const block = viewerIn(i as number).block;
-				const match = (block?.getCells?.() ?? []).find(
-					(c: { viewportType: string }) => c.viewportType === name,
-				);
+			([i, name, which, want]) => {
+				const match = cellIn(i as number, name as string);
 				if (!match) return null;
+				const block = viewerIn(i as number).block;
 				const viewportId =
 					which === "b" ? match.comparisonViewportId : match.primaryViewportId;
 				const viewport = block.getRenderingEngine().getViewport(viewportId);
-				return viewport?.getProperties?.()?.voiRange ?? null;
+				return want === "camera"
+					? (viewport?.getCamera?.() ?? null)
+					: (viewport?.getProperties?.()?.voiRange ?? null);
 			},
-			[this.index, cell, side] as const,
+			[this.index, cell, side, prop] as const,
 		);
 	}
 
@@ -201,11 +208,18 @@ export class ViewerHandle {
 // biome-ignore lint/suspicious/noExplicitAny: private-but-present element state
 declare function viewerIn(index: number): any;
 
+/** The nth viewer's cell holding a given viewport type, page-side. See {@link viewerIn}. */
+// biome-ignore lint/suspicious/noExplicitAny: see above
+declare function cellIn(index: number, viewportType: string): any;
+
 export async function installPageHelpers(page: Page): Promise<void> {
 	await page.addInitScript(() => {
 		// biome-ignore lint/suspicious/noExplicitAny: page-side helper install
-		(window as any).viewerIn = (index: number) =>
-			// biome-ignore lint/suspicious/noExplicitAny: see above
-			(window as any).__volview.viewers[index];
+		const w = window as any;
+		w.viewerIn = (index: number) => w.__volview.viewers[index];
+		w.cellIn = (index: number, viewportType: string) =>
+			(w.viewerIn(index)?.block?.getCells?.() ?? []).find(
+				(c: { viewportType: string }) => c.viewportType === viewportType,
+			);
 	});
 }

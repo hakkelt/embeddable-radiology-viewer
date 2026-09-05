@@ -2,6 +2,7 @@ import {
 	type AnimationTrack,
 	isComplexDtype,
 	LAYOUT_PRESET_LABELS,
+	LAYOUT_PRESETS,
 	type LayoutPreset,
 	type LinkPolicy,
 	type Links,
@@ -13,6 +14,7 @@ import {
 	PRIMARY_TOOL_LABELS,
 	type PrimaryToolId,
 	type Representation,
+	REPRESENTATIONS,
 	type Selection,
 	type VolumeMeta,
 } from "@volview/core";
@@ -22,6 +24,7 @@ import { planDimensions } from "./axisControls";
 import { cyclePolicy, planCompare, toggleLockPolicy } from "./compareControls";
 import {
 	BINDABLE_TOOL_LABELS,
+	BINDABLE_TOOLS,
 	type BindableTool,
 	MOUSE_INPUT_LABELS,
 	assignInput,
@@ -41,6 +44,13 @@ export interface RecordDetail {
 }
 
 export type ExportTrackKind = "axis" | "split" | "slice" | "orbit";
+
+/** Glyph per policy for the three-state per-axis link button. */
+const LINK_GLYPHS: Record<LinkPolicy, string> = {
+	linked: "🔗",
+	offset: "↔",
+	free: "⊘",
+};
 
 /** Button glyphs for the one primary-tool radio set (Manipulation + Measure). */
 const TOOL_GLYPHS: Record<PrimaryToolId, string> = {
@@ -292,11 +302,7 @@ export class VolumeToolbar extends LitElement {
 
 	// ─── Layout / tools / 3D (spec §10) ────────────────────────────────────
 	/** Layout presets the host permits. One entry hides the Layout menu entirely. */
-	@property({ attribute: false }) layouts: LayoutPreset[] = [
-		"single",
-		"mpr",
-		"mpr+3d",
-	];
+	@property({ attribute: false }) layouts: LayoutPreset[] = [...LAYOUT_PRESETS];
 	@property({ attribute: false }) layout: LayoutPreset = "single";
 	/** Which tool owns the primary mouse button — one radio set across two groups. */
 	@property({ attribute: false }) primaryTool: PrimaryToolId = "wwwc";
@@ -325,118 +331,40 @@ export class VolumeToolbar extends LitElement {
 	 */
 	@property({ attribute: false }) invalidAxes: Set<string> = new Set();
 
+	/**
+	 * Every control on the bar reports through this one dispatcher: same
+	 * `bubbles`/`composed` shape for all of them, so a control's handler is the
+	 * event name plus its detail and nothing else. The three properties the bar
+	 * owns locally (bindings, fps, loop) write themselves before emitting — that
+	 * echo is the only reason a control needs more than a bare `emit`.
+	 */
 	private emit<T>(type: string, detail: T): void {
 		this.dispatchEvent(
 			new CustomEvent<T>(type, { detail, bubbles: true, composed: true }),
 		);
 	}
 
-	private emitCompareToggle(): void {
-		this.dispatchEvent(
-			new CustomEvent<boolean>("vv-compare-toggle", {
-				detail: !this.compareActive,
-				bubbles: true,
-				composed: true,
-			}),
-		);
-	}
 	private emitBindingChange(bindings: MouseToolBinding[]): void {
 		this.mouseBindings = bindings;
-		this.dispatchEvent(
-			new CustomEvent<MouseToolBinding[]>("vv-binding-change", {
-				detail: bindings,
-				bubbles: true,
-				composed: true,
-			}),
-		);
-	}
-	private emitSliceChange(index: number): void {
-		this.dispatchEvent(
-			new CustomEvent<number>("vv-slice-change", {
-				detail: index,
-				bubbles: true,
-				composed: true,
-			}),
-		);
-	}
-	private emitLinkChange(detail: LinkChangeDetail): void {
-		this.dispatchEvent(
-			new CustomEvent<LinkChangeDetail>("vv-link-change", {
-				detail,
-				bubbles: true,
-				composed: true,
-			}),
-		);
-	}
-	private emitClearDiff(detail: ClearDiffDetail): void {
-		this.dispatchEvent(
-			new CustomEvent<ClearDiffDetail>("vv-clear-diff", {
-				detail,
-				bubbles: true,
-				composed: true,
-			}),
-		);
-	}
-
-	private emitSelectionChange(name: string, value: number): void {
-		this.dispatchEvent(
-			new CustomEvent<Selection>("vv-selection-change", {
-				detail: { ...this.selection, [name]: value },
-				bubbles: true,
-				composed: true,
-			}),
-		);
-	}
-
-	private emitRepresentationChange(repr: Representation): void {
-		this.dispatchEvent(
-			new CustomEvent<Representation>("vv-representation-change", {
-				detail: repr,
-				bubbles: true,
-				composed: true,
-			}),
-		);
-	}
-
-	private emitPlaybackToggle(): void {
-		this.dispatchEvent(
-			new CustomEvent<boolean>("vv-playback-toggle", {
-				detail: !this.playing,
-				bubbles: true,
-				composed: true,
-			}),
-		);
+		this.emit<MouseToolBinding[]>("vv-binding-change", bindings);
 	}
 
 	private emitFpsChange(fps: number): void {
 		this.fps = fps;
-		this.dispatchEvent(
-			new CustomEvent<number>("vv-fps-change", {
-				detail: fps,
-				bubbles: true,
-				composed: true,
-			}),
-		);
+		this.emit<number>("vv-fps-change", fps);
 	}
 
 	private emitLoopChange(loop: LoopMode): void {
 		this.loop = loop;
-		this.dispatchEvent(
-			new CustomEvent<LoopMode>("vv-loop-change", {
-				detail: loop,
-				bubbles: true,
-				composed: true,
-			}),
-		);
+		this.emit<LoopMode>("vv-loop-change", loop);
 	}
 
-	private emitComparisonSelectionChange(name: string, value: number): void {
-		this.dispatchEvent(
-			new CustomEvent<ComparisonSelectionDetail>(
-				"vv-comparison-selection-change",
-				{ detail: { name, value }, bubbles: true, composed: true },
-			),
-		);
+	/** One axis index changed: the event carries the whole selection, not a delta. */
+	private emitSelection(name: string, value: number): void {
+		this.emit<Selection>("vv-selection-change", {
+			...this.selection,
+			[name]: value,
+		});
 	}
 
 	/** The current export range as `[start, end]`, or undefined for "full range". */
@@ -461,13 +389,10 @@ export class VolumeToolbar extends LitElement {
 								name: this.timeAxisName() ?? "time",
 								range: this.exportRange(),
 							};
-		this.dispatchEvent(
-			new CustomEvent<RecordDetail>("vv-record", {
-				detail: { track, format: this.exportFormat },
-				bubbles: true,
-				composed: true,
-			}),
-		);
+		this.emit<RecordDetail>("vv-record", {
+			track,
+			format: this.exportFormat,
+		});
 	}
 
 	private timeAxisName(): string | undefined {
@@ -552,7 +477,7 @@ export class VolumeToolbar extends LitElement {
 										this.emitBindingChange(toBindingList(next));
 									}}
                 >
-                  ${(Object.keys(BINDABLE_TOOL_LABELS) as BindableTool[]).map(
+                  ${BINDABLE_TOOLS.map(
 										(t) =>
 											html`<option value=${t} ?selected=${map[input] === t}>${BINDABLE_TOOL_LABELS[t]}</option>`,
 									)}
@@ -586,7 +511,7 @@ export class VolumeToolbar extends LitElement {
 								raw >= 0 &&
 								raw <= this.sliceCount - 1
 							)
-								this.emitSliceChange(raw);
+								this.emit<number>("vv-slice-change", raw);
 						}}
           />
           <span>/ ${this.sliceCount - 1}</span>
@@ -995,45 +920,53 @@ export class VolumeToolbar extends LitElement {
         <button
           aria-pressed=${this.compareActive}
           title="Comparison split"
-          @click=${() => this.emitCompareToggle()}
+          @click=${() =>
+					this.emit<boolean>("vv-compare-toggle", !this.compareActive)}
         >
           ${this.compareActive ? "Compare ✕" : "Compare"}
         </button>
         ${
 					this.compareActive
 						? html`
-              ${this.renderLockButton(
-								"camera",
-								cameraP,
-								"Camera: pan, zoom and slice position",
-								() =>
-									this.emitLinkChange({
+              ${this.renderPolicyButton({
+								label: "camera",
+								policy: cameraP,
+								glyph: cameraP === "free" ? "🔓" : "🔒",
+								title: `Camera: pan, zoom and slice position — ${cameraP === "free" ? "unlocked" : "locked"}`,
+								clearTarget: "camera",
+								onClick: () =>
+									this.emit<LinkChangeDetail>("vv-link-change", {
 										prop: "camera",
 										policy: toggleLockPolicy(cameraP),
 									}),
-							)}
-              ${this.renderLockButton(
-								"voi",
-								voiP,
-								"VOI: window and level (brightness/contrast)",
-								() =>
-									this.emitLinkChange({
+							})}
+              ${this.renderPolicyButton({
+								label: "voi",
+								policy: voiP,
+								glyph: voiP === "free" ? "🔓" : "🔒",
+								title: `VOI: window and level (brightness/contrast) — ${voiP === "free" ? "unlocked" : "locked"}`,
+								clearTarget: "voi",
+								onClick: () =>
+									this.emit<LinkChangeDetail>("vv-link-change", {
 										prop: "voi",
 										policy: toggleLockPolicy(voiP),
 									}),
-							)}
+							})}
               ${plan.axes.map((axis) =>
-								this.renderLinkButton(
-									axis.name,
-									axis.policy,
-									axis.linkable
+								this.renderPolicyButton({
+									label: axis.name,
+									policy: axis.policy,
+									glyph: LINK_GLYPHS[axis.policy],
+									title: `${axis.name}: ${axis.policy}${axis.linkable ? "" : " (axis on one side only)"}`,
+									clearTarget: { axis: axis.name },
+									onClick: axis.linkable
 										? () =>
-												this.emitLinkChange({
+												this.emit<LinkChangeDetail>("vv-link-change", {
 													prop: { axis: axis.name },
 													policy: cyclePolicy(axis.policy),
 												})
 										: undefined,
-								),
+								}),
 							)}
               ${this.renderDualTimeSliders()}
             `
@@ -1044,33 +977,36 @@ export class VolumeToolbar extends LitElement {
 	}
 
 	/**
-	 * Two-state lock button for camera/voi (spec §10): 🔒 locked (`offset` —
-	 * maintains the diff captured when locked, zero by default) or 🔓 unlocked
-	 * (`free` — independent). `description` is the richer tooltip explaining
-	 * what the property covers; right-click while locked clears the diff back
-	 * to zero, same as the per-axis link buttons.
+	 * The one link-policy button (spec §10). Camera and VOI are two-state — 🔒
+	 * locked (`offset`, holding the diff captured when locked, zero by default)
+	 * or 🔓 unlocked (`free`) — while a per-axis button cycles 🔗/↔/⊘. Both
+	 * shapes carry the same right-click: while a diff is being held, clear it
+	 * back to zero. `clearTarget` names what that clears, so an axis button
+	 * clears the axis offset rather than nothing at all.
 	 */
-	private renderLockButton(
-		label: "camera" | "voi",
-		policy: LinkPolicy,
-		description: string,
-		onClick: () => void,
-	) {
-		const locked = policy !== "free";
+	private renderPolicyButton(opts: {
+		label: string;
+		policy: LinkPolicy;
+		glyph: string;
+		title: string;
+		clearTarget: ClearDiffDetail;
+		onClick: (() => void) | undefined;
+	}) {
+		const { label, policy, glyph, title, clearTarget, onClick } = opts;
 		return html`
       <button
-        title=${`${description} — ${locked ? "locked" : "unlocked"}`}
+        ?disabled=${!onClick}
+        title=${title}
         data-link=${label}
         data-policy=${policy}
-        @click=${onClick}
+        @click=${() => onClick?.()}
         @contextmenu=${(e: Event) => {
-					if (locked) {
-						e.preventDefault();
-						this.emitClearDiff(label);
-					}
+					if (policy !== "offset") return;
+					e.preventDefault();
+					this.emit<ClearDiffDetail>("vv-clear-diff", clearTarget);
 				}}
       >
-        ${locked ? "🔒" : "🔓"}<span style="margin-left:3px">${label}</span>
+        ${glyph}<span style="margin-left:3px">${label}</span>
       </button>
     `;
 	}
@@ -1101,9 +1037,9 @@ export class VolumeToolbar extends LitElement {
           ?disabled=${policy === "linked"}
           .value=${String(comp)}
           @input=${(e: Event) =>
-						this.emitComparisonSelectionChange(
-							name,
-							Number((e.target as HTMLInputElement).value),
+						this.emit<ComparisonSelectionDetail>(
+							"vv-comparison-selection-change",
+							{ name, value: Number((e.target as HTMLInputElement).value) },
 						)}
         />
         <span>${comp + 1} / ${compDim.size}</span>
@@ -1112,45 +1048,18 @@ export class VolumeToolbar extends LitElement {
     `;
 	}
 
-	private renderLinkButton(
-		label: string,
-		policy: LinkPolicy,
-		onClick: (() => void) | undefined,
-	) {
-		const glyph = policy === "linked" ? "🔗" : policy === "offset" ? "↔" : "⊘";
-		return html`
-      <button
-        ?disabled=${!onClick}
-        title=${`${label}: ${policy}${onClick ? "" : " (axis on one side only)"}`}
-        data-link=${label}
-        data-policy=${policy}
-        @click=${() => onClick?.()}
-        @contextmenu=${(e: Event) => {
-					if (policy === "offset" && (label === "camera" || label === "voi")) {
-						e.preventDefault();
-						this.emitClearDiff(label as "camera" | "voi");
-					}
-				}}
-      >
-        ${glyph}<span style="margin-left:3px">${label}</span>
-      </button>
-    `;
-	}
-
 	private renderSignalGroup() {
-		const reprs: Representation[] = [
-			"magnitude",
-			"real",
-			"imaginary",
-			"phase",
-			"logMagnitude",
-		];
+		const reprs = REPRESENTATIONS;
 		return html`
       <div class="group" data-group="signal">
         <select
           aria-label="Representation"
           .value=${this.representation}
-          @change=${(e: Event) => this.emitRepresentationChange((e.target as HTMLSelectElement).value as Representation)}
+          @change=${(e: Event) =>
+						this.emit<Representation>(
+							"vv-representation-change",
+							(e.target as HTMLSelectElement).value as Representation,
+						)}
         >
           ${reprs.map((r) => html`<option value=${r} ?selected=${r === this.representation}>${r}</option>`)}
         </select>
@@ -1189,7 +1098,7 @@ export class VolumeToolbar extends LitElement {
 							this.invalidAxes = new Set(this.invalidAxes);
 							this.invalidAxes.delete(axis.name);
 						}
-						this.emitSelectionChange(axis.name, raw);
+						this.emitSelection(axis.name, raw);
 					}}
         />
         <span>/ ${axis.size - 1}</span>
@@ -1241,7 +1150,8 @@ export class VolumeToolbar extends LitElement {
           aria-label=${this.playing ? "Pause" : "Play"}
           aria-keyshortcuts=${OUTPUT_SHORTCUTS.play}
           aria-pressed=${this.playing}
-          @click=${() => this.emitPlaybackToggle()}
+          @click=${() =>
+						this.emit<boolean>("vv-playback-toggle", !this.playing)}
         >${this.playing ? "⏸" : "▶"}</button>
         <input
           type="range"
@@ -1251,7 +1161,7 @@ export class VolumeToolbar extends LitElement {
           min="0"
           max=${player.size - 1}
           .value=${String(value)}
-          @input=${(e: Event) => this.emitSelectionChange(player.name, Number((e.target as HTMLInputElement).value))}
+          @input=${(e: Event) => this.emitSelection(player.name, Number((e.target as HTMLInputElement).value))}
         />
         <span>${value + 1} / ${player.size}</span>
         ${this.buffering ? html`<span data-role="buffering" title="Waiting for frames to load">⏳</span>` : ""}

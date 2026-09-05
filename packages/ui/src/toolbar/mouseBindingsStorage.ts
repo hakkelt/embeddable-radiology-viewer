@@ -1,25 +1,22 @@
 import {
 	DEFAULT_MOUSE_BINDINGS,
-	type ManipulationToolName,
 	type MouseInput,
 	type MouseToolBinding,
 } from "@volview/core";
+import {
+	type BindableTool,
+	BINDABLE_TOOLS,
+	MOUSE_INPUTS,
+} from "./mouseBindingsControls";
 
 const STORAGE_KEY = "volview:mouseBindings";
-const VALID_INPUTS: MouseInput[] = ["left", "middle", "right", "wheel"];
-const VALID_TOOLS: ManipulationToolName[] = [
-	"WindowLevel",
-	"Pan",
-	"Zoom",
-	"StackScroll",
-];
 
 function isValidBinding(b: unknown): b is MouseToolBinding {
 	if (!b || typeof b !== "object") return false;
 	const { toolName, mouseButton } = b as Record<string, unknown>;
 	return (
-		VALID_TOOLS.includes(toolName as ManipulationToolName) &&
-		VALID_INPUTS.includes(mouseButton as MouseInput)
+		BINDABLE_TOOLS.includes(toolName as BindableTool) &&
+		MOUSE_INPUTS.includes(mouseButton as MouseInput)
 	);
 }
 
@@ -38,7 +35,10 @@ export function loadMouseBindings(): MouseToolBinding[] | undefined {
 		const valid = parsed.filter(isValidBinding);
 		const tools = new Set(valid.map((b) => b.toolName));
 		const inputs = new Set(valid.map((b) => b.mouseButton));
-		if (tools.size !== VALID_TOOLS.length || inputs.size !== VALID_INPUTS.length)
+		if (
+			tools.size !== BINDABLE_TOOLS.length ||
+			inputs.size !== MOUSE_INPUTS.length
+		)
 			return undefined;
 		return valid;
 	} catch {

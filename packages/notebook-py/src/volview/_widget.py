@@ -88,6 +88,9 @@ def _initial_state(
         state["representation"] = repr_
     state["playback"] = {"fps": int(fps), "loop": "wrap"}
     if split is not None:
+        # A bare number, not a per-cell map: cell ids are generated per block in
+        # the browser, so there is nothing here to key by. `StateCodec.migrate`
+        # reads a scalar as "every cell at this position".
         state["divider"] = int(split)
     if links is not None:
         state["links"] = links

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { canvasStats } from "../support/canvas";
 
 declare global {
 	interface Window {
@@ -17,29 +18,26 @@ declare global {
  */
 test.describe.configure({ mode: "serial" });
 
-const rendered = (page: import("@playwright/test").Page, index = 0) =>
-	page.evaluate((i) => {
-		const el = document.querySelectorAll("#root volume-viewer")[
-			i
-		] as HTMLElement | null;
-		const canvas = el?.shadowRoot?.querySelector(
-			"canvas",
-		) as HTMLCanvasElement | null;
-		if (!canvas?.width) return -1;
-		const ctx = canvas.getContext("2d");
-		if (!ctx) return -1;
-		const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-		let sum = 0;
-		let sq = 0;
-		let n = 0;
-		for (let p = 0; p < d.length; p += 4) {
-			sum += d[p];
-			sq += d[p] * d[p];
-			n++;
-		}
-		const mean = sum / n;
-		return sq / n - mean * mean;
-	}, index);
+/**
+ * Pixel variance of the nth wrapper-mounted viewer's first canvas — the
+ * suite's one measure of "has this actually painted?" (Playwright's selector
+ * engine pierces the element's open shadow root).
+ */
+const rendered = async (
+	page: import("@playwright/test").Page,
+	index = 0,
+): Promise<number> => {
+	const canvas = page
+		.locator("#root volume-viewer")
+		.nth(index)
+		.locator("canvas")
+		.first();
+	try {
+		return (await canvasStats(canvas)).variance;
+	} catch {
+		return -1;
+	}
+};
 
 test("React 19: object props set as properties, no StrictMode leak", async ({
 	page,

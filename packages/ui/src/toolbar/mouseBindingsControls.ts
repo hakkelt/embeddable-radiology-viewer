@@ -7,7 +7,8 @@ import {
 /** The 4 manipulation tools a mouse input can actually be assigned to (TrackballRotate is 3D-only and not user-bindable). */
 export type BindableTool = "WindowLevel" | "Pan" | "Zoom" | "StackScroll";
 
-const INPUTS: MouseInput[] = ["left", "middle", "right", "wheel"];
+/** The 4 mouse inputs a tool can be bound to — the one list, shared with the persistence layer. */
+export const MOUSE_INPUTS: MouseInput[] = ["left", "middle", "right", "wheel"];
 
 export const MOUSE_INPUT_LABELS: Record<MouseInput, string> = {
 	left: "Left button",
@@ -39,7 +40,7 @@ export function toInputMap(
 export function toBindingList(
 	map: Record<MouseInput, BindableTool>,
 ): MouseToolBinding[] {
-	return INPUTS.map((mouseButton) => ({ mouseButton, toolName: map[mouseButton] }));
+	return MOUSE_INPUTS.map((mouseButton) => ({ mouseButton, toolName: map[mouseButton] }));
 }
 
 /**
@@ -54,7 +55,7 @@ export function assignInput(
 	toolName: BindableTool,
 ): Record<MouseInput, BindableTool> {
 	if (current[input] === toolName) return current;
-	const previousInputForTool = INPUTS.find((i) => current[i] === toolName);
+	const previousInputForTool = MOUSE_INPUTS.find((i) => current[i] === toolName);
 	const displacedTool = current[input];
 	const next = { ...current, [input]: toolName };
 	if (previousInputForTool && previousInputForTool !== input) {

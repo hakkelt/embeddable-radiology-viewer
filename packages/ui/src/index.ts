@@ -7,6 +7,7 @@ export type {
 	VolumeMeta,
 	VolumeSource,
 } from "@volview/core";
+export * from "./viewerProps";
 export * from "./toolbar/axisControls";
 export * from "./toolbar/compareControls";
 export * from "./toolbar/Toolbar";
