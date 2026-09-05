@@ -23,7 +23,7 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/volview/volumetric-viewer"
+Homepage = "https://github.com/hakkelt/embeddable-radiology-viewer"
 
 [tool.hatch.build]
 artifacts = ["src/volview/static/widget.js"]
