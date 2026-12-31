@@ -283,13 +283,17 @@ test("a representation switch works offline on an embedded complex volume", asyn
 	const hash = async () => (await stats(page)).hash;
 	const before = await hash();
 
-	const select = page.locator('[data-group="signal"] select');
-	await expect(select).toHaveCount(1);
-	await select.selectOption("phase");
+	const show = async (representation: string) => {
+		await page.locator('[data-menu="signal"]').click();
+		await page
+			.locator(`[data-role="signal-menu"] [data-value="${representation}"]`)
+			.click();
+	};
+	await show("phase");
 	await expect.poll(hash).not.toBe(before);
 
 	// Round-trips: back to magnitude restores the first picture.
-	await select.selectOption("magnitude");
+	await show("magnitude");
 	await expect.poll(hash).toBe(before);
 });
 
@@ -318,7 +322,9 @@ test("fractional values packed to uint16 are shown as themselves", async ({
 	expect(voi.upper).toBeCloseTo(2, 5);
 	// The volume is a ramp from -2 to 2 along x, so the row is the grey ramp:
 	// all 24 values, evenly spaced from black to white.
-	const greys = [...new Set(row)].sort((a, b) => a - b);
+	// A pixel on the image's edge may be blended with the black around it.
+	const wide = row.filter((grey, x) => grey === row[x - 1]);
+	const greys = [...new Set(wide)].sort((a, b) => a - b);
 	expect(greys).toHaveLength(24);
 	greys.forEach((grey, i) => {
 		expect(Math.abs(grey - (255 * i) / 23)).toBeLessThan(3);

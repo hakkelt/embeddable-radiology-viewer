@@ -38,6 +38,7 @@ import {
 	voiClose,
 } from "@kvader/core";
 import "./toolbar/Toolbar.js";
+import type { IconSet, IconSetName } from "./toolbar/icons.js";
 import {
 	loadOrDefaultMouseBindings,
 	saveMouseBindings,
@@ -49,8 +50,13 @@ import {
 	OUTPUT_SHORTCUTS,
 	PRIMARY_TOOL_SHORTCUTS,
 	type RecordDetail,
+	type SliceChangeDetail,
 	type ToolbarExtraButton,
 	type ToolbarGroupName,
+	type ToolbarPosition,
+	type ToolbarShape,
+	type ToolbarTheme,
+	type ToolbarThemeName,
 	type VolumeToolbar,
 } from "./toolbar/Toolbar.js";
 
@@ -64,10 +70,20 @@ export interface RecordingCompleteDetail {
 	format: "apng" | "webm";
 }
 
-/** Host options for the floating toolbar (`toolbar: {...}`). */
+/** How the controls around the images look, and which ones there are. */
 export interface ToolbarOptions {
-	position?: "top" | "bottom";
+	/** The name of a built-in theme, or your own colours. Default: `"auto"`. */
+	theme?: ToolbarThemeName | ToolbarTheme;
+	/** The name of a built-in icon set, or your own icons. Default: `"lucide"`. */
+	icons?: IconSetName | IconSet;
+	/** The corners of buttons and menus. Default: `"rounded"`. */
+	shape?: ToolbarShape;
+	/** `"top"` (default) and `"left"` keep clear of the images, `"floating"` lies on them. */
+	position?: ToolbarPosition;
+	/** Fade a floating bar until the pointer or the focus enters it. */
 	autoHide?: boolean;
+	/** Window values, slice numbers and orientation letters on the images. Default: true. */
+	imageText?: boolean;
 	/** Groups the host permits; omit a group name to remove it. */
 	groups?: ToolbarGroupName[];
 	/** Host-supplied buttons appended to the bar. */
@@ -78,6 +94,31 @@ export interface ToolbarOptions {
 const KEY_TO_TOOL = new Map(
 	Object.entries(PRIMARY_TOOL_SHORTCUTS).map(([id, key]) => [key, id]),
 ) as Map<string, PrimaryToolId>;
+
+const isOff = (value: string | null): boolean =>
+	value === null || value === "false";
+
+/** The options that a page can also set in HTML. Removing one restores its default. */
+const TOOLBAR_ATTRIBUTES: Record<
+	string,
+	(value: string | null) => ToolbarOptions
+> = {
+	"toolbar-theme": (value) => ({
+		theme: (value ?? "auto") as ToolbarThemeName,
+	}),
+	"toolbar-icons": (value) => ({ icons: (value ?? "lucide") as IconSetName }),
+	"toolbar-shape": (value) => ({ shape: (value ?? "rounded") as ToolbarShape }),
+	"toolbar-position": (value) => ({
+		position: (value ?? "top") as ToolbarPosition,
+	}),
+	"toolbar-auto-hide": (value) => ({ autoHide: !isOff(value) }),
+	"toolbar-image-text": (value) => ({ imageText: value !== "false" }),
+};
+
+/** Whether a key pressed in `target` belongs to it. Sliders and checkboxes use no letters. */
+const takesText = (target: HTMLElement): boolean =>
+	target.isContentEditable ||
+	target.matches("select, textarea, input:not([type=range], [type=checkbox])");
 
 /**
  * `<kvader-viewer>` — the implementation, not a wrapper. The React/Vue/Angular
@@ -158,18 +199,26 @@ export class KvaderViewerElement extends HTMLElement {
 		const style = document.createElement("style");
 		style.textContent = `
       :host { display: block; position: relative; width: 100%; height: 100%; min-height: 200px; }
-      /* Keeps the orientation labels clear of the toolbar. */
-      .stage { position: absolute; inset: 0; --kvader-label-bottom: 52px; }
-      .stage:has(~ volume-toolbar[position='top']) { --kvader-label-top: 52px; --kvader-label-bottom: 6px; }
+      /* The toolbar places its parts into the same grid, around the stage. */
+      .frame {
+        position: absolute; inset: 0; display: grid; background: #000;
+        grid: "bar bar" auto "side stage" minmax(0, 1fr) "strip strip" auto / auto minmax(0, 1fr);
+      }
+      /* Keeps the orientation labels clear of a floating bar. */
+      .stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; }
+      .stage:has(~ volume-toolbar[position='floating']) { --kvader-label-bottom: 70px; }
+      .stage.no-text [data-edge] { display: none; }
     `;
 		root.appendChild(style);
 
 		this.stage = document.createElement("div");
 		this.stage.className = "stage";
-		root.appendChild(this.stage);
 
 		this.toolbar = document.createElement("volume-toolbar") as VolumeToolbar;
-		root.appendChild(this.toolbar);
+		const frame = document.createElement("div");
+		frame.className = "frame";
+		frame.append(this.stage, this.toolbar);
+		root.appendChild(frame);
 
 		const on = <T>(type: string, handler: (detail: T) => void): void => {
 			this.toolbar.addEventListener(type, (e) =>
@@ -194,8 +243,9 @@ export class KvaderViewerElement extends HTMLElement {
 				this.effectiveToolConfig(),
 			);
 		});
-		on<number>("kvader-slice-change", (index) => {
-			this.block.setSliceIndex(index);
+		on<SliceChangeDetail>("kvader-slice-change", ({ index, cellId }) => {
+			this.activeCellId = cellId;
+			this.block.setSliceIndex(index, cellId);
 			this.emitState();
 		});
 		on<LinkChangeDetail>("kvader-link-change", (detail) => {
@@ -248,12 +298,29 @@ export class KvaderViewerElement extends HTMLElement {
 		on<[number, number][]>("kvader-opacity-curve-change", (points) => {
 			this.setVolume3dOpacityCurve(points);
 		});
+		on<boolean>("kvader-image-text-change", (shown) => {
+			this.configureToolbar({ imageText: shown });
+		});
 		on<string>("kvader-extra-action", (id) => {
 			this.extraButtons.find((b) => b.id === id)?.onClick?.();
 		});
 
-		this.block.onSliceIndexChange = (index) => {
-			this.toolbar.sliceIndex = index;
+		this.stage.addEventListener(
+			"pointerdown",
+			(e) => {
+				const path = e.composedPath();
+				const cell = this.block
+					.getCells()
+					.find((c) => path.includes(c.element.parentElement as Element));
+				if (cell) this.activeCellId = cell.cellId;
+			},
+			true,
+		);
+		// cornerstone marks every key pressed on an image as handled: be first.
+		this.stage.addEventListener("keydown", this.onKeydown, true);
+		this.block.onSliceChange = () => this.refreshSlices();
+		this.block.onVoiChange = (range) => {
+			this.toolbar.voi = range;
 		};
 		this.block.onDividerChange = () => {
 			this.emitState();
@@ -270,7 +337,7 @@ export class KvaderViewerElement extends HTMLElement {
 
 	/** Reflected attributes — everything else is a property or a method. */
 	static get observedAttributes(): string[] {
-		return ["layout", "toolbar-position", "toolbar-auto-hide"];
+		return ["layout", ...Object.keys(TOOLBAR_ATTRIBUTES)];
 	}
 
 	attributeChangedCallback(
@@ -278,12 +345,9 @@ export class KvaderViewerElement extends HTMLElement {
 		_previous: string | null,
 		value: string | null,
 	): void {
-		if (name === "toolbar-position") {
-			this.toolbar.position = value === "top" ? "top" : "bottom";
-			return;
-		}
-		if (name === "toolbar-auto-hide") {
-			this.toolbar.autoHide = value !== null && value !== "false";
+		const option = TOOLBAR_ATTRIBUTES[name];
+		if (option) {
+			this.configureToolbar(option(value));
 			return;
 		}
 		if (name !== "layout") return;
@@ -328,8 +392,9 @@ export class KvaderViewerElement extends HTMLElement {
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
 		if (!this.matches(":focus-within")) return;
 		const target = event.composedPath()[0] as HTMLElement | undefined;
-		if (target && /^(input|select|textarea)$/i.test(target.tagName)) return;
-		if (target?.isContentEditable) return;
+		if (target && takesText(target)) return;
+
+		if (this.stepWithArrows(event, target)) return;
 
 		const key = event.key.toLowerCase();
 		const tool = KEY_TO_TOOL.get(key);
@@ -359,6 +424,26 @@ export class KvaderViewerElement extends HTMLElement {
 			event.preventDefault();
 		}
 	};
+
+	/** The slice view that the arrow keys move: the one last pressed. */
+	private activeCellId: string | null = null;
+
+	/** Up and down move one slice, except in the bar and its menus. */
+	private stepWithArrows(
+		event: KeyboardEvent,
+		target: HTMLElement | undefined,
+	): boolean {
+		const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+		if (!by || target?.closest("input, .bar, .panel, [role='separator']"))
+			return false;
+		const slices = this.block.getSlices();
+		const cell =
+			slices.find((s) => s.cellId === this.activeCellId) ?? slices[0];
+		if (!cell) return false;
+		this.toolbar.stepSlice(cell.cellId, by);
+		event.preventDefault();
+		return true;
+	}
 
 	/**
 	 * A host that nests `<kvader-viewer>` inside its own *closed* shadow root
@@ -407,12 +492,17 @@ export class KvaderViewerElement extends HTMLElement {
 	}
 
 	/**
-	 * Host-facing toolbar surface (`toolbar: {...}`): where the bar
-	 * floats, whether it rests at reduced opacity, which groups are permitted,
-	 * and any extra buttons the host adds. Each field is independent — passing
-	 * `{ groups }` alone leaves position and auto-hide untouched.
+	 * Change how the controls look and which ones there are. Each option is
+	 * independent: one that is not given stays as it is.
 	 */
 	configureToolbar(options: ToolbarOptions): void {
+		if (options.theme !== undefined) this.toolbar.theme = options.theme;
+		if (options.icons !== undefined) this.toolbar.icons = options.icons;
+		if (options.shape !== undefined) this.toolbar.shape = options.shape;
+		if (options.imageText !== undefined) {
+			this.toolbar.imageText = options.imageText;
+			this.stage.classList.toggle("no-text", !options.imageText);
+		}
 		if (options.position !== undefined)
 			this.toolbar.position = options.position;
 		if (options.autoHide !== undefined)
@@ -498,11 +588,29 @@ export class KvaderViewerElement extends HTMLElement {
 		this.syncOpacityCurve();
 	}
 
-	/** Push the single-layout slice index/count to the toolbar ("single" slice field). */
+	/** Tell the toolbar what the images show: the slice of each view, and the window. */
 	private refreshSliceInfo(): void {
-		if (this.layout !== "single") return;
-		this.toolbar.sliceCount = this.block.getSliceCount();
-		this.toolbar.sliceIndex = this.block.getSliceIndex();
+		this.refreshSlices();
+		this.toolbar.voi = this.block.getPrimaryVoi();
+	}
+
+	private refreshSlices(): void {
+		const stage = this.stage.getBoundingClientRect();
+		const percent = (part: number, whole: number) =>
+			whole > 0 ? (100 * part) / whole : 0;
+		this.toolbar.slices = this.block.getSlices().map((slice) => {
+			const cell = this.block.getCell(slice.cellId)?.element.parentElement;
+			const r = cell?.getBoundingClientRect() ?? stage;
+			return {
+				...slice,
+				box: {
+					left: percent(r.left - stage.left, stage.width),
+					top: percent(r.top - stage.top, stage.height),
+					width: percent(r.width, stage.width),
+					height: percent(r.height, stage.height),
+				},
+			};
+		});
 	}
 
 	// ─── Manipulation / Measure / 3D / Output actions ────────────

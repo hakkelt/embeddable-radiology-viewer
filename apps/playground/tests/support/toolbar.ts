@@ -1,11 +1,21 @@
-import type { PrimaryToolId } from "@kvader/core";
+import { isMeasureTool, type PrimaryToolId } from "@kvader/core";
 import type { ToolbarGroupName } from "@kvader/ui";
-import type { Locator } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 
 // The group and tool vocabularies are the shipped ones, not a copy: a spec that
 // asks for a group the toolbar no longer renders should fail to compile.
 export type GroupName = ToolbarGroupName;
 export type ToolId = PrimaryToolId;
+export type MenuName =
+	| "layout"
+	| "tools"
+	| "measure"
+	| "signal"
+	| "axes"
+	| "compare"
+	| "3d"
+	| "export"
+	| "more";
 
 /**
  * Locators for the toolbar's documented test hooks. Nothing here knows
@@ -18,6 +28,11 @@ export class ToolbarHandle {
 
 	get element(): Locator {
 		return this.root.locator("volume-toolbar");
+	}
+
+	/** The bar with the buttons; the element itself has no box. */
+	get bar(): Locator {
+		return this.role("bar");
 	}
 
 	group(name: GroupName): Locator {
@@ -34,15 +49,28 @@ export class ToolbarHandle {
 
 	/** The index selector for one named extra axis. */
 	axisInput(axis: string): Locator {
-		return this.root.locator(`input[data-axis="${axis}"]`);
+		return this.root.locator(`input[data-role="axis"][data-axis="${axis}"]`);
 	}
 
-	get representationSelect(): Locator {
-		return this.root.locator('[data-group="signal"] select');
+	/** Set one named extra axis. `index` counts from 0, the field on screen from 1. */
+	async setAxis(axis: string, index: number): Promise<void> {
+		const input = this.axisInput(axis);
+		// Written straight to the field, which may be inside a closed menu.
+		await input.evaluate(
+			(el, value) => {
+				(el as HTMLInputElement).value = value;
+				el.dispatchEvent(new Event("change"));
+			},
+			String(index + 1),
+		);
 	}
 
-	get layoutSelect(): Locator {
-		return this.role("layout");
+	get representationSelect(): MenuSelect {
+		return new MenuSelect(this, "signal");
+	}
+
+	get layoutSelect(): MenuSelect {
+		return new MenuSelect(this, "layout");
 	}
 
 	get playButton(): Locator {
@@ -66,41 +94,94 @@ export class ToolbarHandle {
 		await this.recordButton.evaluate((el) => (el as HTMLElement).click());
 	}
 
-	get compareToggle(): Locator {
-		return this.group("compare").locator("button").first();
+	/** The button that opens a menu, and the menu itself. */
+	menuButton(name: MenuName): Locator {
+		return this.root.locator(`[data-menu="${name}"]`);
 	}
 
-	/** One `<summary>` + panel popover, addressed by its `data-role` (e.g. `"bindings-menu"`). */
-	popover(role: "bindings-menu" | "export-menu" | "3d-menu"): Locator {
-		return this.role(role);
+	menu(name: MenuName): Locator {
+		return this.role(`${name}-menu`);
 	}
 
-	async openPopover(
-		role: "bindings-menu" | "export-menu" | "3d-menu",
-	): Promise<void> {
-		await this.popover(role).locator("summary").click();
+	async open(name: MenuName): Promise<void> {
+		if (await this.menu(name).isVisible()) return;
+		await this.menuButton(name).click();
+		await expect(this.menu(name)).toBeVisible();
 	}
 
-	/** The tool <select> for one mouse input inside the bindings menu (opens it first if closed). */
-	bindingSelect(input: "left" | "middle" | "right" | "wheel"): Locator {
-		return this.popover("bindings-menu").locator(
-			`label[data-input="${input}"] select`,
+	async close(name: MenuName): Promise<void> {
+		if (!(await this.menu(name).isVisible())) return;
+		await this.menuButton(name).press("Escape");
+		await expect(this.menu(name)).toBeHidden();
+	}
+
+	/** Do something in a menu and leave it closed, so it covers no image. */
+	async within(name: MenuName, act: () => Promise<unknown>): Promise<void> {
+		await this.open(name);
+		await act();
+		await this.close(name);
+	}
+
+	async toggleCompare(): Promise<void> {
+		await this.within("compare", () => this.role("compare").click());
+	}
+
+	async setFps(fps: number): Promise<void> {
+		await this.within("more", async () => {
+			const input = this.root.locator('input[aria-label="Frames per second"]');
+			await input.fill(String(fps));
+			await input.dispatchEvent("change");
+		});
+	}
+
+	async setLoop(mode: "wrap" | "pingpong" | "once"): Promise<void> {
+		await this.within("more", () =>
+			this.root.locator('select[aria-label="Loop mode"]').selectOption(mode),
 		);
 	}
 
-	/** The camera/voi lock button in the Compare group — 🔒 when locked, 🔓 when unlocked. */
-	lockButton(label: "camera" | "voi"): Locator {
-		return this.root.locator(`button[data-link="${label}"]`);
+	/** The tool <select> for one mouse input, in the "More" menu. */
+	bindingSelect(input: "left" | "middle" | "right" | "wheel"): Locator {
+		return this.menu("more").locator(`label[data-input="${input}"] select`);
 	}
 
-	/** The tool id currently holding the primary mouse button, per `aria-pressed`. */
+	/** The camera/voi link checkbox in the Compare menu. */
+	lockButton(label: "camera" | "voi"): Locator {
+		return this.root.locator(`input[data-link="${label}"]`);
+	}
+
+	/** The tool id currently holding the primary mouse button, per `aria-pressed` or `aria-checked`. */
 	async activeTool(): Promise<ToolId | null> {
-		const pressed = this.root.locator('[data-tool][aria-pressed="true"]');
+		const pressed = this.root.locator(
+			'[data-tool][aria-pressed="true"], [data-tool][aria-checked="true"]',
+		);
 		if ((await pressed.count()) === 0) return null;
 		return (await pressed.first().getAttribute("data-tool")) as ToolId;
 	}
 
 	async selectTool(id: ToolId): Promise<void> {
+		const inBar = await this.tool(id).evaluate((el) => !el.closest(".panel"));
+		if (!inBar) await this.open(isMeasureTool(id) ? "measure" : "tools");
 		await this.tool(id).click();
+	}
+}
+
+/** A menu of alternatives, driven like a `<select>`. */
+export class MenuSelect {
+	constructor(
+		private readonly toolbar: ToolbarHandle,
+		private readonly name: "layout" | "signal",
+	) {}
+
+	get options(): Locator {
+		return this.toolbar.menu(this.name).locator("[data-value]");
+	}
+
+	async selectOption(value: string): Promise<void> {
+		await this.toolbar.open(this.name);
+		await this.toolbar
+			.menu(this.name)
+			.locator(`[data-value="${value}"]`)
+			.click();
 	}
 }

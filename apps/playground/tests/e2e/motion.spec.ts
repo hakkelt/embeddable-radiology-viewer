@@ -17,9 +17,7 @@ test("play advances time at roughly the configured rate", async ({ page }) => {
 		volume: "dyn-long",
 		layout: "single",
 	});
-	const fps = viewer.root.locator('input[aria-label="Frames per second"]');
-	await fps.fill("10");
-	await fps.dispatchEvent("change");
+	await viewer.toolbar.setFps(10);
 
 	await viewer.toolbar.playButton.click();
 	const started = Date.now();
@@ -40,10 +38,7 @@ test("loop: wrap returns to zero, pingpong reverses", async ({ page }) => {
 		volume: "dyn",
 		layout: "single",
 	});
-	const loop = viewer.root.locator('select[aria-label="Loop mode"]');
-	const fps = viewer.root.locator('input[aria-label="Frames per second"]');
-	await fps.fill("30");
-	await fps.dispatchEvent("change");
+	await viewer.toolbar.setFps(30);
 
 	/**
 	 * Sample the index in the page itself. Polling from Node at 30 fps misses
@@ -66,7 +61,7 @@ test("loop: wrap returns to zero, pingpong reverses", async ({ page }) => {
 			return seen;
 		}, ms);
 
-	await loop.selectOption("wrap");
+	await viewer.toolbar.setLoop("wrap");
 	await viewer.toolbar.playButton.click();
 	const wrapped = await trace(1500);
 	await viewer.toolbar.playButton.click();
@@ -76,7 +71,7 @@ test("loop: wrap returns to zero, pingpong reverses", async ({ page }) => {
 	const afterSeven = wrapped.indexOf(7);
 	expect(wrapped[afterSeven + 1]).toBe(0);
 
-	await loop.selectOption("pingpong");
+	await viewer.toolbar.setLoop("pingpong");
 	const frame = viewer.toolbar.role("frame");
 	await frame.fill("7");
 	await frame.dispatchEvent("input");
@@ -98,7 +93,7 @@ test("the track selector animates only what it names", async ({ page }) => {
 		compare: "dyn",
 		layout: "mpr+3d",
 	});
-	await viewer.toolbar.openPopover("export-menu");
+	await viewer.toolbar.open("export");
 	const track = viewer.root.locator('select[aria-label="Animation track"]');
 	const kinds = await track
 		.locator("option")
@@ -174,7 +169,7 @@ test("an orbit export uploads no textures and restores the camera", async ({
 		volume: "ct",
 		layout: "mpr+3d",
 	});
-	await viewer.toolbar.openPopover("export-menu");
+	await viewer.toolbar.open("export");
 	await viewer.root
 		.locator('select[aria-label="Animation track"]')
 		.selectOption("orbit");
@@ -207,7 +202,7 @@ test("an APNG export writes a real animation and restores the selection", async 
 	await frame.dispatchEvent("input");
 	await expect.poll(() => timeIndex(viewer)).toBe(3);
 
-	await viewer.toolbar.openPopover("export-menu");
+	await viewer.toolbar.open("export");
 	const download = page.waitForEvent("download", { timeout: 90_000 });
 	await viewer.toolbar.clickRecord();
 	const file = await download;
@@ -231,7 +226,7 @@ test("a WebM export produces a non-empty video", async ({ page }) => {
 		volume: "dyn",
 		layout: "single",
 	});
-	await viewer.toolbar.openPopover("export-menu");
+	await viewer.toolbar.open("export");
 	await viewer.root
 		.locator('select[aria-label="Export format"]')
 		.selectOption("webm");
@@ -284,9 +279,7 @@ test("a stalled source makes playback wait rather than skip frames", async ({
 		})
 		.toBeGreaterThan(1);
 
-	const fps = viewer.root.locator('input[aria-label="Frames per second"]');
-	await fps.fill("20");
-	await fps.dispatchEvent("change");
+	await viewer.toolbar.setFps(20);
 
 	// Frames 0–3 are available; everything past frame 3 is held by the source
 	// until we release it. Arm playback into the gate and watch from the page.

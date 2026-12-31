@@ -126,9 +126,7 @@ test("an extra-axis switch over HTTP asks for the named index", async ({
 		transport: "http",
 		remote: "mese",
 	});
-	const echo = viewer.toolbar.axisInput("echo");
-	await echo.fill("3");
-	await echo.dispatchEvent("change");
+	await viewer.toolbar.setAxis("echo", 3);
 	await expect.poll(async () => (await viewer.selection()).echo).toBe(3);
 
 	expect(urls.some((u) => u.includes("sel.echo=3"))).toBe(true);

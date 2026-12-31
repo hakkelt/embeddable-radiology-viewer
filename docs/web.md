@@ -48,14 +48,14 @@ With Vite, set `worker: { format: "es" }`.
 
 ## Element
 
-Attributes: `layout`, `toolbar-position`, `toolbar-auto-hide`. Everything else is a method:
+Attributes: `layout`, and those of the [controls](#controls). Everything else is a method:
 
 | Method | Does |
 |---|---|
 | `setSource(source)` | Shows a volume |
 | `setComparisonSource(source)`, `clearComparison()` | Splits every viewport between two volumes |
 | `setLayout("single" \| "mpr" \| "mpr+3d")`, `setLayouts([...])` | Sets the layout, or limits the choice |
-| `configureToolbar({ position, autoHide, groups, extra })` | Moves, trims or extends the toolbar |
+| `configureToolbar({ theme, icons, shape, … })` | Changes how the [controls](#controls) look, and which ones there are |
 | `setPrimaryTool(id)`, `setToolConfig(config)` | Chooses what the mouse does |
 | `getAnnotations()`, `setAnnotations([...])`, `clearAnnotations()` | Reads and writes measurements. Nothing is stored for you |
 | `getState()`, `applyState(state)`, `undo()`, `redo()` | Saves and restores the view |
@@ -67,6 +67,57 @@ Attributes: `layout`, `toolbar-position`, `toolbar-auto-hide`. Everything else i
 | `kvader-recording-complete` | An APNG or WebM export finished; `detail` has the `blob` |
 
 The [examples](https://hakkelt.github.io/kvader/playground/) show each of these running.
+
+## Controls
+
+The mouse wheel moves through the slices of a view. So do the two buttons in its corner, the arrow
+keys (for the view last clicked), and dragging with the Scroll tool.
+Time has a slider below the images, and every other dimension a number field in the bar. All numbers on screen count from 1; the API counts from 0.
+
+`configureToolbar` takes any of these. One that you leave out stays as it is.
+
+| Option | Attribute | Values, the default first |
+|---|---|---|
+| `theme` | `toolbar-theme` | `"auto"` (light or dark with the page's `color-scheme`), `"light"`, `"graphite"`, `"teal"`, `"stone"`, or your own colours |
+| `icons` | `toolbar-icons` | `"lucide"`, `"tabler"`, `"phosphor"`, or your own icons |
+| `shape` | `toolbar-shape` | `"rounded"`, `"square"`, `"round"` |
+| `position` | `toolbar-position` | `"top"`, `"left"`, `"floating"` (over the images) |
+| `autoHide` | `toolbar-auto-hide` | `false`; `true` fades a floating bar until the pointer enters it |
+| `imageText` | `toolbar-image-text` | `true`; `false` hides the window values, slice numbers and orientation letters |
+| `groups` | | A list of the groups to keep: `layout`, `manipulation`, `measure`, `signal`, `dimensions`, `playback`, `compare`, `3d`, `output`, `bindings`, `extra` |
+| `extra` | | Buttons of your own: `[{ id, label, key, onClick }]` |
+
+Your own colours can be any CSS colours, including `var(--…)` from your page. Missing ones come
+from `base`:
+
+```ts
+viewer.configureToolbar({
+  theme: {
+    base: "graphite",
+    bar: "#241433", // the bar, and the strip with the time slider
+    panel: "#38204e", // menus
+    line: "#55356f", // borders, and the button under the pointer
+    text: "#ffffff",
+    textDim: "#c9b3dd",
+    accent: "#ff7ac6", // the active tool, sliders and the focus outline
+    onAccent: "#2a0a1e", // text and icons on top of the accent
+  },
+});
+```
+
+Your own icons are one SVG path each. Missing ones come from Lucide:
+
+```ts
+viewer.configureToolbar({
+  icons: {
+    viewBox: "0 0 24 24",
+    filled: false, // true fills the paths, false draws them as lines
+    paths: { pan: "M12 2v20M2 12h20", zoom: "…" },
+  },
+});
+```
+
+The names are `layout`, `wwwc`, `pan`, `zoom`, `scroll`, `length`, `angle`, `rect-roi`, `ellipse-roi`, `probe`, `delete`, `reset`, `play`, `pause`, `image`, `export`, `cube`, `link`, `unlink`, `more`, `down`, `compare`, `check`, `axes`.
 
 ## React
 

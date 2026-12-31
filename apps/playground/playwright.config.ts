@@ -66,7 +66,11 @@ export default defineConfig({
 			name: "firefox",
 			testDir: "./tests/e2e",
 			testMatch: SMOKE,
-			use: { ...devices["Desktop Firefox"] },
+			use: {
+				...devices["Desktop Firefox"],
+				// Without a GPU, Firefox has WebGL in a window but not headless.
+				headless: !process.env.CI,
+			},
 		},
 		{
 			name: "webkit",
@@ -78,6 +82,12 @@ export default defineConfig({
 			// Exported single-file HTML over file://, with the network blocked.
 			name: "offline",
 			testDir: "./tests/e2e-offline",
+			use: { ...devices["Desktop Chrome"] },
+		},
+		{
+			// A live JupyterLab with a running kernel.
+			name: "jupyter",
+			testDir: "./tests/e2e-jupyter",
 			use: { ...devices["Desktop Chrome"] },
 		},
 	],
