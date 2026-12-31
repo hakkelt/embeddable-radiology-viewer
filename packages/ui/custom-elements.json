@@ -1466,104 +1466,6 @@
     },
     {
       "kind": "javascript-module",
-      "path": "src/viewerProps.ts",
-      "declarations": [
-        {
-          "kind": "function",
-          "name": "applyViewerProps",
-          "return": {
-            "type": {
-              "text": "void"
-            }
-          },
-          "parameters": [
-            {
-              "name": "el",
-              "type": {
-                "text": "KvaderViewerElement"
-              }
-            },
-            {
-              "name": "props",
-              "type": {
-                "text": "ViewerProps"
-              }
-            }
-          ],
-          "description": "Apply a set of viewer props to the element. An absent key is left alone, so\nthis serves both a full first-mount application and a single-prop update.\n`comparisonSource: null` is the one meaningful null — it clears the split —\nwhich is why presence, not truthiness, decides whether it is acted on."
-        }
-      ],
-      "exports": [
-        {
-          "kind": "js",
-          "name": "applyViewerProps",
-          "declaration": {
-            "name": "applyViewerProps",
-            "module": "src/viewerProps.ts"
-          }
-        }
-      ]
-    },
-    {
-      "kind": "javascript-module",
-      "path": "src/widget.ts",
-      "declarations": [],
-      "exports": [
-        {
-          "kind": "js",
-          "name": "default",
-          "declaration": {
-            "module": "src/widget.ts"
-          }
-        }
-      ]
-    },
-    {
-      "kind": "javascript-module",
-      "path": "src/shims/unused.ts",
-      "declarations": [
-        {
-          "kind": "function",
-          "name": "registerComputeWorker",
-          "return": {
-            "type": {
-              "text": "never"
-            }
-          },
-          "description": "`@cornerstonejs/tools` compute worker."
-        },
-        {
-          "kind": "function",
-          "name": "create",
-          "return": {
-            "type": {
-              "text": "never"
-            }
-          },
-          "description": "`xmlbuilder2`."
-        }
-      ],
-      "exports": [
-        {
-          "kind": "js",
-          "name": "registerComputeWorker",
-          "declaration": {
-            "name": "registerComputeWorker",
-            "module": "src/shims/unused.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "create",
-          "declaration": {
-            "name": "create",
-            "module": "src/shims/unused.ts"
-          }
-        }
-      ]
-    },
-    {
-      "kind": "javascript-module",
       "path": "src/toolbar/Toolbar.ts",
       "declarations": [
         {
@@ -2837,6 +2739,60 @@
           "declaration": {
             "name": "loadOrDefaultMouseBindings",
             "module": "src/toolbar/mouseBindingsStorage.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/viewerProps.ts",
+      "declarations": [
+        {
+          "kind": "function",
+          "name": "applyViewerProps",
+          "return": {
+            "type": {
+              "text": "void"
+            }
+          },
+          "parameters": [
+            {
+              "name": "el",
+              "type": {
+                "text": "KvaderViewerElement"
+              }
+            },
+            {
+              "name": "props",
+              "type": {
+                "text": "ViewerProps"
+              }
+            }
+          ],
+          "description": "Apply a set of viewer props to the element. An absent key is left alone, so\nthis serves both a full first-mount application and a single-prop update.\n`comparisonSource: null` is the one meaningful null — it clears the split —\nwhich is why presence, not truthiness, decides whether it is acted on."
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "applyViewerProps",
+          "declaration": {
+            "name": "applyViewerProps",
+            "module": "src/viewerProps.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/widget.ts",
+      "declarations": [],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "default",
+          "declaration": {
+            "module": "src/widget.ts"
           }
         }
       ]
