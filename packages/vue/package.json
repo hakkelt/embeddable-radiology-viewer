@@ -27,7 +27,7 @@
 	"devDependencies": {
 		"typescript": "catalog:",
 		"vite": "catalog:",
-		"vue": "^3.5.0"
+		"vue": "^3.5.48"
 	},
 	"license": "MIT",
 	"repository": {
