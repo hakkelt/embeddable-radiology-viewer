@@ -4,7 +4,7 @@ import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
 const example = (name: string) =>
-	resolve(__dirname, "examples", name, "index.html");
+	resolve(import.meta.dirname, "examples", name, "index.html");
 
 export default defineConfig({
 	// The docs site serves the built playground from a subfolder.
@@ -31,9 +31,9 @@ export default defineConfig({
 	},
 	build: {
 		target: "es2022",
-		rollupOptions: {
+		rolldownOptions: {
 			input: {
-				hub: resolve(__dirname, "index.html"),
+				hub: resolve(import.meta.dirname, "index.html"),
 				fixture: example("fixture"),
 				basics: example("basics"),
 				signalNdim: example("signal-ndim"),
