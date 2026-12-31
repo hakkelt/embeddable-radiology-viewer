@@ -19,6 +19,62 @@ test("the 3D cell renders", async ({ page }) => {
 		.toBeGreaterThan(1);
 });
 
+test("a volume with a dark background is visible without a preset", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "mpr+3d",
+	});
+	await page.evaluate(async () => {
+		const [n, r] = [32, 10];
+		const data = new Float32Array(n ** 3);
+		for (let z = 0, i = 0; z < n; z++)
+			for (let y = 0; y < n; y++)
+				for (let x = 0; x < n; x++, i++)
+					if (Math.hypot(x - n / 2, y - n / 2, z - n / 2) < r) data[i] = 1;
+		await window.__kvader!.viewers[0].setSource({
+			kind: "inline",
+			deliversComplex: false,
+			getMeta: async () => ({
+				dims: [n, n, n],
+				spacing: [1, 1, 1],
+				extra: [],
+				dtype: "float32",
+				valueRanges: { magnitude: { lower: 0, upper: 1 } },
+			}),
+			getSlab: async () => data,
+		});
+	});
+	await expect
+		.poll(async () => (await viewer.stats("3d")).variance, { timeout: 30_000 })
+		.toBeGreaterThan(1);
+});
+
+test("the preset survives a layout change", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "mpr+3d",
+	});
+	await viewer.toolbar.openPopover("3d-menu");
+	await viewer.toolbar.role("preset").selectOption("MR-Default");
+	const opacity = () =>
+		page.evaluate(() =>
+			// biome-ignore lint/suspicious/noExplicitAny: block method by name
+			(window as any).__kvader.viewers[0].block.getVolume3dOpacityBaselineCurve(),
+		);
+	const before = await opacity();
+	await page.evaluate(async () => {
+		// biome-ignore lint/suspicious/noExplicitAny: awaits the private rebuild
+		const el = window.__kvader!.viewers[0] as any;
+		el.setLayout("single");
+		await el.layoutPending;
+		el.setLayout("mpr+3d");
+		await el.layoutPending;
+	});
+	await expect.poll(opacity).toEqual(before);
+});
+
 test("the preset menu changes the transfer function and the picture", async ({
 	page,
 }) => {

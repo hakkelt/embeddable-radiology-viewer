@@ -65,7 +65,7 @@ const TOOL_GLYPHS: Record<PrimaryToolId, string> = {
 	probe: "✛",
 };
 
-/** Single-key shortcut for each primary-tool button (spec Every control carries one). */
+/** Single-key shortcut for each primary-tool button (every control carries one). */
 export const PRIMARY_TOOL_SHORTCUTS: Record<PrimaryToolId, string> = {
 	pan: "p",
 	zoom: "z",
@@ -604,6 +604,7 @@ export class VolumeToolbar extends LitElement {
 										(e.target as HTMLSelectElement).value,
 									)}
               >
+                ${this.preset3d === null ? html`<option value="" selected>Automatic</option>` : ""}
                 ${this.presets3d.map(
 									(p) =>
 										html`<option value=${p} ?selected=${p === this.preset3d}>${p}</option>`,

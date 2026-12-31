@@ -470,8 +470,7 @@ export class KvaderViewerElement extends HTMLElement {
 		if (!has3d) return;
 		if (this.toolbar.presets3d.length === 0)
 			this.toolbar.presets3d = Block.volume3dPresetNames();
-		this.toolbar.preset3d =
-			this.block.getVolume3dPreset() ?? this.toolbar.presets3d[0] ?? null;
+		this.toolbar.preset3d = this.block.getVolume3dPreset();
 		this.toolbar.opacity3d = this.block.getVolume3dOpacityScale();
 		this.syncOpacityCurve();
 	}
@@ -546,7 +545,7 @@ export class KvaderViewerElement extends HTMLElement {
 	/**
 	 * Reset view: cameras back to their default framing and the window back to
 	 * the value range of the representation *currently* shown — reading the
-	 * live representation's range is the whole point (spec Reset after a
+	 * live representation's range is the whole point (reset after a
 	 * representation change must not land on a blank image).
 	 */
 	resetView(): void {

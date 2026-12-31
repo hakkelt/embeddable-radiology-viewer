@@ -30,6 +30,8 @@ interface ScalarOpacityFunction {
 	getSize(): number;
 	getNodeValue(i: number, out: number[]): number;
 	setNodeValue(i: number, value: number[]): void;
+	removeAllPoints(): void;
+	addPoint(x: number, y: number): void;
 }
 
 /** `[min, max]` of the node x positions — the domain the graph normalises over. */
@@ -393,9 +395,12 @@ export class Block {
 				await (viewport as Types.IVolumeViewport).setVolumes([{ volumeId }]);
 				if (voiRange)
 					(viewport as Types.IVolumeViewport).setProperties({ voiRange });
+				if (cell.viewportType === "3d")
+					this.initTransferFunction(viewport as Types.IVolumeViewport, voiRange);
 				viewport.render();
 			}),
 		);
+		this.applyOpacityScale();
 		this.setNearestInterpolation();
 	}
 
@@ -512,6 +517,30 @@ export class Block {
 			this.opacityBaseline.delete(id);
 		}
 		this.applyOpacityScale();
+	}
+
+	/**
+	 * A new actor starts fully opaque, which shows the background as a solid
+	 * box. Put the chosen preset back on it, or without one fade in over the
+	 * volume's own value range, which suits any modality.
+	 */
+	private initTransferFunction(
+		viewport: Types.IVolumeViewport,
+		range?: VOIRange,
+	): void {
+		this.opacityBaseline.delete(viewport.id);
+		if (this.preset3d) {
+			viewport.setProperties({ preset: this.preset3d });
+			return;
+		}
+		const fn = this.scalarOpacity(viewport.id);
+		if (!fn || !range || range.upper <= range.lower) return;
+		const span = range.upper - range.lower;
+		fn.removeAllPoints();
+		fn.addPoint(range.lower, 0);
+		fn.addPoint(range.lower + 0.1 * span, 0);
+		fn.addPoint(range.lower + 0.5 * span, 0.3);
+		fn.addPoint(range.upper, 0.8);
 	}
 
 	getVolume3dOpacityScale(): number {
