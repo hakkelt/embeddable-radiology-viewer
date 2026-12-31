@@ -68,13 +68,8 @@ export default defineConfig({
 			testMatch: SMOKE,
 			use: {
 				...devices["Desktop Firefox"],
-				// CI machines have no GPU, and Firefox refuses software WebGL by default.
-				launchOptions: {
-					firefoxUserPrefs: {
-						"webgl.forbid-software": false,
-						"webgl.force-enabled": true,
-					},
-				},
+				// Without a GPU, Firefox has WebGL in a window but not headless.
+				headless: !process.env.CI,
 			},
 		},
 		{

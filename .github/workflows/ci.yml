@@ -229,7 +229,8 @@ jobs:
           .venv/bin/python -m pip install -e ".[dev]"
       - run: npx playwright install --with-deps ${{ matrix.browsers }}
         working-directory: apps/playground
-      - run: npx playwright test ${{ matrix.tests }}
+      # Firefox needs a display; see playwright.config.ts.
+      - run: xvfb-run -a npx playwright test ${{ matrix.tests }}
         working-directory: apps/playground
         env:
           COVERAGE: ${{ matrix.browsers == 'chromium' && '1' || '' }} # only Chromium reports it
