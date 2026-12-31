@@ -76,5 +76,5 @@ instrumented sources in [`../src/lib/sources.ts`](../src/lib/sources.ts).
    for the control panel and `fixtureSource(name)` for data.
 3. Call `installHarness({ ready, viewers })` so the page is inspectable.
 4. Register the entry in [`../vite.config.ts`](../vite.config.ts)
-   (`build.rollupOptions.input`) and link it from
+   (`build.rolldownOptions.input`) and link it from
    [`../index.html`](../index.html).
