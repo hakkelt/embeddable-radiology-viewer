@@ -3,6 +3,10 @@
 The `<kvader-viewer>` element of [kvader](https://hakkelt.github.io/kvader/), an embeddable viewer for
 N-dimensional medical image volumes.
 
+```bash
+npm install @kvader/ui @kvader/core
+```
+
 ```ts
 import { inlineSourceFromTyped } from "@kvader/core";
 import "@kvader/ui";

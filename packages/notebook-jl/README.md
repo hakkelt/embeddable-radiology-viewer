@@ -14,6 +14,8 @@ in the General registry.
 
 ## Setup
 
+In a clone of the [repository](https://github.com/hakkelt/kvader):
+
 ```julia
 using Pkg
 Pkg.develop(path="packages/notebook-jl")

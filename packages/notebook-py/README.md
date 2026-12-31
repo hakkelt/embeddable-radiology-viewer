@@ -3,6 +3,10 @@
 Embeddable N-dimensional volume viewer for Jupyter notebooks. An
 [anywidget](https://anywidget.dev) frontend over `@kvader/ui`.
 
+```bash
+pip install kvader
+```
+
 ```python
 import numpy as np
 from kvader import view

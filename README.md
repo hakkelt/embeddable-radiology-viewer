@@ -27,6 +27,8 @@ viewer is built on: a cornerstone is one such block.
 
 ## Use
 
+In a web page, after `npm install @kvader/ui @kvader/core`:
+
 ```ts
 import "@kvader/ui";
 import { inlineSourceFromTyped } from "@kvader/core";
@@ -35,7 +37,7 @@ const viewer = document.querySelector("kvader-viewer");
 await viewer.setSource(inlineSourceFromTyped(meta, samples));
 ```
 
-In a notebook:
+In a Jupyter notebook, after `pip install kvader`:
 
 ```python
 from kvader import view
@@ -44,7 +46,7 @@ view(ct, spacing=(1, 1, 1), layout="mpr+3d")
 view(series, dims=["time"], fps=10)
 ```
 
-The packages are not published yet. The [documentation](https://hakkelt.github.io/kvader/) has the full guide and
+React and Vue have wrappers, `@kvader/react` and `@kvader/vue`. The [documentation](https://hakkelt.github.io/kvader/) has the full guide and
 live examples.
 
 ## Layout
@@ -99,8 +101,8 @@ tests.
 
 ### Release
 
-1. Set the new version in every package (`pnpm check:versions` lists them) and rename "Unreleased" in
-   [CHANGELOG.md](CHANGELOG.md) to it. Merge.
+1. Set the new version in every package (`pnpm check:versions` finds the ones that differ) and give it a section
+   in [CHANGELOG.md](CHANGELOG.md), which becomes the release notes. Merge.
 2. Push a tag `v<version>`. `release.yml` runs CI again, then publishes to npm and PyPI and creates the GitHub
    release.
 
