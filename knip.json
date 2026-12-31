@@ -1,0 +1,27 @@
+{
+	"$schema": "./node_modules/knip/schema.json",
+	"workspaces": {
+		".": {
+			"entry": ["scripts/*.mjs"],
+			"ignoreDependencies": [
+				"@arethetypeswrong/cli",
+				"publint",
+				"@playwright/test"
+			]
+		},
+		"packages/core": {
+			"ignoreDependencies": ["events"]
+		},
+		"packages/ui": {
+			"entry": ["src/shims/unused.ts", "custom-elements-manifest.config.mjs"]
+		},
+		"packages/*": {},
+		"apps/playground": {
+			"entry": ["examples/*/main.{ts,tsx}", "tests/**/*.spec.ts"]
+		},
+		"packages/react": {
+			"ignoreDependencies": ["react-dom"]
+		}
+	},
+	"ignore": ["packages/notebook-py/scripts/vendor/**"]
+}

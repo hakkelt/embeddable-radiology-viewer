@@ -1,5 +1,5 @@
-import type { Representation } from "../model/types";
-import { project } from "./SignalTransform";
+import type { Representation } from "../model/types.js";
+import { project } from "./SignalTransform.js";
 
 /**
  * The worker body, inlined as a string rather than referenced with

@@ -55,7 +55,7 @@ export interface AxisTrackOptions {
 	range?: [number, number];
 }
 
-export function axisTrack(name: string, o: AxisTrackOptions): MotionTrack {
+export function axisTrack(o: AxisTrackOptions): MotionTrack {
 	const maxIdx = Math.max(0, Math.floor(o.size) - 1);
 	const start = o.range ? clampIdx(o.range[0], o.size) : 0;
 	const end = o.range ? clampIdx(o.range[1], o.size) : maxIdx;

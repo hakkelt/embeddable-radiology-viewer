@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { VolumeMeta } from "../model/types";
-import { InlineSource, inlineSourceFromTyped } from "./InlineSource";
+import type { VolumeMeta } from "../model/types.js";
+import { InlineSource, inlineSourceFromTyped } from "./InlineSource.js";
 
 function makeMeta(overrides: Partial<VolumeMeta> = {}): VolumeMeta {
 	return {

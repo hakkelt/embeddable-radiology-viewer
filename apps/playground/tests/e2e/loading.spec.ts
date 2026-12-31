@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { probes } from "../support/probes";
+import { expect, test } from "../support/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
@@ -98,7 +98,6 @@ test("the slab cache stays inside its budget and keeps what is shown", async ({
 	});
 
 	const budget = await page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: controller reach-in
 		const controller = (window as any).__kvader.viewers[0].currentController;
 		return controller.slabCacheBudgetBytes ?? null;
 	});
@@ -112,8 +111,10 @@ test("the slab cache stays inside its budget and keeps what is shown", async ({
 
 	const bytes = await probes.cacheBytes(page);
 	if (typeof budget === "number") expect(bytes).toBeLessThanOrEqual(budget);
-	// Whatever was evicted, the frame on screen still renders.
-	expect((await viewer.stats("axial")).variance).toBeGreaterThan(1);
+	// Whatever was evicted, the frame on screen still renders, once it is there.
+	await expect
+		.poll(async () => (await viewer.stats("axial")).variance)
+		.toBeGreaterThan(1);
 });
 
 test("a repeated representation switch is a cache hit", async ({ page }) => {
@@ -155,7 +156,6 @@ test("removing the element mid-load cancels cleanly", async ({ page }) => {
 	await page.waitForTimeout(150); // mid-flight, before the first slab lands
 
 	await page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
 		(window as any).__kvader.viewers[0].remove();
 	});
 	await page.waitForTimeout(800);
@@ -195,7 +195,6 @@ test("a coarse level paints before the full-resolution slab", async ({
 			async () =>
 				page.evaluate(
 					() =>
-						// biome-ignore lint/suspicious/noExplicitAny: controller reach-in
 						(window as any).__kvader.viewers[0].currentController
 							.activeVolumeId as string,
 				),

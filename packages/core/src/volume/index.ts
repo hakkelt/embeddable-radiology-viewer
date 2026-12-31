@@ -1,1 +1,1 @@
-export * from "./VolumeController";
+export * from "./VolumeController.js";

@@ -43,19 +43,10 @@ export function findTimeAxis(extra: ExtraDim[]): ExtraDim | undefined {
 // ─── Volume metadata ────────────────────────────────────────────────────────
 
 export type Dtype =
-	| "uint8"
-	| "int16"
-	| "uint16"
-	| "float32"
-	| "complex64"
-	| "complex128";
+	"uint8" | "int16" | "uint16" | "float32" | "complex64" | "complex128";
 
 export type Representation =
-	| "magnitude"
-	| "real"
-	| "imaginary"
-	| "phase"
-	| "logMagnitude";
+	"magnitude" | "real" | "imaginary" | "phase" | "logMagnitude";
 
 export const REPRESENTATIONS: Representation[] = [
 	"magnitude",
@@ -181,11 +172,7 @@ export type LayoutConfig = LayoutPreset | CustomLayout;
 // ─── Tools ──────────────────────────────────────────────────────────────────
 
 export type ManipulationToolName =
-	| "WindowLevel"
-	| "Pan"
-	| "Zoom"
-	| "StackScroll"
-	| "TrackballRotate";
+	"WindowLevel" | "Pan" | "Zoom" | "StackScroll" | "TrackballRotate";
 
 export type AnnotationToolName =
 	| "Length"

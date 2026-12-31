@@ -4,12 +4,14 @@ import gzip
 import numpy as np
 import pytest
 
-from kvader._encode import EMBED_WARN_BYTES, encode, slab_bytes
+from kvader._encode import encode, slab_bytes
 
 
 def _decode(enc):
     blob = base64.b64decode(enc.base64)
-    return np.frombuffer(gzip.decompress(blob), dtype=np.float32 if "float32" in enc.encoding else None)
+    return np.frombuffer(
+        gzip.decompress(blob), dtype=np.float32 if "float32" in enc.encoding else None
+    )
 
 
 def test_plain_3d_has_no_extra_and_round_trips_layout():
@@ -27,9 +29,7 @@ def test_plain_3d_has_no_extra_and_round_trips_layout():
 def test_extra_axis_declared_order_is_slowest():
     # group index = e0 + size0*e1 ; within a group x fastest (F order of X,Y,Z,S0,S1)
     x, y, z, s0, s1 = 2, 2, 2, 3, 2
-    arr = np.arange(x * y * z * s0 * s1, dtype=np.float32).reshape(
-        (x, y, z, s0, s1), order="F"
-    )
+    arr = np.arange(x * y * z * s0 * s1, dtype=np.float32).reshape((x, y, z, s0, s1), order="F")
     enc = encode(arr, dims=["echo", "channel"], exact=True)
     assert [d["name"] for d in enc.meta["extra"]] == ["echo", "channel"]
     got = np.frombuffer(gzip.decompress(base64.b64decode(enc.base64)), dtype=np.float32)
@@ -38,9 +38,9 @@ def test_extra_axis_declared_order_is_slowest():
 
 def test_dims_length_mismatch_fails_loudly():
     arr = np.zeros((4, 4, 4, 5), dtype=np.uint16)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="dims has 0 name"):
         encode(arr, dims=[])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="dims has 2 name"):
         encode(arr, dims=["time", "echo"])
 
 
@@ -49,7 +49,10 @@ def test_complex_is_interleaved_re_im_and_delivers_complex():
     enc = encode(arr, dims=[])
     assert enc.delivers_complex
     assert enc.meta["dtype"] == "complex128"
-    assert enc.meta["valueRanges"]["phase"] == {"lower": pytest.approx(-np.pi), "upper": pytest.approx(np.pi)}
+    assert enc.meta["valueRanges"]["phase"] == {
+        "lower": pytest.approx(-np.pi),
+        "upper": pytest.approx(np.pi),
+    }
     got = np.frombuffer(gzip.decompress(base64.b64decode(enc.base64)), dtype=np.float32)
     assert np.array_equal(got[0::2], arr.ravel(order="F").real)
     assert np.array_equal(got[1::2], arr.ravel(order="F").imag)

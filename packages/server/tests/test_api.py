@@ -17,9 +17,14 @@ def client() -> TestClient:
     # (X, Y, Z, echo, channel): value encodes its own flat index
     xe = 2 * 2 * 2 * 3 * 2
     raw = np.arange(xe, dtype=np.float32).reshape((2, 2, 2, 3, 2), order="F")
-    store.add("mc", ArrayVolume(raw, dims=["echo", "channel"], labels={"echo": [10, 20, 30]}, unit={"echo": "ms"}))
+    store.add(
+        "mc",
+        ArrayVolume(
+            raw, dims=["echo", "channel"], labels={"echo": [10, 20, 30]}, unit={"echo": "ms"}
+        ),
+    )
 
-    cx = (np.arange(2 * 2 * 2 * 2, dtype=np.float32).reshape((2, 2, 2, 2), order="F"))
+    cx = np.arange(2 * 2 * 2 * 2, dtype=np.float32).reshape((2, 2, 2, 2), order="F")
     cvol = (cx + 1j * (cx + 100)).astype(np.complex64)
     store.add("cx", ArrayVolume(cvol, dims=["echo"]))
 
@@ -72,9 +77,7 @@ def test_head_does_not_build_the_slab(client, monkeypatch):
 
 def test_level_then_z_addresses_z_in_full_res_coords(client):
     # ct is 4x3x2; level=1 strides x,y,z by 2 -> 2x2x1. z is full-res: z=0 valid, z=2 rejected.
-    half = np.frombuffer(
-        client.get("/v1/volumes/ct/slab?level=1&z=0").content, dtype=np.float32
-    )
+    half = np.frombuffer(client.get("/v1/volumes/ct/slab?level=1&z=0").content, dtype=np.float32)
     assert half.size == 2 * 2 * 1
     assert client.get("/v1/volumes/ct/slab?level=1&z=1").status_code == 200
     assert client.get("/v1/volumes/ct/slab?level=1&z=2").status_code == 400

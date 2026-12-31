@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 
 /**
  * Pixel access for the viewport canvases.
@@ -59,23 +59,6 @@ export async function isRendered(locator: Locator): Promise<boolean> {
 	}
 }
 
-/** RGBA at one canvas-space pixel. */
-export async function pixelAt(
-	locator: Locator,
-	x: number,
-	y: number,
-): Promise<[number, number, number, number]> {
-	return locator.evaluate(
-		(el, [px, py]) => {
-			const ctx = (el as HTMLCanvasElement).getContext("2d");
-			if (!ctx) throw new Error("no 2D context");
-			const d = ctx.getImageData(px, py, 1, 1).data;
-			return [d[0], d[1], d[2], d[3]] as [number, number, number, number];
-		},
-		[x, y] as const,
-	);
-}
-
 /** One horizontal line of RGB triples — the wrap-seam and colormap subject. */
 export async function rowPixels(
 	locator: Locator,
@@ -90,21 +73,4 @@ export async function rowPixels(
 		for (let i = 0; i < d.length; i += 4) out.push([d[i], d[i + 1], d[i + 2]]);
 		return out;
 	}, y);
-}
-
-/** rAF ticks observed over `ms` — "is the main thread still alive?". */
-export async function framesDuring(page: Page, ms: number): Promise<number> {
-	return page.evaluate(async (duration) => {
-		let frames = 0;
-		const stop = performance.now() + duration;
-		await new Promise<void>((resolve) => {
-			const tick = () => {
-				frames++;
-				if (performance.now() >= stop) resolve();
-				else requestAnimationFrame(tick);
-			};
-			requestAnimationFrame(tick);
-		});
-		return frames;
-	}, ms);
 }

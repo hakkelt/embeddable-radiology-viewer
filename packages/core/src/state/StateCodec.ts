@@ -4,8 +4,8 @@ import type {
 	Representation,
 	Selection,
 	VOIRange,
-} from "../model/types";
-import type { LoopMode } from "../motion/tracks";
+} from "../model/types.js";
+import type { LoopMode } from "../motion/tracks.js";
 
 /**
  * A complete, portable snapshot of what a viewer is showing: enough to reopen
@@ -73,6 +73,59 @@ const REPRESENTATIONS = new Set<Representation>([
 
 const LOOP_MODES = new Set<LoopMode>(["wrap", "pingpong", "once"]);
 
+const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v));
+
+function parseSelection(raw: unknown): Selection {
+	if (raw === undefined) return {};
+	if (!isIndexMap(raw))
+		throw new StateCodecError("selection must be a name->index map");
+	return raw;
+}
+
+function parseRepresentation(raw: unknown): Representation {
+	if (raw === undefined) return "magnitude";
+	if (!REPRESENTATIONS.has(raw as Representation))
+		throw new StateCodecError(`unknown representation: ${String(raw)}`);
+	return raw as Representation;
+}
+
+function parseVoi(raw: unknown): ViewerState["voi"] {
+	if (!isPlainObject(raw)) return undefined;
+	const { lower, upper } = raw;
+	return typeof lower === "number" && typeof upper === "number"
+		? { lower, upper }
+		: undefined;
+}
+
+function parseDivider(raw: unknown): ViewerState["divider"] {
+	if (isIndexMap(raw))
+		return Object.fromEntries(
+			Object.entries(raw).map(([k, v]) => [k, clamp(v, 100)]),
+		);
+	// A single number is "every cell here" — see the field's doc comment.
+	return typeof raw === "number" && Number.isFinite(raw)
+		? clamp(raw, 100)
+		: undefined;
+}
+
+function isPoint(p: unknown): p is [number, number] {
+	return Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+}
+
+function parseOpacityCurve(raw: unknown): ViewerState["opacityCurve"] {
+	if (!Array.isArray(raw) || raw.length < 2 || !raw.every(isPoint))
+		return undefined;
+	return raw
+		.map(([x, y]): [number, number] => [clamp(x, 1), clamp(y, 1)])
+		.sort((a, b) => a[0] - b[0]);
+}
+
+function parsePlayback(raw: unknown): ViewerState["playback"] {
+	if (!isPlainObject(raw) || typeof raw.fps !== "number") return undefined;
+	const loop = raw.loop as LoopMode;
+	return LOOP_MODES.has(loop) ? { fps: raw.fps, loop } : undefined;
+}
+
 /** Best-effort forward migration of an older/looser value to the current shape. */
 export function migrate(raw: unknown): ViewerState {
 	if (!isPlainObject(raw)) throw new StateCodecError("state is not an object");
@@ -82,84 +135,27 @@ export function migrate(raw: unknown): ViewerState {
 		throw new StateCodecError(`unsupported state version: ${String(version)}`);
 	}
 
-	const layout = (raw.layout ?? "single") as LayoutConfig;
-
-	const selection = raw.selection;
-	if (selection !== undefined && !isIndexMap(selection)) {
-		throw new StateCodecError("selection must be a name->index map");
-	}
-
-	let representation = raw.representation as Representation | undefined;
-	if (representation !== undefined && !REPRESENTATIONS.has(representation)) {
-		throw new StateCodecError(
-			`unknown representation: ${String(representation)}`,
-		);
-	}
-	representation ??= "magnitude";
-
 	const state: ViewerState = {
 		version: CURRENT_VERSION,
-		layout,
-		selection: (selection as Selection) ?? {},
-		representation,
+		layout: (raw.layout ?? "single") as LayoutConfig,
+		selection: parseSelection(raw.selection),
+		representation: parseRepresentation(raw.representation),
 	};
-
-	if (
-		isPlainObject(raw.voi) &&
-		typeof raw.voi.lower === "number" &&
-		typeof raw.voi.upper === "number"
-	) {
-		state.voi = { lower: raw.voi.lower, upper: raw.voi.upper };
-	}
-	const clampPct = (v: number) => Math.min(100, Math.max(0, v));
-	if (isIndexMap(raw.divider)) {
-		state.divider = Object.fromEntries(
-			Object.entries(raw.divider).map(([k, v]) => [k, clampPct(v)]),
-		);
-	} else if (typeof raw.divider === "number" && Number.isFinite(raw.divider)) {
-		// A single number is "every cell here" — see the field's doc comment.
-		state.divider = clampPct(raw.divider);
-	}
-	if (isPlainObject(raw.links)) {
-		state.links = raw.links as unknown as Links;
-	}
-	if (isIndexMap(raw.comparisonSelection)) {
-		state.comparisonSelection = raw.comparisonSelection as Selection;
-	}
-	if (
-		Array.isArray(raw.opacityCurve) &&
-		raw.opacityCurve.length >= 2 &&
-		raw.opacityCurve.every(
-			(p): p is [number, number] =>
-				Array.isArray(p) &&
-				p.length === 2 &&
-				typeof p[0] === "number" &&
-				typeof p[1] === "number" &&
-				Number.isFinite(p[0]) &&
-				Number.isFinite(p[1]),
-		)
-	) {
-		state.opacityCurve = raw.opacityCurve
-			.map(
-				([x, y]) =>
-					[Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))] as [
-						number,
-						number,
-					],
-			)
-			.sort((a, b) => a[0] - b[0]);
-	}
-	if (
-		isPlainObject(raw.playback) &&
-		typeof raw.playback.fps === "number" &&
-		LOOP_MODES.has(raw.playback.loop as LoopMode)
-	) {
-		state.playback = {
-			fps: raw.playback.fps,
-			loop: raw.playback.loop as LoopMode,
-		};
-	}
-
+	// Optional fields that are malformed are dropped, and stay absent.
+	const optional: Partial<ViewerState> = {
+		voi: parseVoi(raw.voi),
+		divider: parseDivider(raw.divider),
+		links: isPlainObject(raw.links)
+			? (raw.links as unknown as Links)
+			: undefined,
+		comparisonSelection: isIndexMap(raw.comparisonSelection)
+			? raw.comparisonSelection
+			: undefined,
+		opacityCurve: parseOpacityCurve(raw.opacityCurve),
+		playback: parsePlayback(raw.playback),
+	};
+	for (const [key, value] of Object.entries(optional))
+		if (value !== undefined) Object.assign(state, { [key]: value });
 	return state;
 }
 

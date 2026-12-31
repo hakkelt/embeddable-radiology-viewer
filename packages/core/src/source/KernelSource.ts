@@ -3,10 +3,10 @@ import {
 	isValidSelection,
 	type Representation,
 	type VolumeMeta,
-} from "../model/types";
-import { realViewFor } from "./dtypeView";
-import type { KernelComm } from "./KernelComm";
-import type { GetSlabRequest, VolumeSource } from "./VolumeSource";
+} from "../model/types.js";
+import { realViewFor } from "./dtypeView.js";
+import type { KernelComm } from "./KernelComm.js";
+import type { GetSlabRequest, VolumeSource } from "./VolumeSource.js";
 
 /**
  * A volume whose bytes live in a Python/Julia kernel and are fetched lazily,

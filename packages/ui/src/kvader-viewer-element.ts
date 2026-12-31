@@ -20,10 +20,10 @@ import {
 	type MouseToolBinding,
 	orbitTrack,
 	type PrimaryToolId,
+	Renderer,
 	type Representation,
 	recordApng,
 	recordWebm,
-	Renderer,
 	resolveAxisIndex,
 	type Selection,
 	type SessionAnnotation,
@@ -37,8 +37,11 @@ import {
 	type VolumeSource,
 	voiClose,
 } from "@kvader/core";
-import "./toolbar/Toolbar";
-import { loadOrDefaultMouseBindings, saveMouseBindings } from "./toolbar/mouseBindingsStorage";
+import "./toolbar/Toolbar.js";
+import {
+	loadOrDefaultMouseBindings,
+	saveMouseBindings,
+} from "./toolbar/mouseBindingsStorage.js";
 import {
 	type ClearDiffDetail,
 	type ComparisonSelectionDetail,
@@ -49,7 +52,7 @@ import {
 	type ToolbarExtraButton,
 	type ToolbarGroupName,
 	type VolumeToolbar,
-} from "./toolbar/Toolbar";
+} from "./toolbar/Toolbar.js";
 
 /**
  * Detail of the `kvader-recording-complete` event this element dispatches. Declared
@@ -186,7 +189,10 @@ export class KvaderViewerElement extends HTMLElement {
 		on<MouseToolBinding[]>("kvader-binding-change", (bindings) => {
 			this.mouseBindings = bindings;
 			saveMouseBindings(this.mouseBindings);
-			this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
+			this.toolBinding.setupToolGroups(
+				this.block.getCells(),
+				this.effectiveToolConfig(),
+			);
 		});
 		on<number>("kvader-slice-change", (index) => {
 			this.block.setSliceIndex(index);
@@ -457,7 +463,10 @@ export class KvaderViewerElement extends HTMLElement {
 			this.refreshToolbar3d();
 			return;
 		}
-		this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
+		this.toolBinding.setupToolGroups(
+			this.block.getCells(),
+			this.effectiveToolConfig(),
+		);
 		this.layoutPending = (async () => {
 			await this.block.restoreVolumes();
 			this.refreshToolbar3d();
@@ -640,7 +649,10 @@ export class KvaderViewerElement extends HTMLElement {
 	setToolConfig(config: ToolConfig | "default"): void {
 		this.toolConfig = config;
 		if (this.block.getCells().length > 0)
-			this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
+			this.toolBinding.setupToolGroups(
+				this.block.getCells(),
+				this.effectiveToolConfig(),
+			);
 	}
 
 	/**
@@ -652,7 +664,9 @@ export class KvaderViewerElement extends HTMLElement {
 		const hostBindings =
 			this.toolConfig !== "default" ? this.toolConfig.bindings : undefined;
 		const hostAnnotations =
-			this.toolConfig !== "default" ? this.toolConfig.activeAnnotations : undefined;
+			this.toolConfig !== "default"
+				? this.toolConfig.activeAnnotations
+				: undefined;
 		return {
 			bindings: hostBindings ?? this.mouseBindings,
 			activeAnnotations: hostAnnotations,
@@ -696,10 +710,14 @@ export class KvaderViewerElement extends HTMLElement {
 		// pyramid level first, re-point the viewport at the full-resolution
 		// build once it lands.
 		controller.onVolumeRefined = () => {
-			if (this.controller === controller) void this.sharpen("primary", controller);
+			if (this.controller === controller)
+				void this.sharpen("primary", controller);
 		};
 
-		this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
+		this.toolBinding.setupToolGroups(
+			this.block.getCells(),
+			this.effectiveToolConfig(),
+		);
 		await this.block.setVolume(controller.shown);
 		if (gen !== this.sourceGen) return;
 
@@ -819,26 +837,14 @@ export class KvaderViewerElement extends HTMLElement {
 		// Re-use the existing comparison volume when the source has not changed
 		// (a toggle off/on, or a new primary) — rebuilding it means another full
 		// decode + projection + GPU upload for no reason.
-		let built = false;
-		if (
-			!this.comparisonController ||
-			this.comparisonControllerSource !== this.comparisonSource
-		) {
-			const next = await VolumeController.create(this.comparisonSource);
-			if (gen !== this.comparisonGen) {
-				next.destroy();
-				return;
-			}
-			this.comparisonController?.destroy();
-			this.comparisonController = next;
-			this.comparisonControllerSource = this.comparisonSource;
-			next.onVolumeRefined = () => {
-				if (this.comparisonController === next && this.block.comparisonEnabled)
-					void this.sharpen("comparison", next);
-			};
-			built = true;
-		}
-		const comparison = this.comparisonController;
+		const reusable =
+			this.comparisonControllerSource === this.comparisonSource
+				? this.comparisonController
+				: null;
+		const comparison =
+			reusable ??
+			(await this.buildComparisonController(this.comparisonSource, gen));
+		if (!comparison) return;
 
 		try {
 			const pairs = this.block.enableComparison();
@@ -853,7 +859,7 @@ export class KvaderViewerElement extends HTMLElement {
 			this.linkManager.setPairs(pairs);
 
 			// Fresh volume -> derive defaults; a re-show keeps the user's choices.
-			if (built || !this.links) {
+			if (!reusable || !this.links) {
 				this.links = defaultLinks(this.controller.meta, comparison.meta);
 				for (const k of Object.keys(this.axisOffsets))
 					delete this.axisOffsets[k];
@@ -880,6 +886,26 @@ export class KvaderViewerElement extends HTMLElement {
 			}
 			throw err;
 		}
+	}
+
+	/** Null when a newer activation overtook this one while the volume loaded. */
+	private async buildComparisonController(
+		source: VolumeSource,
+		gen: number,
+	): Promise<VolumeController | null> {
+		const next = await VolumeController.create(source);
+		if (gen !== this.comparisonGen) {
+			next.destroy();
+			return null;
+		}
+		this.comparisonController?.destroy();
+		this.comparisonController = next;
+		this.comparisonControllerSource = source;
+		next.onVolumeRefined = () => {
+			if (this.comparisonController === next && this.block.comparisonEnabled)
+				void this.sharpen("comparison", next);
+		};
+		return next;
 	}
 
 	private teardownComparison(): void {
@@ -994,7 +1020,8 @@ export class KvaderViewerElement extends HTMLElement {
 		this.toolbar.representation = repr;
 		// Representation is always synced while a comparison is active — it is
 		// not a link property (see `activateComparison`).
-		if (this.block.comparisonEnabled) await this.syncComparisonRepresentation(repr);
+		if (this.block.comparisonEnabled)
+			await this.syncComparisonRepresentation(repr);
 		this.emitState();
 	}
 
@@ -1064,7 +1091,7 @@ export class KvaderViewerElement extends HTMLElement {
 	/** An axis track whose `seek` drives the primary selection and re-renders. */
 	private buildAxisTrack(name: string, range?: [number, number]): MotionTrack {
 		const dim = this.controller?.meta.extra.find((d) => d.name === name);
-		return axisTrack(name, {
+		return axisTrack({
 			size: dim?.size ?? 1,
 			range,
 			apply: (index) => {
@@ -1209,6 +1236,29 @@ export class KvaderViewerElement extends HTMLElement {
 		return layers;
 	}
 
+	/** Remember what a recording moves; the returned function puts it back. */
+	private captureView(): () => void {
+		const selection = this.controller?.isDynamic
+			? { ...this.controller.selection }
+			: null;
+		const dividers = this.block.comparisonEnabled
+			? this.block
+					.getCells()
+					.map(
+						(c) => [c.cellId, this.block.getDividerPosition(c.cellId)] as const,
+					)
+			: [];
+		return () => {
+			if (selection && this.controller?.isDynamic) {
+				this.controller.setSelection(selection);
+				this.toolbar.selection = selection;
+				this.syncComparisonSelection();
+			}
+			for (const [cellId, pct] of dividers)
+				this.block.setDividerPosition(cellId, pct);
+		};
+	}
+
 	private async runRecording(detail: RecordDetail): Promise<void> {
 		if (!this.controller || this.recording) return;
 		const wasPlaying = this.driver.playing;
@@ -1224,16 +1274,7 @@ export class KvaderViewerElement extends HTMLElement {
 		this.toolbar.recording = true;
 		this.toolbar.recordProgress = 0;
 
-		const savedSelection = this.controller.isDynamic
-			? { ...this.controller.selection }
-			: null;
-		const savedDividers = this.block.comparisonEnabled
-			? new Map(
-					this.block
-						.getCells()
-						.map((c) => [c.cellId, this.block.getDividerPosition(c.cellId)]),
-				)
-			: null;
+		const restoreView = this.captureView();
 
 		try {
 			const stageRect = this.stage.getBoundingClientRect();
@@ -1261,16 +1302,14 @@ export class KvaderViewerElement extends HTMLElement {
 					: undefined,
 			};
 
-			let blob: Blob;
-			let ext: string;
-			if (detail.format === "webm") {
-				blob = await recordWebm(track, composer, layersFor, opts);
-				ext = "webm";
-			} else {
-				const bytes = await recordApng(track, composer, layersFor, opts);
-				blob = new Blob([bytes as BlobPart], { type: "image/png" });
-				ext = "png";
-			}
+			const webm = detail.format === "webm";
+			const blob = webm
+				? await recordWebm(track, composer, layersFor, opts)
+				: new Blob(
+						[(await recordApng(track, composer, layersFor, opts)) as BlobPart],
+						{ type: "image/png" },
+					);
+			const ext = webm ? "webm" : "png";
 
 			this.downloadBlob(
 				blob,
@@ -1287,15 +1326,7 @@ export class KvaderViewerElement extends HTMLElement {
 			this.recording = false;
 			this.toolbar.recording = false;
 			if (detail.track.kind === "orbit") this.block.endOrbit();
-			if (savedSelection && this.controller?.isDynamic) {
-				this.controller.setSelection(savedSelection);
-				this.toolbar.selection = savedSelection;
-				this.syncComparisonSelection();
-			}
-			if (savedDividers) {
-				for (const [cellId, pct] of savedDividers)
-					this.block.setDividerPosition(cellId, pct);
-			}
+			restoreView();
 			this.block.render();
 			if (wasPlaying) this.onPlaybackToggle(true);
 		}
@@ -1374,37 +1405,40 @@ export class KvaderViewerElement extends HTMLElement {
 		if (state.voi && this.controller) this.block.setPrimaryVoi(state.voi);
 		this.block.setVolume3dOpacityCurve(state.opacityCurve ?? null);
 		this.syncOpacityCurve();
-		if (this.block.comparisonEnabled) {
-			if (typeof state.divider === "number") {
-				this.block.setAllDividerPositions(state.divider);
-			} else if (state.divider) {
-				for (const [cellId, pct] of Object.entries(state.divider))
-					this.block.setDividerPosition(cellId, pct);
-			}
-			if (state.links && this.links) {
-				const next: Links = structuredClone(state.links);
-				this.links = next;
-				this.linkManager?.initPolicy("camera", next.camera);
-				this.linkManager?.initPolicy("voi", next.voi);
-				this.toolbar.links = { ...next };
-			}
-			if (state.comparisonSelection && this.comparisonController?.isDynamic) {
-				this.comparisonController.setSelection(state.comparisonSelection);
-				this.toolbar.comparisonSelection = { ...state.comparisonSelection };
-				this.block.render();
-			}
-		}
-		if (opts?.silent) {
-			this.dispatchEvent(
-				new CustomEvent<ViewerState>("kvader-state-change", {
-					detail: this.getState(),
-					bubbles: true,
-					composed: true,
-				}),
-			);
+		if (this.block.comparisonEnabled) this.applyComparisonState(state);
+		if (opts?.silent) this.dispatchState(this.getState());
+		else this.emitState();
+	}
+
+	private applyComparisonState(state: ViewerState): void {
+		if (typeof state.divider === "number") {
+			this.block.setAllDividerPositions(state.divider);
 		} else {
-			this.emitState();
+			for (const [cellId, pct] of Object.entries(state.divider ?? {}))
+				this.block.setDividerPosition(cellId, pct);
 		}
+		if (state.links && this.links) {
+			const next: Links = structuredClone(state.links);
+			this.links = next;
+			this.linkManager?.initPolicy("camera", next.camera);
+			this.linkManager?.initPolicy("voi", next.voi);
+			this.toolbar.links = { ...next };
+		}
+		if (state.comparisonSelection && this.comparisonController?.isDynamic) {
+			this.comparisonController.setSelection(state.comparisonSelection);
+			this.toolbar.comparisonSelection = { ...state.comparisonSelection };
+			this.block.render();
+		}
+	}
+
+	private dispatchState(detail: ViewerState): void {
+		this.dispatchEvent(
+			new CustomEvent<ViewerState>("kvader-state-change", {
+				detail,
+				bubbles: true,
+				composed: true,
+			}),
+		);
 	}
 
 	private statePending = 0;
@@ -1420,13 +1454,7 @@ export class KvaderViewerElement extends HTMLElement {
 			this.statePending = 0;
 			const state = this.getState();
 			this.recordHistory(state);
-			this.dispatchEvent(
-				new CustomEvent<ViewerState>("kvader-state-change", {
-					detail: state,
-					bubbles: true,
-					composed: true,
-				}),
-			);
+			this.dispatchState(state);
 		});
 	}
 

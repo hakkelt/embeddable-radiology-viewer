@@ -431,8 +431,6 @@ export function isFixtureName(name: string): name is FixtureName {
 	return name in BUILDERS;
 }
 
-export const FIXTURE_NAMES = Object.keys(BUILDERS) as FixtureName[];
-
 const cache = new Map<FixtureName, Fixture>();
 
 /** Built once per page: two viewers on one fixture share the array. */
