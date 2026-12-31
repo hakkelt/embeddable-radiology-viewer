@@ -1,15 +1,15 @@
-# @volview/angular
+# @kvader/angular
 
-Angular wrapper for the `<volume-viewer>` custom element.
+Angular wrapper for the `<kvader-viewer>` custom element.
 
 ```ts
-import { VolumeViewerComponent } from "@volview/angular";
+import { KvaderViewerComponent } from "@kvader/angular";
 
 @Component({
   standalone: true,
-  imports: [VolumeViewerComponent],
+  imports: [KvaderViewerComponent],
   template: `
-    <volview-viewer
+    <kvader-viewer
       [source]="source"
       [comparisonSource]="other"
       layout="mpr+3d"

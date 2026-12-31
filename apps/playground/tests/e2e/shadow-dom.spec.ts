@@ -4,7 +4,7 @@ import { ViewerHandle } from "../support/viewer";
 
 /**
  * Risk 1 — the element lives in an open shadow root inside somebody else's
- * page. The spike proved cornerstone works there; these keep it working when
+ * page. Cornerstone works there; these keep it working when
  * the host's CSS, scroll position and transforms are all against us.
  */
 test.describe.configure({ mode: "serial" });
@@ -23,7 +23,7 @@ async function probeIndexAt(
 	await viewer.toolbar.selectTool("probe");
 	await page.evaluate(() =>
 		// biome-ignore lint/suspicious/noExplicitAny: element method by name
-		(window as any).__volview.viewers[0].clearAnnotations(),
+		(window as any).__kvader.viewers[0].clearAnnotations(),
 	);
 	const box = (await viewer.canvas("axial").boundingBox())!;
 	await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
@@ -33,7 +33,7 @@ async function probeIndexAt(
 			// biome-ignore lint/suspicious/noExplicitAny: annotation shape is cornerstone's
 			const anns = (
 				window as any
-			).__volview.viewers[0].getAnnotations() as any[];
+			).__kvader.viewers[0].getAnnotations() as any[];
 			const stats = anns[0]?.data?.cachedStats ?? {};
 			for (const key of Object.keys(stats)) {
 				const index = stats[key]?.index;
@@ -105,11 +105,11 @@ test("events cross the boundary retargeted to the host element", async ({
 	const viewer = await ViewerHandle.open(page, { volume: "dyn" });
 
 	const seen = await page.evaluate(async () => {
-		const el = document.querySelector("volume-viewer") as HTMLElement;
+		const el = document.querySelector("kvader-viewer") as HTMLElement;
 		const result = new Promise<{ tag: string; composed: boolean }>(
 			(resolve) => {
 				document.addEventListener(
-					"vv-state-change",
+					"kvader-state-change",
 					(e) => {
 						const ev = e as CustomEvent;
 						resolve({
@@ -126,7 +126,7 @@ test("events cross the boundary retargeted to the host element", async ({
 		return result;
 	});
 
-	expect(seen.tag).toBe("volume-viewer");
+	expect(seen.tag).toBe("kvader-viewer");
 	expect(seen.composed).toBe(true);
 	expect(await viewer.canvasCount()).toBeGreaterThan(0);
 });
@@ -146,32 +146,32 @@ test("keyboard focus enters the toolbar from the light DOM", async ({
 			)?.shadowRoot?.activeElement?.tagName.toLowerCase() ?? null,
 	}));
 
-	expect(focus.host).toBe("volume-viewer");
+	expect(focus.host).toBe("kvader-viewer");
 	expect(focus.inner).not.toBeNull();
 });
 
 test("a closed shadow root is unsupported and says so", async ({ page }) => {
-	// Documented as unsupported: a host that puts `<volume-viewer>` inside its
+	// Documented as unsupported: a host that puts `<kvader-viewer>` inside its
 	// own *closed* root leaves the suite (and the element's own tooling) with
 	// no way in from outside. `ViewerHandle` relies on Playwright's CSS engine
 	// piercing shadow roots, which a closed one refuses, so this test drives
 	// the page directly and reaches the element via the one door still open:
-	// the harness's own JS reference into `window.__volview`.
+	// the harness's own JS reference into `window.__kvader`.
 	const errors: string[] = [];
 	page.on("console", (msg) => {
 		if (msg.type() === "error") errors.push(msg.text());
 	});
 
 	await page.goto("/examples/fixture/index.html?volume=ct&closedhost=1");
-	await page.waitForFunction(() => window.__volview !== undefined);
-	await page.evaluate(() => window.__volview!.ready);
+	await page.waitForFunction(() => window.__kvader !== undefined);
+	await page.evaluate(() => window.__kvader!.ready);
 
 	expect(errors.some((e) => e.includes("closed shadow root"))).toBe(true);
 
 	// The element still works — closedness only blocks tooling reaching in
 	// from outside, not the element's own (open) shadow root.
 	const rendered = await page.evaluate(() => {
-		const canvas = window.__volview!.viewers[0].shadowRoot?.querySelector(
+		const canvas = window.__kvader!.viewers[0].shadowRoot?.querySelector(
 			"canvas",
 		) as HTMLCanvasElement | null | undefined;
 		return !!canvas;

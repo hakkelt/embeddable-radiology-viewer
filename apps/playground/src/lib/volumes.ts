@@ -3,17 +3,17 @@ import {
 	inlineSourceFromTyped,
 	type RealTypedArray,
 	type VolumeMeta,
-} from "@volview/core";
+} from "@kvader/core";
 
 /**
- * The named fixture volumes of the e2e test plan (docs/TEST_PLAN_E2E.md §2).
+ * The named fixture volumes the example pages and e2e specs share.
  *
  * One definition, used by both the example pages and the Playwright specs, so a
  * fixture drift breaks both at once. Arrays are generated at load time —
  * nothing binary is committed.
  *
  * Layout rule everywhere below: x fastest, then y, z, then the extra dims in
- * declared order (`@volview/core` model/group).
+ * declared order (`@kvader/core` model/group).
  */
 export type FixtureName =
 	| "ct"
@@ -22,6 +22,8 @@ export type FixtureName =
 	| "ct-minimal"
 	| "stride"
 	| "stride-nd"
+	| "stride-oblique"
+	| "dyn-rescaled"
 	| "dyn"
 	| "dyn-long"
 	| "cplx"
@@ -140,7 +142,7 @@ function ct(): Fixture {
 	};
 }
 
-/** Same field with only the four required meta fields — §3.6, optional metadata is optional. */
+/** Same field with only the four required meta fields: the rest is optional. */
 function ctMinimal(): Fixture {
 	const full = ct();
 	return {
@@ -338,7 +340,7 @@ function phaseRamp(): Fixture {
 }
 
 /**
- * Twelve extra axes — the toolbar-overflow subject (§8.4). Spatial dims are
+ * Twelve extra axes — the toolbar-overflow subject. Spatial dims are
  * 8×8×4 rather than the plan's 32×32×16: 2¹² groups of the larger volume is
  * 134 MB, and this fixture exists to stress the toolbar, not the renderer.
  */
@@ -387,6 +389,26 @@ function dupTime(): Fixture {
 	};
 }
 
+/** `stride`, turned 30° about z: tells a matrix from its transpose. */
+function strideOblique(): Fixture {
+	const f = stride();
+	return { ...f, meta: { ...f.meta, direction: ctOblique().meta.direction } };
+}
+
+/** An extra axis and a rescale together: the two take different paths. */
+function dynRescaled(): Fixture {
+	const f = dynamic(2);
+	return {
+		...f,
+		meta: {
+			...f.meta,
+			slope: 0.5,
+			intercept: -200,
+			valueRanges: { magnitude: { lower: -200, upper: 600 } },
+		},
+	};
+}
+
 const BUILDERS: Record<FixtureName, () => Fixture> = {
 	ct,
 	"ct-aniso": ctAniso,
@@ -394,6 +416,8 @@ const BUILDERS: Record<FixtureName, () => Fixture> = {
 	"ct-minimal": ctMinimal,
 	stride,
 	"stride-nd": strideNd,
+	"stride-oblique": strideOblique,
+	"dyn-rescaled": dynRescaled,
 	dyn: () => dynamic(8),
 	"dyn-long": () => dynamic(64),
 	cplx,

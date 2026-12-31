@@ -1,11 +1,11 @@
-# @volview/react
+# @kvader/react
 
-React wrapper for the `<volume-viewer>` custom element.
+React wrapper for the `<kvader-viewer>` custom element.
 
 ```tsx
-import { VolumeViewer } from "@volview/react";
+import { KvaderViewer } from "@kvader/react";
 
-<VolumeViewer
+<KvaderViewer
   source={source}
   comparisonSource={other}
   layout="mpr+3d"

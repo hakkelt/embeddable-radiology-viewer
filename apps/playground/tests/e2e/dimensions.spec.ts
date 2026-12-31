@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §5 (named axes) and §10 (the Dimensions group). The rule being guarded
+ * Named axes and the Dimensions group. The rule being guarded
  * is that the toolbar is generated from the metadata: one selector per extra
  * axis, in declared order, with `time` arming the player instead.
  */
@@ -93,7 +93,7 @@ test("duplicate reserved names: the first time axis wins", async ({ page }) => {
 test("no reduce or combine control exists anywhere in the toolbar", async ({
 	page,
 }) => {
-	// Spec §1 puts reductions out of scope; this makes that mechanically
+	// Reductions are out of scope; this makes that mechanically
 	// enforceable rather than a promise in prose.
 	const viewer = await ViewerHandle.open(page, { volume: "cplx-nd" });
 	const roles = await viewer.root
@@ -109,11 +109,11 @@ test("a dims/extra mismatch fails loudly at the element boundary", async ({
 }) => {
 	// One 16×12×8 volume of data, metadata claiming a 3-long `echo` axis on top.
 	await page.goto("/examples/fixture/index.html?mismatch=1");
-	await page.waitForFunction(() => window.__volview !== undefined);
+	await page.waitForFunction(() => window.__kvader !== undefined);
 
 	const message = await page.evaluate(async () => {
 		try {
-			await window.__volview!.ready;
+			await window.__kvader!.ready;
 			return null;
 		} catch (err) {
 			return String(err);
@@ -132,7 +132,7 @@ test("twelve axes collapse into a popover without pushing the tools off screen",
 }) => {
 	// The Dimensions group renders one selector per axis with no overflow
 	// behaviour, so twelve axes push the later groups out of the block. Spec
-	// §10's popover is not built yet.
+	// The popover for many axes is not built yet.
 	const viewer = await ViewerHandle.open(page, { volume: "twelve" });
 	const block = (await viewer.root.boundingBox())!;
 	const manipulation = (await viewer.toolbar

@@ -7,7 +7,7 @@ export interface GetSlabRequest {
 	z?: number | [number, number];
 	/** Ignored when the source's `deliversComplex` is true. */
 	repr?: Representation;
-	/** Resolution pyramid level; phase 6. */
+	/** Resolution pyramid level: 0 is full resolution. */
 	level?: number;
 	/** Lower is sooner. See Prefetcher for the tier convention. */
 	priority?: number;
@@ -32,7 +32,7 @@ export interface VolumeSource {
 	 * Number of resolution pyramid levels the source can serve (level 0 is full
 	 * resolution, level L is decimated by `2**L`). Absent or `<= 1` means no
 	 * pyramid: the viewer always asks for full resolution. When set, the static
-	 * path paints a coarse level first, then refines (spec §13).
+	 * path paints a coarse level first, then refines.
 	 */
 	readonly pyramidLevels?: number;
 

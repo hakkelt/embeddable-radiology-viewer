@@ -1,6 +1,6 @@
 # Playground examples
 
-Manual-test pages for `<volume-viewer>` (`@volview/ui`). Every page mounts the
+Manual-test pages for `<kvader-viewer>` (`@kvader/ui`). Every page mounts the
 real custom element against a generated fixture volume and puts a control panel
 in the top-left corner with notes and buttons for the feature it covers.
 
@@ -12,19 +12,19 @@ These are also where several e2e specs point (`fixture/`, `framework-react/`,
 From the repo root:
 
 ```bash
-pnpm -r --filter './packages/*' build   # playground resolves @volview/{core,ui} to dist
-pnpm --filter @volview/playground dev    # Vite on http://localhost:5180
+pnpm -r --filter './packages/*' build   # playground resolves @kvader/{core,ui} to dist
+pnpm --filter @kvader/playground dev    # Vite on http://localhost:5180
 ```
 
 Open <http://localhost:5180/> for the launcher, or go straight to a page at
-`/examples/<name>/`. Rebuild the packages whenever you change `@volview/core`
-or `@volview/ui`.
+`/examples/<name>/`. Rebuild the packages whenever you change `@kvader/core`
+or `@kvader/ui`.
 
 The `transports` page and the HTTP fixture deep-links also need the reference
 backend:
 
 ```bash
-cd packages/server && uv run volview-server --port 8000
+cd packages/server && uv run kvader-server --port 8000
 ```
 
 ## Showcase pages
@@ -37,14 +37,14 @@ cd packages/server && uv run volview-server --port 8000
 | [`compare/`](compare/) | Comparison split via `setComparisonSource`. Static, dual-time (offset policy), and shared-echo-axis scenarios; divider position; `clearComparison()`. Camera / VOI / representation / per-axis link toggles live in the toolbar Compare group. |
 | [`motion-3d/`](motion-3d/) | `?scene=playback\|sweep\|dual-time\|orbit`. Playback (fps / loop / prefetch), divider sweep, dual time sliders, 3D orbit. APNG / frames export, burn-in overlay toggle, 3D presets, opacity scalar + transfer graph. |
 | [`tools-measure/`](tools-measure/) | Primary-button tool radio set (`setPrimaryTool` / `getPrimaryTool`), draw annotations then `getAnnotations()` → `setAnnotations()` round-trip, `clearAnnotations()`, `resetView()`, `saveImage()`. |
-| [`state-history/`](state-history/) | `getState()` / `applyState()`, `undo()` / `redo()` with `canUndo` / `canRedo`, the coalesced `vv-state-change` event, and a `#state=` deep link (copy button → clipboard; reload restores). |
-| [`toolbar-config/`](toolbar-config/) | `configureToolbar({ position, autoHide, groups, extra })` live, host `extra` buttons emitting `vv-extra-action`, and the single-key shortcut reference. |
+| [`state-history/`](state-history/) | `getState()` / `applyState()`, `undo()` / `redo()` with `canUndo` / `canRedo`, the coalesced `kvader-state-change` event, and a `#state=` deep link (copy button → clipboard; reload restores). |
+| [`toolbar-config/`](toolbar-config/) | `configureToolbar({ position, autoHide, groups, extra })` live, host `extra` buttons emitting `kvader-extra-action`, and the single-key shortcut reference. |
 | [`transports/`](transports/) | `inline` / `kernel` (`KernelSource`) / `http` (`HttpSource`) / `slow` (`ControllableSource`, gated) side by side. Live request count and slab-cache bytes from the test harness probes. `?pyramid=1` requests a coarse level first. `window.__releaseGate()` frees the gated frames. |
 
 ## Framework adapters
 
-- [`framework-react/`](framework-react/) — `@volview/react` wrapper.
-- [`framework-vue/`](framework-vue/) — `@volview/vue` wrapper.
+- [`framework-react/`](framework-react/) — `@kvader/react` wrapper.
+- [`framework-vue/`](framework-vue/) — `@kvader/vue` wrapper.
 
 ## Fixture driver page
 
@@ -70,7 +70,7 @@ instrumented sources in [`../src/lib/sources.ts`](../src/lib/sources.ts).
 
 ## Adding a page
 
-1. `mkdir examples/<name>` with an `index.html` (a `<volume-viewer>` plus
+1. `mkdir examples/<name>` with an `index.html` (a `<kvader-viewer>` plus
    `<script type="module" src="./main.ts">`) and a `main.ts`.
 2. Use `mountPanel()` from [`../src/lib/showcase.ts`](../src/lib/showcase.ts)
    for the control panel and `fixtureSource(name)` for data.

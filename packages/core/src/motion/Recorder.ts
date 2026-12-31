@@ -28,6 +28,8 @@ export interface CanvasLayer {
 	dh: number;
 	/** Optional clip rect in the composed frame (the comparison side of a divider). */
 	clip?: { x: number; y: number; w: number; h: number };
+	/** Text drawn over every layer, centred on a point of the composed frame. */
+	labels?: { text: string; x: number; y: number; px: number }[];
 }
 
 export class FrameComposer {
@@ -49,7 +51,7 @@ export class FrameComposer {
 
 	/**
 	 * Compose `layers`, then — if `overlay` is a non-empty string — burn it into
-	 * the bottom-left corner (spec §9). The text sits on a translucent plate so
+	 * the bottom-left corner. The text sits on a translucent plate so
 	 * it stays legible over any slice, and it is drawn last so nothing covers it.
 	 */
 	compose(layers: CanvasLayer[], overlay?: string): void {
@@ -84,7 +86,23 @@ export class FrameComposer {
 			}
 			ctx.restore();
 		}
+		for (const l of layers) for (const t of l.labels ?? []) this.drawLabel(t);
 		if (overlay?.trim()) this.drawOverlay(overlay.trim());
+		ctx.restore();
+	}
+
+	private drawLabel(t: NonNullable<CanvasLayer["labels"]>[number]): void {
+		const { ctx } = this;
+		ctx.save();
+		ctx.font = `600 ${t.px}px system-ui, sans-serif`;
+		ctx.textAlign = "center";
+		ctx.textBaseline = "middle";
+		ctx.lineJoin = "round";
+		ctx.lineWidth = t.px / 4;
+		ctx.strokeStyle = "#000";
+		ctx.strokeText(t.text, t.x, t.y);
+		ctx.fillStyle = "#fff";
+		ctx.fillText(t.text, t.x, t.y);
 		ctx.restore();
 	}
 
@@ -143,7 +161,7 @@ export interface RecordOptions {
 	waitForRender?: () => Promise<void>;
 	onProgress?: (done: number, total: number) => void;
 	signal?: AbortSignal;
-	/** Burn-in text for frame `i` (spec §9). Empty / undefined draws nothing. */
+	/** Burn-in text for frame `i`. Empty / undefined draws nothing. */
 	overlayFor?: (frame: number) => string | undefined;
 }
 

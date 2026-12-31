@@ -1,16 +1,14 @@
-import { Enums, type RenderingEngine, type Types } from "@cornerstonejs/core";
-import type { CameraState, LinkPolicy, Point3, VOIRange } from "../model/types";
+import type { CameraState, LinkPolicy, VOIRange } from "../model/types";
+import type { Renderer } from "../render/Renderer";
 import {
 	applyCameraDiff,
 	applyVoiDiff,
 	cameraDiff,
-	camerasClose,
 	identityCameraDiff,
 	resolveCamera,
 	resolveVoi,
 	voiDiff,
 } from "./linkMath";
-import { readVoiRange, writeVoiRange } from "./viewportIo";
 
 const ZERO_VOI: VOIRange = { lower: 0, upper: 0 };
 
@@ -21,29 +19,8 @@ export interface LinkPair {
 	comparisonElement: HTMLElement;
 }
 
-function toState(c: Types.ICamera): CameraState {
-	return {
-		position: c.position as Point3 | undefined,
-		focalPoint: c.focalPoint as Point3 | undefined,
-		viewUp: c.viewUp as Point3 | undefined,
-		viewPlaneNormal: c.viewPlaneNormal as Point3 | undefined,
-		parallelScale: c.parallelScale,
-	};
-}
-
-function mergeState(live: Types.ICamera, next: CameraState): Types.ICamera {
-	return {
-		...live,
-		position: next.position ?? live.position,
-		focalPoint: next.focalPoint ?? live.focalPoint,
-		viewUp: next.viewUp ?? live.viewUp,
-		viewPlaneNormal: next.viewPlaneNormal ?? live.viewPlaneNormal,
-		parallelScale: next.parallelScale ?? live.parallelScale,
-	};
-}
-
 /**
- * The arithmetic and cornerstone access for one linkable property, so the
+ * The arithmetic and viewport access for one linkable property, so the
  * manager below states each rule once instead of once per property. `T` never
  * appears in the interface {@link LinkChannel} exposes, which is what lets the
  * manager hold camera and VOI in the same shape.
@@ -69,7 +46,7 @@ interface Channel {
 	capture(primaryId: string, comparisonId: string): void;
 	push(primaryId: string, comparisonId: string): void;
 	/**
-	 * One CAMERA_MODIFIED / VOI_MODIFIED. `eventValue` is the value carried by
+	 * One camera or window change. `eventValue` is the value carried by
 	 * the event when it has one (VOI does; camera does not) — otherwise the
 	 * source viewport is read.
 	 */
@@ -153,9 +130,9 @@ class LinkChannel<T> implements Channel {
 
 /**
  * Live camera + VOI coupling between the primary and comparison viewport of
- * each cell in a block (phase 2). Three policies per property — see
+ * each cell in a block. Three policies per property — see
  * {@link LinkPolicy}. The arithmetic lives in `linkMath.ts`; this class is the
- * cornerstone event wiring around it.
+ * event wiring around it.
  *
  * Axis and representation linking is *not* here: those are volume-level, one
  * controller per side, and handled by the element that owns both controllers.
@@ -164,7 +141,7 @@ class LinkChannel<T> implements Channel {
  * pair, keyed by the primary viewport id.
  */
 export class LinkManager {
-	private readonly engine: RenderingEngine;
+	private readonly renderer: Renderer;
 	private pairs: LinkPair[] = [];
 	// Operational cache of the policy the owner set via `setPolicy` — needed to
 	// process events. The canonical link state lives on the element that owns
@@ -172,18 +149,15 @@ export class LinkManager {
 	private readonly camera: LinkChannel<CameraState>;
 	private readonly voi: LinkChannel<VOIRange>;
 	private suppress = false;
-	private listeners: Array<{
-		el: HTMLElement;
-		type: string;
-		handler: EventListener;
-	}> = [];
+	private unsubscribe: (() => void)[] = [];
 
-	constructor(engine: RenderingEngine) {
-		this.engine = engine;
+	constructor(renderer: Renderer) {
+		this.renderer = renderer;
 		this.camera = new LinkChannel<CameraState>({
 			identity: identityCameraDiff,
-			read: (id) => this.getCamera(id),
-			write: (id, value) => this.applyCamera(id, value),
+			read: (id) => renderer.getCamera(id),
+			write: (id, value) =>
+				this.quietly(() => renderer.updateCamera(id, value)),
 			diff: cameraDiff,
 			applyDiff: applyCameraDiff,
 			resolve: resolveCamera,
@@ -191,8 +165,9 @@ export class LinkManager {
 		});
 		this.voi = new LinkChannel<VOIRange>({
 			identity: () => ({ ...ZERO_VOI }),
-			read: (id) => this.getVoi(id),
-			write: (id, value) => this.applyVoi(id, value),
+			read: (id) => renderer.getVoi(id),
+			write: (id, value) =>
+				this.quietly(() => renderer.updateVoi(id, value)),
 			diff: voiDiff,
 			applyDiff: applyVoiDiff,
 			resolve: resolveVoi,
@@ -215,26 +190,21 @@ export class LinkManager {
 				const el =
 					side === "primary" ? pair.primaryElement : pair.comparisonElement;
 				const sourceIsPrimary = side === "primary";
-				for (const [type, prop] of [
-					[Enums.Events.CAMERA_MODIFIED, "camera"],
-					[Enums.Events.VOI_MODIFIED, "voi"],
-				] as const) {
-					const handler = ((e: Event) => {
-						if (this.suppress) return;
-						this.channel(prop).handle(
-							pair.primaryViewportId,
-							pair.comparisonViewportId,
-							sourceIsPrimary,
-							// CAMERA_MODIFIED carries no usable state — the channel reads
-							// the viewport instead; VOI_MODIFIED carries the new range.
-							prop === "voi"
-								? (e as CustomEvent).detail?.range
-								: undefined,
-						);
-					}) as EventListener;
-					el.addEventListener(type, handler);
-					this.listeners.push({ el, type, handler });
-				}
+				const changed = (prop: "camera" | "voi", value?: unknown) => {
+					if (this.suppress) return;
+					this.channel(prop).handle(
+						pair.primaryViewportId,
+						pair.comparisonViewportId,
+						sourceIsPrimary,
+						value,
+					);
+				};
+				this.unsubscribe.push(
+					// A camera event carries no usable state: the channel reads the
+					// viewport instead. A window event carries the new range.
+					this.renderer.on(el, "camera", () => changed("camera")),
+					this.renderer.on(el, "voi", (d) => changed("voi", d?.range)),
+				);
 			}
 		}
 	}
@@ -286,55 +256,19 @@ export class LinkManager {
 		}
 	}
 
-	// ─── cornerstone access ───────────────────────────────────────────────────
-
-	private getCamera(viewportId: string): CameraState | undefined {
-		const vp = this.engine.getViewport(viewportId);
-		return vp ? toState(vp.getCamera()) : undefined;
-	}
-
-	private getVoi(viewportId: string): VOIRange | undefined {
-		return readVoiRange(
-			this.engine.getViewport(viewportId) as Types.IVolumeViewport | undefined,
-		);
-	}
-
-	private applyCamera(viewportId: string, state: CameraState): void {
-		const vp = this.engine.getViewport(viewportId);
-		if (!vp || !state.position) return;
-		// One read: CAMERA_MODIFIED fires per pointermove for every linked pair,
-		// so re-reading the camera for the guard below is per-event churn.
-		const live = vp.getCamera();
-		const merged = mergeState(live, state);
-		// No-op guard: without it, a `linked` pair bounces the same value back
-		// and forth on every frame of a drag, and float drift under `offset`
-		// can turn that into a sustained chase.
-		if (camerasClose(toState(live), toState(merged))) return;
+	/** Write to a viewport without reacting to the events that causes. */
+	private quietly(write: () => void): void {
 		this.suppress = true;
 		try {
-			vp.setCamera(merged);
-			vp.render();
-		} finally {
-			this.suppress = false;
-		}
-	}
-
-	private applyVoi(viewportId: string, range: VOIRange): void {
-		const vp = this.engine.getViewport(viewportId) as
-			| Types.IVolumeViewport
-			| undefined;
-		this.suppress = true;
-		try {
-			writeVoiRange(vp, range);
+			write();
 		} finally {
 			this.suppress = false;
 		}
 	}
 
 	private detach(): void {
-		for (const { el, type, handler } of this.listeners)
-			el.removeEventListener(type, handler);
-		this.listeners = [];
+		for (const off of this.unsubscribe) off();
+		this.unsubscribe = [];
 		this.pairs = [];
 	}
 

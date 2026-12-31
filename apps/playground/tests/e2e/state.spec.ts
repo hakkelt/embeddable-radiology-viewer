@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §14 — serializable view state. What round-trips is the *view*: layout,
+ * Serializable view state. What round-trips is the *view*: layout,
  * selection, representation, VOI, divider, link policies and playback rate.
  * Camera pose and session annotations are deliberately excluded (a restored
  * link must not fight the recipient's window size), so they are not asserted
@@ -27,7 +27,7 @@ test("every serialized field round-trips through the live element", async ({
 	await echo.dispatchEvent("change");
 	// The divider is per-cell and has no toolbar control — drive it directly.
 	await page.evaluate(() => {
-		const block = (window as any).__volview.viewers[0].block;
+		const block = (window as any).__kvader.viewers[0].block;
 		for (const cell of block.getCells())
 			block.setDividerPosition(cell.cellId, 35);
 	});
@@ -48,7 +48,7 @@ test("every serialized field round-trips through the live element", async ({
 	await page.evaluate(
 		(state) =>
 			// biome-ignore lint/suspicious/noExplicitAny: element method by name
-			(window as any).__volview.viewers[0].applyState(state),
+			(window as any).__kvader.viewers[0].applyState(state),
 		saved,
 	);
 
@@ -65,7 +65,7 @@ test("an unknown key is ignored rather than fatal", async ({ page }) => {
 	const applied = await page.evaluate(async (state) => {
 		try {
 			// biome-ignore lint/suspicious/noExplicitAny: element method by name
-			await (window as any).__volview.viewers[0].applyState({
+			await (window as any).__kvader.viewers[0].applyState({
 				...(state as Record<string, unknown>),
 				somethingFromTheFuture: { nested: true },
 			});
@@ -94,8 +94,8 @@ test("a state in the URL hash restores on load", async ({ page }) => {
 		// biome-ignore lint/suspicious/noExplicitAny: page module reach-in
 		const w = window as any;
 		// The page's own codec, so the link is built the way it is read.
-		return w.__volviewState.encodeStateToParam(
-			w.__volview.viewers[0].getState(),
+		return w.__kvaderState.encodeStateToParam(
+			w.__kvader.viewers[0].getState(),
 		) as string;
 	});
 
@@ -134,12 +134,12 @@ test("undo and redo across ten mutations", async ({ page }) => {
 	const undo = () =>
 		page.evaluate(() =>
 			// biome-ignore lint/suspicious/noExplicitAny: element method by name
-			(window as any).__volview.viewers[0].undo(),
+			(window as any).__kvader.viewers[0].undo(),
 		);
 	const redo = () =>
 		page.evaluate(() =>
 			// biome-ignore lint/suspicious/noExplicitAny: element method by name
-			(window as any).__volview.viewers[0].redo(),
+			(window as any).__kvader.viewers[0].redo(),
 		);
 
 	const channel = viewer.toolbar.axisInput("channel");

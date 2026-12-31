@@ -2,11 +2,11 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §10 — the toolbar. What is asserted here is the behaviour that exists:
+ * The toolbar. What is asserted here is the behaviour that exists:
  * the floating placement, the single radio set across Manipulation and
  * Measure, every measure tool actually drawing, annotations being session-only
  * but readable, and the layout menu disappearing when only one layout is
- * allowed. The host-facing configuration surface of §10 — auto-hide,
+ * allowed. The host-facing configuration surface of Auto-hide,
  * `position`, a `groups` allow-list, host-supplied `extra` buttons and the
  * single-key shortcuts — is exercised by the last three tests, driven by the
  * fixture page's `toolbar*` query params.
@@ -57,7 +57,7 @@ test("every measure tool draws an annotation", async ({ page }) => {
 	) => {
 		await page.evaluate(() =>
 			// biome-ignore lint/suspicious/noExplicitAny: element method by name
-			(window as any).__volview.viewers[0].clearAnnotations(),
+			(window as any).__kvader.viewers[0].clearAnnotations(),
 		);
 		await viewer.toolbar.selectTool(tool);
 		await page.mouse.move(cx - 60, cy - 40);
@@ -71,7 +71,7 @@ test("every measure tool draws an annotation", async ({ page }) => {
 		}
 		return page.evaluate(() =>
 			// biome-ignore lint/suspicious/noExplicitAny: annotation shape is cornerstone's
-			((window as any).__volview.viewers[0].getAnnotations() as any[]).map(
+			((window as any).__kvader.viewers[0].getAnnotations() as any[]).map(
 				(a) => a.metadata?.toolName,
 			),
 		);
@@ -103,7 +103,7 @@ test("a length reads in millimetres, honouring the spacing", async ({
 
 	const length = await page.evaluate(() => {
 		// biome-ignore lint/suspicious/noExplicitAny: annotation shape is cornerstone's
-		const anns = (window as any).__volview.viewers[0].getAnnotations() as any[];
+		const anns = (window as any).__kvader.viewers[0].getAnnotations() as any[];
 		const stats = anns[0]?.data?.cachedStats ?? {};
 		for (const key of Object.keys(stats)) {
 			const v = stats[key]?.length;
@@ -136,11 +136,11 @@ test("annotations are session-only but readable and restorable", async ({
 
 	const saved = await page.evaluate(() =>
 		// biome-ignore lint/suspicious/noExplicitAny: element method by name
-		(window as any).__volview.viewers[0].getAnnotations(),
+		(window as any).__kvader.viewers[0].getAnnotations(),
 	);
 	expect(Array.isArray(saved) && saved.length).toBeGreaterThan(0);
 
-	// Reload: nothing is persisted (spec §1 puts persistence out of scope).
+	// Reload: nothing is persisted (puts persistence out of scope).
 	const reloaded = await ViewerHandle.open(page, {
 		volume: "ct",
 		layout: "single",
@@ -149,7 +149,7 @@ test("annotations are session-only but readable and restorable", async ({
 		await page.evaluate(
 			() =>
 				// biome-ignore lint/suspicious/noExplicitAny: element method by name
-				((window as any).__volview.viewers[0].getAnnotations() as unknown[])
+				((window as any).__kvader.viewers[0].getAnnotations() as unknown[])
 					.length,
 		),
 	).toBe(0);
@@ -158,14 +158,14 @@ test("annotations are session-only but readable and restorable", async ({
 	await page.evaluate(
 		(anns) =>
 			// biome-ignore lint/suspicious/noExplicitAny: element method by name
-			(window as any).__volview.viewers[0].setAnnotations(anns),
+			(window as any).__kvader.viewers[0].setAnnotations(anns),
 		saved,
 	);
 	expect(
 		await page.evaluate(
 			() =>
 				// biome-ignore lint/suspicious/noExplicitAny: element method by name
-				((window as any).__volview.viewers[0].getAnnotations() as unknown[])
+				((window as any).__kvader.viewers[0].getAnnotations() as unknown[])
 					.length,
 		),
 	).toBe((saved as unknown[]).length);
@@ -185,7 +185,7 @@ test("clear measurements empties the session", async ({ page }) => {
 			page.evaluate(
 				() =>
 					// biome-ignore lint/suspicious/noExplicitAny: element method by name
-					((window as any).__volview.viewers[0].getAnnotations() as unknown[])
+					((window as any).__kvader.viewers[0].getAnnotations() as unknown[])
 						.length,
 			),
 		)
@@ -196,7 +196,7 @@ test("clear measurements empties the session", async ({ page }) => {
 		await page.evaluate(
 			() =>
 				// biome-ignore lint/suspicious/noExplicitAny: element method by name
-				((window as any).__volview.viewers[0].getAnnotations() as unknown[])
+				((window as any).__kvader.viewers[0].getAnnotations() as unknown[])
 					.length,
 		),
 	).toBe(0);
@@ -344,7 +344,7 @@ test("the bindings menu reassigns a mouse input, persisted to localStorage", asy
 	await expect(middleSelect).toHaveValue("StackScroll");
 
 	const stored = await page.evaluate(() =>
-		localStorage.getItem("volview:mouseBindings"),
+		localStorage.getItem("kvader:mouseBindings"),
 	);
 	expect(stored).toContain('"mouseButton":"wheel"');
 	expect(JSON.parse(stored ?? "[]")).toEqual(

@@ -1,5 +1,5 @@
 {
-  "name": "@volview/core",
+  "name": "@kvader/core",
   "version": "0.0.0",
   "description": "Headless core for the volumetric viewer: cornerstone, state, timing, no chrome.",
   "type": "module",
@@ -20,7 +20,8 @@
   },
   "dependencies": {
     "@cornerstonejs/core": "catalog:",
-    "@cornerstonejs/tools": "catalog:"
+    "@cornerstonejs/tools": "catalog:",
+    "events": "^3.3.0"
   },
   "devDependencies": {
     "typescript": "catalog:",

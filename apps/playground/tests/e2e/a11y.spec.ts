@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §10's accessibility requirements. The canvases themselves are images
+ * Accessibility. The canvases themselves are images
  * with no text; what has to be reachable and named is the toolbar, in both
  * colour schemes and in both single and comparison mode.
  */
@@ -11,7 +11,7 @@ test.describe.configure({ mode: "serial" });
 
 async function violations(page: import("@playwright/test").Page) {
 	const results = await new AxeBuilder({ page })
-		.include("volume-viewer")
+		.include("kvader-viewer")
 		.analyze();
 	return results.violations.map(
 		(v) => `${v.id}: ${v.nodes.length} node(s) — ${v.help}`,

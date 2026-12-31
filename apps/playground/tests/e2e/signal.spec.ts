@@ -4,7 +4,7 @@ import { frameCountDuring } from "../support/probes";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §5 (complex is a dtype, not an axis) and risk 4 (projection cost). The
+ * Complex is a dtype, not an axis; projecting it has a cost. The
  * named failure this guards against is "every representation switch lands on a
  * blank image", so the assertions are on the *pixels* after each switch, not
  * on the menu state.
@@ -41,8 +41,13 @@ test("every representation switch renders, and none throws", async ({
 
 	const seen = new Map<string, string>();
 	for (const repr of REPRESENTATIONS) {
+		const previous = [...seen.values()].at(-1);
 		await viewer.toolbar.representationSelect.selectOption(repr);
 		await expect.poll(() => viewer.representation()).toBe(repr);
+		// The name changes before the picture does.
+		await expect
+			.poll(async () => (await viewer.stats("axial")).hash)
+			.not.toBe(previous);
 		await expect
 			.poll(async () => (await viewer.stats("axial")).variance)
 			.toBeGreaterThan(1);
@@ -93,6 +98,23 @@ test("the phase colormap has no seam at the wrap point", async ({ page }) => {
 	for (let i = 1; i < lit.length; i++)
 		biggestStep = Math.max(biggestStep, distance(lit[i - 1], lit[i]));
 	expect(biggestStep).toBeLessThan(160);
+	// Both ends are the same light colour; the middle, phase 0, is dark.
+	expect(distance(lit[1], lit[lit.length - 2])).toBeLessThan(40);
+	const sum = (p: number[]) => p[0] + p[1] + p[2];
+	expect(sum(lit[1])).toBeGreaterThan(550);
+	expect(sum(lit[lit.length >> 1])).toBeLessThan(200);
+
+	// And back to grey for everything that is not a phase.
+	await viewer.toolbar.representationSelect.selectOption("real");
+	await expect
+		.poll(async () => {
+			const grey = await rowPixels(
+				viewer.canvas("axial"),
+				Math.floor(stats.height / 2),
+			);
+			return Math.max(...grey.map((p) => Math.max(...p) - Math.min(...p)));
+		})
+		.toBeLessThan(4);
 });
 
 test("projection keeps the main thread alive", async ({ page }) => {

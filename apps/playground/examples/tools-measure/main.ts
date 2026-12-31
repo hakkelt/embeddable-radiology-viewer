@@ -1,6 +1,6 @@
-import "@volview/ui";
-import type { PrimaryToolId, SessionAnnotation } from "@volview/core";
-import type { VolumeViewerElement } from "@volview/ui";
+import "@kvader/ui";
+import type { PrimaryToolId, SessionAnnotation } from "@kvader/core";
+import type { KvaderViewerElement } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel } from "../../src/lib/showcase";
 import { fixtureSource } from "../../src/lib/volumes";
@@ -17,7 +17,7 @@ import { fixtureSource } from "../../src/lib/volumes";
  * An `mpr` layout gives real ortho panes to measure in.
  */
 
-const viewer = document.getElementById("viewer") as VolumeViewerElement;
+const viewer = document.getElementById("viewer") as KvaderViewerElement;
 viewer.setLayout("mpr");
 const panel = mountPanel({
 	title: "tools & measure",

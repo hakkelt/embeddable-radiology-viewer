@@ -1,5 +1,5 @@
-export { VolumeViewer } from "./VolumeViewer";
+export { KvaderViewer } from "./KvaderViewer";
 export type {
-	VolumeViewerProps,
+	KvaderViewerProps,
 	RecordingCompleteDetail,
-} from "./VolumeViewer";
+} from "./KvaderViewer";

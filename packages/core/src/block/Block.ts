@@ -1,39 +1,33 @@
-import {
-	CONSTANTS,
-	Enums,
-	type RenderingEngine,
-	type Types,
-} from "@cornerstonejs/core";
-import { createRenderingEngine, ensureCornerstoneInitialized } from "../init";
 import type { LinkPair } from "../link/LinkManager";
-import { readVoiRange, writeVoiRange } from "../link/viewportIo";
 import type {
+	CameraState,
 	CustomLayout,
 	LayoutConfig,
 	LayoutPreset,
 	Point3,
 	ViewportType,
+	ShownVolume,
 	VOIRange,
 } from "../model/types";
+import { type OpacityNode, Renderer, type ViewportSpec } from "../render/Renderer";
 import { ComparisonCell, clampDivider } from "./ComparisonCell";
+import { type Edge, edgeLabels } from "./orientation";
 
-const { ViewportType: CSViewportType, OrientationAxis } = Enums;
-
-/** Hard ceiling of four cells per block — see the implementation plan, phase 1e. */
+/** Hard ceiling of four cells per block: a volume has four distinct views. */
 export const MAX_CELLS = 4;
 
-/**
- * The vtk scalar-opacity transfer function, as much of it as the 3D controls
- * touch. Nodes are `[x, y, midpoint, sharpness]`.
- */
-interface ScalarOpacityFunction {
-	getSize(): number;
-	getNodeValue(i: number, out: number[]): number;
-	setNodeValue(i: number, value: number[]): void;
-}
+/** Size of the orientation labels, in CSS pixels. */
+export const LABEL_PX = 13;
+
+const LABEL_PLACEMENT: Record<Edge, string> = {
+	top: "top:var(--kvader-label-top,6px);left:50%;transform:translateX(-50%)",
+	right: "right:6px;top:50%;transform:translateY(-50%)",
+	bottom: "bottom:var(--kvader-label-bottom,6px);left:50%;transform:translateX(-50%)",
+	left: "left:6px;top:50%;transform:translateY(-50%)",
+};
 
 /** `[min, max]` of the node x positions — the domain the graph normalises over. */
-function nodeXRange(nodes: number[][]): [number, number] {
+function nodeXRange(nodes: OpacityNode[]): [number, number] {
 	let lo = Number.POSITIVE_INFINITY;
 	let hi = Number.NEGATIVE_INFINITY;
 	for (const n of nodes) {
@@ -43,15 +37,17 @@ function nodeXRange(nodes: number[][]): [number, number] {
 	return [lo, hi];
 }
 
+export type Side = "primary" | "comparison";
+
 export interface Cell {
 	cellId: string;
 	element: HTMLDivElement;
 	viewportType: ViewportType;
-	/** Cornerstone viewport id for the primary (always-created) viewport. */
+	/** Viewport id for the primary (always-created) viewport. */
 	primaryViewportId: string;
 	/**
 	 * Id reserved for the comparison viewport up front, so enabling comparison
-	 * (phase 2) is not a re-layout — but the cornerstone viewport itself is
+	 * is not a re-layout — but the viewport itself is
 	 * only created lazily, by `Block.enableComparison(cellId)`.
 	 */
 	comparisonViewportId: string;
@@ -73,23 +69,6 @@ function resolvePreset(preset: LayoutPreset): CustomLayout {
 
 function isPreset(layout: LayoutConfig): layout is LayoutPreset {
 	return typeof layout === "string";
-}
-
-export function mapViewportType(vt: ViewportType): Enums.ViewportType {
-	return vt === "3d" ? CSViewportType.VOLUME_3D : CSViewportType.ORTHOGRAPHIC;
-}
-
-export function mapOrientation(vt: ViewportType): Enums.OrientationAxis {
-	switch (vt) {
-		case "axial":
-			return OrientationAxis.AXIAL;
-		case "coronal":
-			return OrientationAxis.CORONAL;
-		case "sagittal":
-			return OrientationAxis.SAGITTAL;
-		default:
-			return OrientationAxis.AXIAL;
-	}
 }
 
 /** Rotate vector `v` about unit-ish `axis` by `rad` (Rodrigues' formula). */
@@ -115,35 +94,26 @@ let blockSeq = 0;
 
 /**
  * One block per viewer: a DOM layout of up to four cells sharing one
- * cornerstone `RenderingEngine` (a per-instance engine — see init.ts,
- * structural change 1 — so two blocks on one page never collide) and one
- * toolbar. Descends from the earlier `ViewportManager`; `resolvePreset`,
- * `mapViewportType`, `mapOrientation` carry over near verbatim.
+ * {@link Renderer} and one toolbar. The renderer belongs to the block, so two
+ * blocks on one page never collide.
  */
 export class Block {
 	readonly blockId = `block-${++blockSeq}`;
-	private renderingEngine: RenderingEngine | null = null;
+	private renderer: Renderer | null = null;
 	private cells: Cell[] = [];
 	private gridElement: HTMLDivElement | null = null;
 	private resizeObserver: ResizeObserver | null = null;
 	private container: HTMLElement | null = null;
+	/** Bumped by attach and destroy, so an attach that was overtaken does nothing. */
+	private attachGen = 0;
 	private background: Point3 = [0, 0, 0];
-	private voiSyncListeners: Array<{
-		el: HTMLElement;
-		type: string;
-		handler: EventListener;
-	}> = [];
+	private unsubscribe: (() => void)[] = [];
 	private suppressVoiSync = false;
-	private sliceListener: {
-		el: HTMLElement;
-		type: string;
-		handler: EventListener;
-	} | null = null;
 	private lastSliceIndex = -1;
 	/** Notified when the first orthographic viewport's slice index changes (scroll, tool, or programmatic). */
 	onSliceIndexChange: ((index: number) => void) | null = null;
 
-	// ─── Comparison (phase 2) ──────────────────────────────────────────────
+	// ─── Comparison ──────────────────────────────────────────────
 	private comparisonCells: ComparisonCell[] = [];
 	/** Per-cell divider position (percent from the left) — independent per viewport. */
 	private dividerPositions = new Map<string, number>();
@@ -155,10 +125,16 @@ export class Block {
 		layout: LayoutConfig,
 		background: Point3 = [0, 0, 0],
 	): Promise<Cell[]> {
-		await ensureCornerstoneInitialized();
+		const gen = ++this.attachGen;
+		const renderer = await Renderer.create(this.blockId);
+		// Destroyed, or attached again, in the meantime.
+		if (gen !== this.attachGen) {
+			renderer.destroy();
+			return [];
+		}
 		this.container = container;
 		this.background = background;
-		this.renderingEngine = createRenderingEngine(this.blockId);
+		this.renderer = renderer;
 		return this.setLayout(layout, background);
 	}
 
@@ -166,7 +142,7 @@ export class Block {
 		layout: LayoutConfig,
 		background: Point3 = this.background,
 	): Cell[] {
-		if (!this.renderingEngine || !this.container) {
+		if (!this.renderer || !this.container) {
 			throw new Error("Block.attach() must be called before setLayout()");
 		}
 		this.background = background;
@@ -198,7 +174,7 @@ export class Block {
 
 		let cellIndex = 0;
 		const typeCounts = new Map<ViewportType, number>();
-		const viewportInputs: Types.PublicViewportInput[] = [];
+		const viewports: ViewportSpec[] = [];
 
 		for (const row of resolved.rows) {
 			const rowEl = document.createElement("div");
@@ -219,7 +195,7 @@ export class Block {
 				const cellName = seen === 0 ? vpType : `${vpType}-${seen + 1}`;
 				cellEl.dataset.cell = cellName;
 				// A canvas has no text, so the plane is the cell's accessible name
-				// (spec §10). `axial-2` reads as "axial 2".
+				//. `axial-2` reads as "axial 2".
 				cellEl.setAttribute("role", "img");
 				cellEl.setAttribute("aria-label", cellName.replace("-", " "));
 
@@ -244,11 +220,11 @@ export class Block {
 					comparisonElement: null,
 				});
 
-				viewportInputs.push({
-					viewportId: primaryViewportId,
+				viewports.push({
+					id: primaryViewportId,
 					element: primaryEl,
-					type: mapViewportType(vpType),
-					defaultOptions: { orientation: mapOrientation(vpType), background },
+					type: vpType,
+					background,
 				});
 			}
 
@@ -256,15 +232,19 @@ export class Block {
 		}
 
 		this.container.appendChild(grid);
-		this.renderingEngine.setViewports(viewportInputs);
+		this.renderer.setViewports(viewports);
 
-		this.resizeObserver = new ResizeObserver(() =>
-			this.renderingEngine?.resize(),
-		);
+		this.resizeObserver = new ResizeObserver(() => this.renderer?.resize());
 		this.resizeObserver.observe(this.container);
 
 		this.setupVoiSync();
 		this.setupSliceIndexTracking();
+		for (const cell of this.cells)
+			this.unsubscribe.push(
+				this.renderer.on(cell.element, "camera", () =>
+					this.updateOrientationLabels(cell),
+				),
+			);
 
 		return [...this.cells];
 	}
@@ -277,79 +257,106 @@ export class Block {
 	 * side. A `suppress` flag plus a closeness check keep it from bouncing.
 	 */
 	private setupVoiSync(): void {
-		if (this.cells.length < 2) return;
-		const engine = this.renderingEngine;
-		if (!engine) return;
+		const renderer = this.renderer;
+		if (this.cells.length < 2 || !renderer) return;
 		for (const source of this.cells) {
-			const handler = ((e: CustomEvent) => {
-				if (this.suppressVoiSync) return;
-				const range = e.detail?.range as VOIRange | undefined;
-				if (!range) return;
-				this.suppressVoiSync = true;
-				try {
-					for (const target of this.cells) {
-						if (target.cellId === source.cellId) continue;
-						writeVoiRange(
-							engine.getViewport(target.primaryViewportId) as
-								| Types.IVolumeViewport
-								| undefined,
-							range,
-						);
+			this.unsubscribe.push(
+				renderer.on(source.element, "voi", (detail) => {
+					const range = detail?.range;
+					if (this.suppressVoiSync || !range) return;
+					this.suppressVoiSync = true;
+					try {
+						for (const target of this.cells)
+							if (target !== source)
+								renderer.updateVoi(target.primaryViewportId, range);
+					} finally {
+						this.suppressVoiSync = false;
 					}
-				} finally {
-					this.suppressVoiSync = false;
-				}
-			}) as EventListener;
-			source.element.addEventListener(Enums.Events.VOI_MODIFIED, handler);
-			this.voiSyncListeners.push({
-				el: source.element,
-				type: Enums.Events.VOI_MODIFIED,
-				handler,
-			});
+				}),
+			);
 		}
 	}
 
 	/** Fire {@link onSliceIndexChange} whenever the first orthographic viewport's slice changes. */
 	private setupSliceIndexTracking(): void {
-		const id = this.orthoViewportIds[0];
-		const engine = this.renderingEngine;
-		if (!id || !engine) return;
-		const cell = this.cells.find((c) => c.primaryViewportId === id);
-		if (!cell) return;
+		const cell = this.cells.find((c) => c.viewportType !== "3d");
+		if (!cell || !this.renderer) return;
 		this.lastSliceIndex = -1;
-		const handler = (() => {
-			const index = this.getSliceIndex();
-			if (index === this.lastSliceIndex) return;
-			this.lastSliceIndex = index;
-			this.onSliceIndexChange?.(index);
-		}) as EventListener;
-		cell.element.addEventListener(Enums.Events.CAMERA_MODIFIED, handler);
-		this.sliceListener = {
-			el: cell.element,
-			type: Enums.Events.CAMERA_MODIFIED,
-			handler,
+		this.unsubscribe.push(
+			this.renderer.on(cell.element, "camera", () => {
+				const index = this.getSliceIndex();
+				if (index === this.lastSliceIndex) return;
+				this.lastSliceIndex = index;
+				this.onSliceIndexChange?.(index);
+			}),
+		);
+	}
+
+	/**
+	 * Name the patient side (L, A, S, ...) at the edges of every slice whose
+	 * volume says how it is oriented: a guessed label is worse than none. With a
+	 * comparison split the left edge belongs to the primary and the right edge to
+	 * the comparison; the edges they share are named only when both agree.
+	 */
+	private edgeTexts(cell: Cell): Partial<Record<Edge, string>> {
+		const of = (side: Side, viewportId: string) => {
+			const camera = this.renderer?.getCamera(viewportId);
+			return this.attached[side]?.oriented && camera
+				? edgeLabels(camera)
+				: null;
+		};
+		const a = of("primary", cell.primaryViewportId);
+		if (!this.comparisonEnabled) return a ?? {};
+		const b = of("comparison", cell.comparisonViewportId);
+		return {
+			left: a?.left,
+			right: b?.right,
+			top: a?.top === b?.top ? a?.top : undefined,
+			bottom: a?.bottom === b?.bottom ? a?.bottom : undefined,
 		};
 	}
 
-	/** Set nearest-neighbour interpolation on every viewport actor — quantitative images should never have voxel values invented. */
-	setNearestInterpolation(): void {
-		if (!this.renderingEngine) return;
-		const engine = this.renderingEngine;
-		const setOne = (viewportId: string) => {
-			const viewport = engine.getViewport(viewportId) as
-				| Types.IVolumeViewport
-				| undefined;
-			const actor = viewport?.getDefaultActor?.()?.actor as
-				| Types.VolumeActor
-				| undefined;
-			actor
-				?.getProperty()
-				.setInterpolationType(Enums.InterpolationType.NEAREST);
-		};
-		for (const cell of this.cells) {
-			setOne(cell.primaryViewportId);
-			if (this.comparisonEnabled) setOne(cell.comparisonViewportId);
+	private updateOrientationLabels(only?: Cell): void {
+		for (const cell of only ? [only] : this.cells) {
+			if (cell.viewportType === "3d") continue;
+			const host = cell.element.parentElement;
+			const texts = this.edgeTexts(cell);
+			for (const edge of Object.keys(LABEL_PLACEMENT) as Edge[]) {
+				const text = texts[edge] ?? "";
+				let el = host?.querySelector<HTMLElement>(`[data-edge="${edge}"]`);
+				if (!el && text) {
+					el = document.createElement("span");
+					el.dataset.edge = edge;
+					el.style.cssText = `position:absolute;z-index:4;pointer-events:none;color:#fff;font:600 ${LABEL_PX}px system-ui,sans-serif;text-shadow:0 0 3px #000,0 0 3px #000;${LABEL_PLACEMENT[edge]}`;
+					host?.appendChild(el);
+				}
+				// The camera moves on every frame of a drag; the text rarely changes.
+				if (el && el.textContent !== text) el.textContent = text;
+			}
 		}
+	}
+
+	/** The labels of one cell as they are on screen, for drawing into an export. */
+	getOrientationLabels(cell: Cell): { text: string; rect: DOMRect }[] {
+		const els =
+			cell.element.parentElement?.querySelectorAll<HTMLElement>("[data-edge]");
+		return Array.from(els ?? [])
+			.filter((el) => el.textContent)
+			.map((el) => ({
+				text: el.textContent ?? "",
+				rect: el.getBoundingClientRect(),
+			}));
+	}
+
+	/** Every live viewport, or only one side's. Empty before {@link attach}. */
+	private viewportIds(side?: Side): string[] {
+		const ids: string[] = [];
+		for (const cell of this.cells) {
+			if (side !== "comparison") ids.push(cell.primaryViewportId);
+			if (side !== "primary" && this.comparisonEnabled)
+				ids.push(cell.comparisonViewportId);
+		}
+		return ids;
 	}
 
 	/**
@@ -361,49 +368,61 @@ export class Block {
 	 * reads the wrong range" failure the data model's `valueRanges` exists to
 	 * prevent (see model/types.ts). Never rely on inference for this.
 	 */
-	async setVolume(volumeId: string, voiRange?: VOIRange): Promise<void> {
-		await this.attachVolume("primary", volumeId, voiRange);
+	async setVolume(shown: ShownVolume, side: Side = "primary"): Promise<void> {
+		await this.attachVolume(side, shown);
+	}
+
+	/**
+	 * Swap one side to another copy of the volume it shows, for example at a
+	 * higher resolution, leaving the cameras where the user put them.
+	 */
+	async replaceVolume(side: Side, shown: ShownVolume): Promise<void> {
+		const cameras = this.viewportIds(side).map(
+			(id) => [id, this.renderer?.getCamera(id)] as const,
+		);
+		await this.attachVolume(side, shown);
+		for (const [id, camera] of cameras)
+			if (camera) this.renderer?.updateCamera(id, camera);
 	}
 
 	/**
 	 * Attaches `volumeId` to one side of every cell. Nearest-neighbour
 	 * interpolation is re-applied here rather than left to the caller: it is an
-	 * invariant of this viewer (see {@link setNearestInterpolation}), and a new
-	 * actor resets it, so any path that forgot the follow-up call would silently
+	 * invariant of this viewer (quantitative images must never have values
+	 * invented), and a new volume resets it, so any path that forgot the follow-up call would silently
 	 * start inventing voxel values.
 	 */
 	private async attachVolume(
-		side: "primary" | "comparison",
-		volumeId: string,
-		voiRange?: VOIRange,
+		side: Side,
+		shown: ShownVolume,
 	): Promise<void> {
-		const engine = this.renderingEngine;
-		if (!engine) return;
+		const { volumeId, voiRange, colormap = "gray" } = shown;
+		const renderer = this.renderer;
+		if (!renderer) return;
 		// Remembered so a layout change can put the same volumes back on the new
 		// viewports itself — see {@link restoreVolumes}.
-		this.attached[side] = { volumeId, voiRange };
+		this.attached[side] = shown;
 		// Per-viewport uploads are independent; awaiting them in sequence
 		// serializes up to four GPU attachments on every source/representation
 		// /layout change.
 		await Promise.all(
 			this.cells.map(async (cell) => {
-				const viewport = engine.getViewport(
-					side === "primary" ? cell.primaryViewportId : cell.comparisonViewportId,
-				);
-				if (!viewport || !("setVolumes" in viewport)) return;
-				await (viewport as Types.IVolumeViewport).setVolumes([{ volumeId }]);
-				if (voiRange)
-					(viewport as Types.IVolumeViewport).setProperties({ voiRange });
-				viewport.render();
+				const id =
+					side === "primary" ? cell.primaryViewportId : cell.comparisonViewportId;
+				if (!(await renderer.setVolume(id, volumeId))) return;
+				renderer.setColormap(id, colormap);
+				if (voiRange) renderer.setVoi(id, voiRange);
+				if (cell.viewportType === "3d") this.initTransferFunction(id, voiRange);
+				renderer.setNearestInterpolation(id);
+				renderer.render(id);
 			}),
 		);
-		this.setNearestInterpolation();
+		this.applyOpacityScale();
+		this.updateOrientationLabels();
 	}
 
 	/** What is attached to each side, for re-attachment after a layout rebuild. */
-	private attached: Partial<
-		Record<"primary" | "comparison", { volumeId: string; voiRange?: VOIRange }>
-	> = {};
+	private attached: Partial<Record<Side, ShownVolume>> = {};
 
 	/**
 	 * Put the volumes back on the viewports after a layout change rebuilt them.
@@ -417,37 +436,27 @@ export class Block {
 	 */
 	async restoreVolumes(): Promise<void> {
 		const primary = this.attached.primary;
-		if (primary) await this.attachVolume("primary", primary.volumeId, primary.voiRange);
+		if (primary) await this.attachVolume("primary", primary);
 		const comparison = this.attached.comparison;
 		if (comparison && this.comparisonEnabled)
-			await this.attachVolume(
-				"comparison",
-				comparison.volumeId,
-				comparison.voiRange,
-			);
+			await this.attachVolume("comparison", comparison);
 	}
 
 	/** The live VOI (window/level) of the primary viewport — what the user set with the WindowLevel tool, not the metadata default. */
 	getPrimaryVoi(): VOIRange | undefined {
-		if (!this.renderingEngine) return undefined;
-		const cell = this.cells[0];
-		if (!cell) return undefined;
-		return readVoiRange(
-			this.renderingEngine.getViewport(cell.primaryViewportId) as
-				| Types.IVolumeViewport
-				| undefined,
-		);
+		return this.getVoi("primary");
+	}
+
+	getVoi(side: Side): VOIRange | undefined {
+		const id = this.viewportIds(side)[0];
+		return id === undefined ? undefined : this.renderer?.getVoi(id);
 	}
 
 	/** Apply a VOI to every primary viewport without re-attaching the volume (cheap; no GPU re-upload). */
 	setPrimaryVoi(voiRange: VOIRange): void {
-		if (!this.renderingEngine) return;
-		for (const cell of this.cells) {
-			const viewport = this.renderingEngine.getViewport(cell.primaryViewportId);
-			if (viewport && "setProperties" in viewport) {
-				(viewport as Types.IVolumeViewport).setProperties({ voiRange });
-				viewport.render();
-			}
+		for (const id of this.viewportIds("primary")) {
+			this.renderer?.setVoi(id, voiRange);
+			this.renderer?.render(id);
 		}
 	}
 
@@ -459,34 +468,17 @@ export class Block {
 	 * default-range inference (see {@link setVolume}).
 	 */
 	resetCameras(): void {
-		if (!this.renderingEngine) return;
-		const engine = this.renderingEngine;
-		const reset = (viewportId: string) => {
-			const vp = engine.getViewport(viewportId);
-			vp?.resetCamera?.();
-			vp?.render();
-		};
-		for (const cell of this.cells) {
-			reset(cell.primaryViewportId);
-			if (this.comparisonEnabled) reset(cell.comparisonViewportId);
-		}
+		for (const id of this.viewportIds()) this.renderer?.resetCamera(id);
 	}
 
-	// ─── 3D transfer function (phase 1 toolbar, spec §10 "3D") ──────────────
-
-	/** Every volume-rendering preset cornerstone ships, in menu order. */
-	static volume3dPresetNames(): string[] {
-		const presets = (CONSTANTS as { VIEWPORT_PRESETS?: { name: string }[] })
-			.VIEWPORT_PRESETS;
-		return (presets ?? []).map((p) => p.name);
-	}
+	// ─── 3D transfer function ──────────────
 
 	private preset3d: string | null = null;
 	private opacityScale3d = 1;
 	/** Per-viewport opacity nodes as the preset defined them, before any scaling. */
-	private opacityBaseline = new Map<string, number[][]>();
+	private opacityBaseline = new Map<string, OpacityNode[]>();
 	/**
-	 * Normalised opacity transfer *graph* (spec §10): control points `[x, y]`
+	 * Normalised opacity transfer *graph*: control points `[x, y]`
 	 * with both axes in [0, 1], sorted by x. `null` means "use the preset's own
 	 * opacity curve" (the one-handle scale still applies on top of either).
 	 */
@@ -503,16 +495,34 @@ export class Block {
 	 * transfer function it multiplies.
 	 */
 	setVolume3dPreset(name: string): void {
-		if (!this.renderingEngine) return;
+		if (!this.renderer) return;
 		this.preset3d = name;
 		for (const id of this.allVolume3dViewportIds()) {
-			const vp = this.renderingEngine.getViewport(id) as
-				| Types.IVolumeViewport
-				| undefined;
-			vp?.setProperties?.({ preset: name });
+			this.renderer.setPreset(id, name);
 			this.opacityBaseline.delete(id);
 		}
 		this.applyOpacityScale();
+	}
+
+	/**
+	 * A newly shown volume starts fully opaque, which shows the background as a solid
+	 * box. Put the chosen preset back on it, or without one fade in over the
+	 * volume's own value range, which suits any modality.
+	 */
+	private initTransferFunction(id: string, range?: VOIRange): void {
+		this.opacityBaseline.delete(id);
+		if (this.preset3d) {
+			this.renderer?.setPreset(id, this.preset3d);
+			return;
+		}
+		if (!range || range.upper <= range.lower) return;
+		const span = range.upper - range.lower;
+		this.renderer?.setOpacityPoints(id, [
+			[range.lower, 0],
+			[range.lower + 0.1 * span, 0],
+			[range.lower + 0.5 * span, 0.3],
+			[range.upper, 0.8],
+		]);
 	}
 
 	getVolume3dOpacityScale(): number {
@@ -569,9 +579,7 @@ export class Block {
 	 */
 	getVolume3dOpacityBaselineCurve(): [number, number][] | null {
 		for (const id of this.allVolume3dViewportIds()) {
-			const fn = this.scalarOpacity(id);
-			if (!fn) continue;
-			const baseline = this.baselineNodes(id, fn);
+			const baseline = this.baselineNodes(id);
 			if (baseline.length < 2) continue;
 			const [lo, hi] = nodeXRange(baseline);
 			if (hi <= lo) continue;
@@ -582,37 +590,16 @@ export class Block {
 		return null;
 	}
 
-	/** The live scalar-opacity transfer function of one 3D viewport, if it has rendered. */
-	private scalarOpacity(viewportId: string): ScalarOpacityFunction | undefined {
-		const vp = this.renderingEngine?.getViewport(viewportId) as
-			| Types.IVolumeViewport
-			| undefined;
-		const actor = vp?.getDefaultActor?.()?.actor as
-			| Types.VolumeActor
-			| undefined;
-		return actor?.getProperty?.()?.getScalarOpacity?.(0) as
-			| ScalarOpacityFunction
-			| undefined;
-	}
-
 	/**
 	 * The preset's own nodes for one viewport, read once and cached. Everything
 	 * the user does — the scale handle, the graph — is applied *onto* these, so
 	 * they must be captured before the first write or the shape compounds.
 	 */
-	private baselineNodes(
-		viewportId: string,
-		fn: ScalarOpacityFunction,
-	): number[][] {
-		const cached = this.opacityBaseline.get(viewportId);
+	private baselineNodes(id: string): OpacityNode[] {
+		const cached = this.opacityBaseline.get(id);
 		if (cached) return cached;
-		const baseline: number[][] = [];
-		for (let i = 0; i < fn.getSize(); i++) {
-			const node = [0, 0, 0, 0];
-			fn.getNodeValue(i, node);
-			baseline.push([...node]);
-		}
-		if (baseline.length > 0) this.opacityBaseline.set(viewportId, baseline);
+		const baseline = this.renderer?.opacityNodes(id) ?? [];
+		if (baseline.length > 0) this.opacityBaseline.set(id, baseline);
 		return baseline;
 	}
 
@@ -644,31 +631,26 @@ export class Block {
 	}
 
 	private applyOpacityScale(): void {
-		if (!this.renderingEngine) return;
 		for (const id of this.allVolume3dViewportIds()) {
-			const fn = this.scalarOpacity(id);
-			if (!fn) continue;
-
-			const baseline = this.baselineNodes(id, fn);
+			const baseline = this.baselineNodes(id);
+			if (baseline.length === 0) continue;
 			const [lo, hi] = nodeXRange(baseline);
-			for (let i = 0; i < baseline.length; i++) {
-				const [x, y, mid, sharp] = baseline[i];
-				const shaped =
-					this.opacityCurve3d && hi > lo
-						? this.sampleOpacityCurve((x - lo) / (hi - lo))
-						: y;
-				fn.setNodeValue(i, [
-					x,
-					Math.max(0, Math.min(1, shaped * this.opacityScale3d)),
-					mid,
-					sharp,
-				]);
-			}
-			this.renderingEngine.getViewport(id)?.render();
+			this.renderer?.updateOpacityNodes(
+				id,
+				baseline.map(([x, y, mid, sharp]) => {
+					const shaped =
+						this.opacityCurve3d && hi > lo
+							? this.sampleOpacityCurve((x - lo) / (hi - lo))
+							: y;
+					const opacity = shaped * this.opacityScale3d;
+					return [x, Math.max(0, Math.min(1, opacity)), mid, sharp];
+				}),
+			);
+			this.renderer?.render(id);
 		}
 	}
 
-	// ─── Comparison (phase 2) ────────────────────────────────────────────────
+	// ─── Comparison ────────────────────────────────────────────────
 
 	get comparisonEnabled(): boolean {
 		return this.comparisonCells.length > 0;
@@ -681,7 +663,7 @@ export class Block {
 	 * {@link LinkManager}.
 	 */
 	enableComparison(): LinkPair[] {
-		if (!this.renderingEngine || !this.container)
+		if (!this.renderer || !this.container)
 			throw new Error("Block is not attached");
 		if (this.comparisonEnabled) return this.getComparisonPairs();
 
@@ -697,30 +679,27 @@ export class Block {
 			comparisonCell.setPosition(this.dividerPositions.get(cell.cellId) ?? 50);
 			this.comparisonCells.push(comparisonCell);
 
-			this.renderingEngine.enableElement({
-				viewportId: cell.comparisonViewportId,
+			this.renderer.addViewport({
+				id: cell.comparisonViewportId,
 				element: compEl,
-				type: mapViewportType(cell.viewportType),
-				defaultOptions: {
-					orientation: mapOrientation(cell.viewportType),
-					background: this.background,
-				},
+				type: cell.viewportType,
+				background: this.background,
 			});
+			// Not unsubscribed: the element is discarded with the split.
+			this.renderer.on(compEl, "camera", () =>
+				this.updateOrientationLabels(cell),
+			);
 		}
+		this.updateOrientationLabels();
 		return this.getComparisonPairs();
 	}
 
 	disableComparison(): void {
-		if (!this.renderingEngine) return;
-		for (const cell of this.cells) {
-			try {
-				this.renderingEngine.disableElement(cell.comparisonViewportId);
-			} catch {
-				// already gone
-			}
-		}
+		for (const id of this.viewportIds("comparison"))
+			this.renderer?.removeViewport(id);
 		for (const cc of this.comparisonCells) cc.destroy();
 		this.comparisonCells = [];
+		this.updateOrientationLabels();
 	}
 
 	getComparisonPairs(): LinkPair[] {
@@ -761,15 +740,7 @@ export class Block {
 		}
 	}
 
-	/** Attach a volume to every comparison viewport — the counterpart of {@link setVolume}. */
-	async setComparisonVolume(
-		volumeId: string,
-		voiRange?: VOIRange,
-	): Promise<void> {
-		await this.attachVolume("comparison", volumeId, voiRange);
-	}
-
-	// ─── Motion helpers (phase 3) ───────────────────────────────────────────
+	// ─── Motion helpers ───────────────────────────────────────────
 
 	/** Viewport ids of every 3D cell — the ones an orbit track drives. */
 	get volume3dViewportIds(): string[] {
@@ -786,8 +757,8 @@ export class Block {
 	}
 
 	/**
-	 * Resolves once every live viewport has painted again — cornerstone's own
-	 * `IMAGE_RENDERED`, rather than "wait two animation frames and hope".
+	 * Resolves once every live viewport has painted again, as the
+	 * renderer reports it, rather than "wait two animation frames and hope".
 	 *
 	 * A seek that changes nothing renders nothing, and a throttled or
 	 * background tab may not paint at all, so this always resolves by
@@ -800,61 +771,47 @@ export class Block {
 			if (this.comparisonEnabled && cell.comparisonElement)
 				elements.push(cell.comparisonElement);
 		}
-		if (elements.length === 0) return Promise.resolve();
+		const renderer = this.renderer;
+		if (!renderer || elements.length === 0) return Promise.resolve();
 
 		return new Promise<void>((resolve) => {
-			let pending = elements.length;
-			let done = false;
+			const waiting = new Set(elements);
 			const finish = () => {
-				if (done) return;
-				done = true;
 				clearTimeout(timer);
-				for (const [el, handler] of handlers)
-					el.removeEventListener(Enums.Events.IMAGE_RENDERED, handler);
+				for (const off of listeners) off();
 				resolve();
 			};
-			const handlers: Array<[HTMLDivElement, EventListener]> = elements.map(
-				(el) => {
-					const handler = (() => {
-						if (--pending <= 0) finish();
-					}) as EventListener;
-					el.addEventListener(Enums.Events.IMAGE_RENDERED, handler, {
-						once: true,
-					});
-					return [el, handler];
-				},
+			const listeners = elements.map((el) =>
+				renderer.on(el, "rendered", () => {
+					waiting.delete(el);
+					if (waiting.size === 0) finish();
+				}),
 			);
 			const timer = setTimeout(finish, timeoutMs);
 		});
 	}
 
-	private orbitBaseline: Map<string, Types.ICamera> | null = null;
+	private orbitBaseline: Map<string, CameraState> | null = null;
 
 	/** Capture the current camera of every 3D viewport as the orbit's zero. */
 	beginOrbit(): void {
-		if (!this.renderingEngine) return;
 		this.orbitBaseline = new Map();
 		for (const id of this.volume3dViewportIds) {
-			const vp = this.renderingEngine.getViewport(id) as
-				| Types.IVolumeViewport
-				| undefined;
-			if (vp) this.orbitBaseline.set(id, { ...vp.getCamera() });
+			const camera = this.renderer?.getCamera(id);
+			if (camera) this.orbitBaseline.set(id, camera);
 		}
 	}
 
 	/**
 	 * Orbit every 3D viewport `degrees` about its view-up axis, measured from
-	 * the pose captured by {@link beginOrbit}. Per the `dual-3d` spike a camera
+	 * the pose captured by {@link beginOrbit}. A camera
 	 * move issues zero texture uploads, so a full turn is cheap.
 	 */
 	orbitTo(degrees: number): void {
-		if (!this.renderingEngine || !this.orbitBaseline) return;
+		if (!this.renderer || !this.orbitBaseline) return;
 		const rad = (degrees * Math.PI) / 180;
 		for (const [id, base] of this.orbitBaseline) {
-			const vp = this.renderingEngine.getViewport(id) as
-				| Types.IVolumeViewport
-				| undefined;
-			if (!vp || !base.position || !base.focalPoint || !base.viewUp) continue;
+			if (!base.position || !base.focalPoint || !base.viewUp) continue;
 			const f = base.focalPoint;
 			const rel: Point3 = [
 				base.position[0] - f[0],
@@ -862,67 +819,36 @@ export class Block {
 				base.position[2] - f[2],
 			];
 			const rotated = rotateAboutAxis(rel, base.viewUp, rad);
-			vp.setCamera({
+			this.renderer.updateCamera(id, {
 				...base,
 				position: [f[0] + rotated[0], f[1] + rotated[1], f[2] + rotated[2]],
 			});
-			vp.render();
+			// Also at 0°, where the camera has not moved: a recording waits for it.
+			this.renderer.render(id);
 		}
 	}
 
 	/** Restore every 3D viewport to the pose {@link beginOrbit} captured, then drop the baseline. */
 	endOrbit(): void {
-		if (this.renderingEngine && this.orbitBaseline) {
-			for (const [id, base] of this.orbitBaseline) {
-				const vp = this.renderingEngine.getViewport(id) as
-					| Types.IVolumeViewport
-					| undefined;
-				if (!vp) continue;
-				vp.setCamera({ ...base });
-				vp.render();
-			}
-		}
+		for (const [id, base] of this.orbitBaseline ?? [])
+			this.renderer?.updateCamera(id, base);
 		this.orbitBaseline = null;
 	}
 
 	/** Number of slices in the first orthographic viewport, or 1. */
 	getSliceCount(): number {
-		const id = this.orthoViewportIds[0];
-		if (!id || !this.renderingEngine) return 1;
-		const vp = this.renderingEngine.getViewport(id) as
-			| (Types.IVolumeViewport & { getNumberOfSlices?: () => number })
-			| undefined;
-		return Math.max(1, vp?.getNumberOfSlices?.() ?? 1);
+		return this.renderer?.sliceCount(this.orthoViewportIds[0]) ?? 1;
 	}
 
 	/** Current slice index of the first orthographic viewport, or 0. */
 	getSliceIndex(): number {
-		const id = this.orthoViewportIds[0];
-		if (!id || !this.renderingEngine) return 0;
-		const vp = this.renderingEngine.getViewport(id) as
-			| (Types.IVolumeViewport & { getCurrentImageIdIndex?: () => number })
-			| undefined;
-		return Math.max(0, vp?.getCurrentImageIdIndex?.() ?? 0);
+		return this.renderer?.sliceIndex(this.orthoViewportIds[0]) ?? 0;
 	}
 
 	/** Jump every orthographic viewport to absolute slice `index`. */
 	setSliceIndex(index: number): void {
-		if (!this.renderingEngine) return;
-		for (const id of this.orthoViewportIds) {
-			const vp = this.renderingEngine.getViewport(id) as
-				| (Types.IVolumeViewport & {
-						getNumberOfSlices?: () => number;
-						getCurrentImageIdIndex?: () => number;
-						scroll?: (delta: number) => void;
-				  })
-				| undefined;
-			if (!vp) continue;
-			const count = vp.getNumberOfSlices?.() ?? 1;
-			const target = Math.max(0, Math.min(count - 1, Math.round(index)));
-			const current = vp.getCurrentImageIdIndex?.() ?? 0;
-			if (vp.scroll && target !== current) vp.scroll(target - current);
-			vp.render();
-		}
+		for (const id of this.orthoViewportIds)
+			this.renderer?.setSliceIndex(id, index);
 	}
 
 	getCells(): Cell[] {
@@ -933,37 +859,27 @@ export class Block {
 		return this.cells.find((c) => c.cellId === cellId);
 	}
 
-	getRenderingEngine(): RenderingEngine {
-		if (!this.renderingEngine) throw new Error("Block is not attached");
-		return this.renderingEngine;
+	getRenderer(): Renderer {
+		if (!this.renderer) throw new Error("Block is not attached");
+		return this.renderer;
+	}
+
+	/** Redraw every viewport. */
+	render(): void {
+		this.renderer?.render();
 	}
 
 	private destroyLayout(): void {
 		this.resizeObserver?.disconnect();
 		this.resizeObserver = null;
 
-		for (const { el, type, handler } of this.voiSyncListeners)
-			el.removeEventListener(type, handler);
-		this.voiSyncListeners = [];
-		if (this.sliceListener) {
-			this.sliceListener.el.removeEventListener(
-				this.sliceListener.type,
-				this.sliceListener.handler,
-			);
-			this.sliceListener = null;
-		}
+		for (const off of this.unsubscribe) off();
+		this.unsubscribe = [];
 
 		this.disableComparison();
 
-		if (this.renderingEngine) {
-			for (const cell of this.cells) {
-				try {
-					this.renderingEngine.disableElement(cell.primaryViewportId);
-				} catch {
-					// already destroyed
-				}
-			}
-		}
+		for (const id of this.viewportIds("primary"))
+			this.renderer?.removeViewport(id);
 		this.cells = [];
 
 		if (this.gridElement?.parentElement)
@@ -972,9 +888,10 @@ export class Block {
 	}
 
 	destroy(): void {
+		this.attachGen++;
 		this.destroyLayout();
-		this.renderingEngine?.destroy();
-		this.renderingEngine = null;
+		this.renderer?.destroy();
+		this.renderer = null;
 		this.container = null;
 	}
 }

@@ -1,10 +1,10 @@
-import "@volview/ui";
+import "@kvader/ui";
 import {
 	decodeStateFromParam,
 	encodeStateToParam,
 	type ViewerState,
-} from "@volview/core";
-import type { VolumeViewerElement } from "@volview/ui";
+} from "@kvader/core";
+import type { KvaderViewerElement } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel, stateDeepLink } from "../../src/lib/showcase";
 import { fixtureSource } from "../../src/lib/volumes";
@@ -12,7 +12,7 @@ import { fixtureSource } from "../../src/lib/volumes";
 /**
  * State snapshot / restore and the undo-redo history.
  *
- * - every state-affecting interaction fires `vv-state-change` (coalesced to one
+ * - every state-affecting interaction fires `kvader-state-change` (coalesced to one
  *   per frame) — logged here;
  * - `undo()` / `redo()` walk the internal history ring; the buttons reflect
  *   `canUndo` / `canRedo`;
@@ -23,14 +23,14 @@ import { fixtureSource } from "../../src/lib/volumes";
  * (representation, two axis selectors, VOI, 3D opacity curve).
  */
 
-const viewer = document.getElementById("viewer") as VolumeViewerElement;
+const viewer = document.getElementById("viewer") as KvaderViewerElement;
 const panel = mountPanel({
 	title: "state & history",
-	intro: "vv-state-change · undo/redo · #state= deep link",
+	intro: "kvader-state-change · undo/redo · #state= deep link",
 });
 
 let last: ViewerState | null = null;
-viewer.addEventListener("vv-state-change", (e) => {
+viewer.addEventListener("kvader-state-change", (e) => {
 	last = (e as CustomEvent<ViewerState>).detail;
 	panel.log(
 		`state: repr=${last.representation} sel=${JSON.stringify(last.selection)}` +

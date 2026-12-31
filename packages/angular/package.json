@@ -1,7 +1,8 @@
 {
-  "name": "@volview/angular",
+  "name": "@kvader/angular",
   "version": "0.0.0",
-  "description": "Angular wrapper for the <volume-viewer> custom element.",
+  "private": true,
+  "description": "Angular wrapper for the <kvader-viewer> custom element.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -21,7 +22,7 @@
     "rxjs": ">=7"
   },
   "dependencies": {
-    "@volview/ui": "workspace:*"
+    "@kvader/ui": "workspace:*"
   },
   "devDependencies": {
     "@angular/core": "^19.0.0",

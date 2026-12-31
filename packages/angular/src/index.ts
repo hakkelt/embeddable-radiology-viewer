@@ -1,2 +1,2 @@
-export { VolumeViewerComponent } from "./volume-viewer.component";
-export type { RecordingCompleteDetail } from "./volume-viewer.component";
+export { KvaderViewerComponent } from "./kvader-viewer.component";
+export type { RecordingCompleteDetail } from "./kvader-viewer.component";

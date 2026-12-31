@@ -1,6 +1,6 @@
-name = "VolView"
+name = "Kvader"
 uuid = "b1e5a9c2-6d3f-4a7e-9c0b-2f8d4e1a7b60"
-authors = ["volview contributors"]
+authors = ["kvader contributors"]
 version = "0.1.0"
 
 [deps]

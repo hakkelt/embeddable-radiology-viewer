@@ -2,9 +2,9 @@ using Test
 using Base64
 using CodecZlib
 using JSON3
-using VolView
+using Kvader
 
-const E = VolView  # internal module functions live in VolView's scope
+const E = Kvader  # internal module functions live in Kvader's scope
 
 # ── helpers ────────────────────────────────────────────────────────────────
 decode_f32(enc) = reinterpret(Float32,
@@ -22,6 +22,18 @@ decode_u16(enc) = reinterpret(UInt16,
     @test enc.meta["dtype"] == "uint16"
     @test collect(decode_u16(enc)) == collect(0:(X*Y*Z-1))
     @test enc.delivers_complex == false
+end
+
+@testset "value ranges skip what is not finite" begin
+    for bad in (NaN32, Inf32, -Inf32)
+        A = reshape(collect(Float32, 1:64), 4, 4, 4)
+        A[2, 2, 2] = bad
+        @test E.encode(A).meta["valueRanges"]["magnitude"] == Dict("lower" => 1.0, "upper" => 64.0)
+        ranges = E.encode(ComplexF32.(A)).meta["valueRanges"]
+        @test all(isfinite(v) for r in values(ranges) for v in values(r))
+    end
+    allnan = E.encode(fill(NaN32, 2, 2, 2)).meta["valueRanges"]["magnitude"]
+    @test allnan == Dict("lower" => 0.0, "upper" => 1.0)
 end
 
 @testset "encode: declared extra-axis order is slowest" begin
@@ -55,10 +67,17 @@ end
     @test E.encode(A; embed="auto").base64 !== nothing
 end
 
+@testset "encode: auto says so when it does not embed" begin
+    A = rand(Float32, 160, 160, 160)  # noise barely compresses: over 10 MB encoded
+    enc = @test_logs (:warn, r"missing from an exported notebook") E.encode(A; embed="auto")
+    @test enc.base64 === nothing
+end
+
 @testset "encode: preview downsamples spatially" begin
     A = reshape(collect(Float32, 1:(4*4*4)), 4, 4, 4)
-    enc = E.encode(A; embed="preview")
+    enc = E.encode(A; embed="preview", spacing=(1.0, 1.0, 3.0))
     @test enc.meta["dims"] == [2, 2, 2]
+    @test enc.meta["spacing"] == [2.0, 2.0, 6.0]  # same physical size
     @test enc.base64 !== nothing
     @test enc.delivers_complex == false
 end
@@ -121,7 +140,7 @@ end
     @test st["representation"] == "magnitude"
     @test st["playback"]["fps"] == 12
     @test Set(keys(w.sides)) == Set(["primary"])
-    @test occursin("volume-viewer", w.esm) || length(w.esm) > 1000
+    @test occursin("kvader-viewer", w.esm) || length(w.esm) > 1000
 end
 
 @testset "view: comparison adds a second side + divider state" begin

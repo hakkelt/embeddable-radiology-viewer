@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §3 and §10's 3D group, plus risk 2 (two clipped volume renderings at
- * once). The perf gate is tagged `@gpu` so it only runs where a real GPU makes
+ * The 3D cell and its toolbar group, and two clipped volume renderings at
+ * once. The perf gate is tagged `@gpu` so it only runs where a real GPU makes
  * the number mean something — SwiftShader's figures are floors, not budgets.
  */
 test.describe.configure({ mode: "serial" });
@@ -17,6 +17,62 @@ test("the 3D cell renders", async ({ page }) => {
 	await expect
 		.poll(async () => (await viewer.stats("3d")).variance, { timeout: 30_000 })
 		.toBeGreaterThan(1);
+});
+
+test("a volume with a dark background is visible without a preset", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "mpr+3d",
+	});
+	await page.evaluate(async () => {
+		const [n, r] = [32, 10];
+		const data = new Float32Array(n ** 3);
+		for (let z = 0, i = 0; z < n; z++)
+			for (let y = 0; y < n; y++)
+				for (let x = 0; x < n; x++, i++)
+					if (Math.hypot(x - n / 2, y - n / 2, z - n / 2) < r) data[i] = 1;
+		await window.__kvader!.viewers[0].setSource({
+			kind: "inline",
+			deliversComplex: false,
+			getMeta: async () => ({
+				dims: [n, n, n],
+				spacing: [1, 1, 1],
+				extra: [],
+				dtype: "float32",
+				valueRanges: { magnitude: { lower: 0, upper: 1 } },
+			}),
+			getSlab: async () => data,
+		});
+	});
+	await expect
+		.poll(async () => (await viewer.stats("3d")).variance, { timeout: 30_000 })
+		.toBeGreaterThan(1);
+});
+
+test("the preset survives a layout change", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "mpr+3d",
+	});
+	await viewer.toolbar.openPopover("3d-menu");
+	await viewer.toolbar.role("preset").selectOption("MR-Default");
+	const opacity = () =>
+		page.evaluate(() =>
+			// biome-ignore lint/suspicious/noExplicitAny: block method by name
+			(window as any).__kvader.viewers[0].block.getVolume3dOpacityBaselineCurve(),
+		);
+	const before = await opacity();
+	await page.evaluate(async () => {
+		// biome-ignore lint/suspicious/noExplicitAny: awaits the private rebuild
+		const el = window.__kvader!.viewers[0] as any;
+		el.setLayout("single");
+		await el.layoutPending;
+		el.setLayout("mpr+3d");
+		await el.layoutPending;
+	});
+	await expect.poll(opacity).toEqual(before);
 });
 
 test("the preset menu changes the transfer function and the picture", async ({
@@ -69,7 +125,7 @@ test("the opacity handle scales the transfer function", async ({ page }) => {
 	expect(
 		await page.evaluate(() =>
 			// biome-ignore lint/suspicious/noExplicitAny: block method by name
-			(window as any).__volview.viewers[0].block.getVolume3dOpacityScale(),
+			(window as any).__kvader.viewers[0].block.getVolume3dOpacityScale(),
 		),
 	).toBeCloseTo(0.1, 5);
 });
@@ -87,7 +143,7 @@ test("a linked camera turns both 3D viewports together", async ({ page }) => {
 	const before = (await viewer.camera("3d", "b")) as { position: number[] };
 	await page.evaluate(() => {
 		// biome-ignore lint/suspicious/noExplicitAny: block method by name
-		const block = (window as any).__volview.viewers[0].block;
+		const block = (window as any).__kvader.viewers[0].block;
 		block.beginOrbit();
 		block.orbitTo(45);
 	});
@@ -98,7 +154,7 @@ test("a linked camera turns both 3D viewports together", async ({ page }) => {
 
 	await page.evaluate(() =>
 		// biome-ignore lint/suspicious/noExplicitAny: block method by name
-		(window as any).__volview.viewers[0].block.endOrbit(),
+		(window as any).__kvader.viewers[0].block.endOrbit(),
 	);
 	const after = (await viewer.camera("3d", "b")) as { position: number[] };
 	for (let i = 0; i < 3; i++)
@@ -119,7 +175,7 @@ test("@gpu two clipped 3D viewports hold 30 fps while orbiting", async ({
 
 	const fps = await page.evaluate(async () => {
 		// biome-ignore lint/suspicious/noExplicitAny: block method by name
-		const block = (window as any).__volview.viewers[0].block;
+		const block = (window as any).__kvader.viewers[0].block;
 		block.beginOrbit();
 		let frames = 0;
 		const start = performance.now();
@@ -168,7 +224,7 @@ test("the opacity transfer graph round-trips its control points", async ({
 	// real mouse cannot reach.
 	const draggedIndex = await page.evaluate(() => {
 		// biome-ignore lint/suspicious/noExplicitAny: shadow reach-in
-		const toolbar = (document.querySelector("volume-viewer") as any).shadowRoot
+		const toolbar = (document.querySelector("kvader-viewer") as any).shadowRoot
 			.querySelector("volume-toolbar");
 		const svg = toolbar.renderRoot.querySelector(
 			'[data-role="opacity-graph"]',
@@ -211,7 +267,7 @@ test("the opacity transfer graph round-trips its control points", async ({
 	// Round-trip through the codec and a fresh element.
 	const json = await page.evaluate((s) => {
 		// biome-ignore lint/suspicious/noExplicitAny: page codec reach-in
-		return (window as any).__volviewState.encodeStateToParam(s);
+		return (window as any).__kvaderState.encodeStateToParam(s);
 	}, saved);
 	const restored = await ViewerHandle.open(page, {
 		volume: "ct",
@@ -220,8 +276,8 @@ test("the opacity transfer graph round-trips its control points", async ({
 	await page.evaluate((param) => {
 		// biome-ignore lint/suspicious/noExplicitAny: page + element reach-in
 		const w = window as any;
-		return w.__volview.viewers[0].applyState(
-			w.__volviewState.decodeStateFromParam(param),
+		return w.__kvader.viewers[0].applyState(
+			w.__kvaderState.decodeStateFromParam(param),
 		);
 	}, json);
 

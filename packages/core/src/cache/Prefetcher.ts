@@ -1,5 +1,5 @@
 /**
- * Owns loading order end to end, per the `lazy-priority` spike:
+ * Owns loading order end to end:
  *
  * - Tier 1 (displayed slab) is enqueued first and is never cancelled — the
  *   pool starts draining on the first enqueue, so priority alone cannot
@@ -47,8 +47,7 @@ export class Prefetcher {
 	 * of enqueue order. Draining is deferred to a microtask rather than run
 	 * inline: cornerstone's own `imageLoadPoolManager` starts draining on the
 	 * very first `addRequest`, so a caller's later, higher-priority requests
-	 * can never overtake work already released (the `lazy-priority` spike's
-	 * "releasedBeforeSlabStarted" finding). Deferring lets a synchronous burst
+	 * can never overtake work already released. Deferring lets a synchronous burst
 	 * of `enqueue()` calls — the normal way a caller submits a whole tier —
 	 * land fully before the first job starts, so tier order actually holds.
 	 */

@@ -3,12 +3,12 @@ import json
 import numpy as np
 import pytest
 
-from volview import VolumeViewer, view
+from kvader import KvaderViewer, view
 
 
 def test_view_plain_3d_builds_config_with_no_extra():
     w = view(np.zeros((8, 8, 4), dtype=np.uint16))
-    assert isinstance(w, VolumeViewer)
+    assert isinstance(w, KvaderViewer)
     assert w._config["primary"]["meta"]["extra"] == []
     assert w._config["comparison"] is None
     state = json.loads(w._state)
@@ -52,3 +52,26 @@ def test_kernel_mode_slab_roundtrip_through_msg_handler():
     assert content == {"_id": 2}
     got = np.frombuffer(buffers[0], dtype=np.float32)
     assert np.array_equal(got, arr[:, :, :, 1].ravel(order="F"))
+
+
+def test_preview_is_replaced_by_the_full_volume_while_the_kernel_lives():
+    arr = np.arange(8 * 8 * 4, dtype=np.float32).reshape((8, 8, 4), order="F")
+    w = view(arr, spacing=(1.0, 1.0, 3.0), embed="preview")
+    side = w._config["primary"]
+    assert side["preview"] is True and side["embed"] is not None
+    assert side["meta"]["dims"] == [4, 4, 2] and side["meta"]["spacing"] == [2.0, 2.0, 6.0]
+
+    sent: list = []
+    w.send = lambda content, buffers=None: sent.append((content, buffers))  # type: ignore
+    w._handle_msg(w, {"op": "getMeta", "_id": 1, "_target": "primary"}, [])
+    meta = sent[-1][0]["meta"]
+    assert meta["dims"] == [8, 8, 4] and meta["spacing"] == [1.0, 1.0, 3.0]
+    assert meta["valueRanges"]["magnitude"]["upper"] == arr.max()
+
+    w._handle_msg(w, {"op": "getSlab", "_id": 2, "_target": "primary", "sel": {}}, [])
+    got = np.frombuffer(sent[-1][1][0], dtype=np.float32)
+    assert np.array_equal(got, arr.ravel(order="F"))
+
+
+def test_only_a_preview_is_marked_as_one():
+    assert view(np.zeros((4, 4, 4), dtype=np.uint8))._config["primary"]["preview"] is False

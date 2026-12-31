@@ -2,8 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * The architecture regression (§16.3). Structural change 1 was "one
- * `RenderingEngine` per element": two viewers on one page must not share
+ * One `RenderingEngine` per element: two viewers on one page must not share
  * anything, and a change to one must be invisible to the other.
  */
 test.describe.configure({ mode: "serial" });
@@ -23,9 +22,9 @@ test("each viewer owns a distinct rendering engine", async ({ page }) => {
 	await openPair(page);
 	const ids = await page.evaluate(() =>
 		// biome-ignore lint/suspicious/noExplicitAny: private-but-present element state
-		(window as any).__volview.viewers.map(
+		(window as any).__kvader.viewers.map(
 			// biome-ignore lint/suspicious/noExplicitAny: see above
-			(v: any) => v.block.getRenderingEngine().id,
+			(v: any) => v.block.getRenderer().engine.id,
 		),
 	);
 	expect(ids).toHaveLength(2);
@@ -90,12 +89,12 @@ test("destroying one viewer leaves the other rendering", async ({ page }) => {
 	await openPair(page);
 	await page.evaluate(() => {
 		// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
-		(window as any).__volview.viewers[0].remove();
+		(window as any).__kvader.viewers[0].remove();
 	});
 
-	// The survivor is now the only `<volume-viewer>` in the document, so it is
+	// The survivor is now the only `<kvader-viewer>` in the document, so it is
 	// addressed at index 0 — the removed element's handle is gone with it.
-	await expect(page.locator("volume-viewer")).toHaveCount(1);
+	await expect(page.locator("kvader-viewer")).toHaveCount(1);
 	const survivor = new ViewerHandle(page, 0);
 	expect((await survivor.stats("axial")).variance).toBeGreaterThan(1);
 });

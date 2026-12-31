@@ -1,20 +1,20 @@
 import type { Page } from "@playwright/test";
 
 /**
- * Thin readers over `window.__volview!.probes` (§1.3). A spec asserting on
+ * Thin readers over `window.__kvader!.probes`. A spec asserting on
  * uploads, cache size or request order goes through here so the day the probe
  * implementation changes, one file moves.
  */
 export const probes = {
 	textureUploads: (page: Page) =>
-		page.evaluate(() => window.__volview!.probes.textureUploads()),
+		page.evaluate(() => window.__kvader!.probes.textureUploads()),
 	cacheBytes: (page: Page) =>
-		page.evaluate(() => window.__volview!.probes.cacheBytes()),
+		page.evaluate(() => window.__kvader!.probes.cacheBytes()),
 	requestLog: (page: Page) =>
-		page.evaluate(() => window.__volview!.probes.requestLog()),
+		page.evaluate(() => window.__kvader!.probes.requestLog()),
 	frameCount: (page: Page) =>
-		page.evaluate(() => window.__volview!.probes.frameCount()),
-	reset: (page: Page) => page.evaluate(() => window.__volview!.probes.reset()),
+		page.evaluate(() => window.__kvader!.probes.frameCount()),
+	reset: (page: Page) => page.evaluate(() => window.__kvader!.probes.reset()),
 };
 
 /** rAF ticks the page managed during `ms` of wall clock, via the harness counter. */

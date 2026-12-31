@@ -1,5 +1,5 @@
 <meta charset="utf-8" />
-<title>embeddable-radiology-viewer playground</title>
+<title>kvader playground</title>
 <style>
   body { font: 14px system-ui, sans-serif; margin: 2rem; max-width: 52rem; color: #1a1a1a; }
   h1 { font-size: 1.4rem; }
@@ -14,7 +14,7 @@
 
 <h1>volumetric-viewer playground</h1>
 <p class="muted">
-  Manual-test pages for <code>&lt;volume-viewer&gt;</code>. Each showcase page has a
+  Manual-test pages for <code>&lt;kvader-viewer&gt;</code>. Each showcase page has a
   control panel top-left with notes and buttons.
 </p>
 
@@ -26,15 +26,15 @@
   <li><a href="/examples/compare/">compare</a> — divider split; static / dual-time / echo-axis scenarios; divider position; camera / VOI / axis links (toolbar); <code>clearComparison</code></li>
   <li><a href="/examples/motion-3d/">motion &amp; 3D</a> — <code>?scene=playback|sweep|dual-time|orbit</code>; playback fps/loop/prefetch; APNG / frames export; burn-in overlay; 3D presets; opacity scalar + transfer graph</li>
   <li><a href="/examples/tools-measure/">tools &amp; measure</a> — primary-tool radio set; annotation get/set/clear round-trip; <code>resetView</code>; <code>saveImage</code></li>
-  <li><a href="/examples/state-history/">state &amp; history</a> — <code>getState</code>/<code>applyState</code>; undo/redo with <code>canUndo</code>/<code>canRedo</code>; <code>vv-state-change</code> log; <code>#state=</code> deep link</li>
-  <li><a href="/examples/toolbar-config/">toolbar config</a> — <code>configureToolbar</code>: position, auto-hide, groups allow-list, extra buttons + <code>vv-extra-action</code>, shortcut reference</li>
+  <li><a href="/examples/state-history/">state &amp; history</a> — <code>getState</code>/<code>applyState</code>; undo/redo with <code>canUndo</code>/<code>canRedo</code>; <code>kvader-state-change</code> log; <code>#state=</code> deep link</li>
+  <li><a href="/examples/toolbar-config/">toolbar config</a> — <code>configureToolbar</code>: position, auto-hide, groups allow-list, extra buttons + <code>kvader-extra-action</code>, shortcut reference</li>
   <li><a href="/examples/transports/">transports</a> — inline / kernel / http / slow-gated side by side; live request log + slab-cache bytes; <code>?pyramid=1</code></li>
 </ul>
 
 <h2>Framework adapters</h2>
 <ul>
-  <li><a href="/examples/framework-react/">framework-react</a> — <code>@volview/react</code> wrapper</li>
-  <li><a href="/examples/framework-vue/">framework-vue</a> — <code>@volview/vue</code> wrapper</li>
+  <li><a href="/examples/framework-react/">framework-react</a> — <code>@kvader/react</code> wrapper</li>
+  <li><a href="/examples/framework-vue/">framework-vue</a> — <code>@kvader/vue</code> wrapper</li>
 </ul>
 
 <h2>Fixture deep-links</h2>
@@ -47,15 +47,4 @@
   <li><a href="/examples/fixture/index.html?volume=ct&transport=http&pyramid=1&delay=200">HTTP coarse-first pyramid</a> <span class="muted">(needs the server)</span></li>
   <li><a href="/examples/fixture/index.html?volume=cplx-nd&toolbarpos=top&toolbarautohide=1">toolbar top + auto-hide</a></li>
   <li><a href="/examples/fixture/index.html?volume=ct&hostcss=1">hostile host CSS</a></li>
-</ul>
-
-<h2>Phase 0 spikes</h2>
-<p class="muted">Each page runs itself on load and writes its verdict to <code>window.__SPIKE_RESULT__</code>.</p>
-<ul>
-  <li><a href="/spikes/shadow-dom/">shadow-dom</a> — cornerstone inside an open shadow root</li>
-  <li><a href="/spikes/dual-3d/">dual-3d</a> — two clipped VOLUME_3D viewports, synchronized orbit</li>
-  <li><a href="/spikes/4d-timepoint/">4d-timepoint</a> — 4D volume advanced without a per-frame GPU upload</li>
-  <li><a href="/spikes/projection-cost/">projection-cost</a> — complex projection, main thread vs worker</li>
-  <li><a href="/spikes/lazy-priority/">lazy-priority</a> — steering the cornerstone request pool</li>
-  <li><a href="/spikes/anywidget-bundle/">anywidget-bundle</a> — ESM bundle probe under a notebook host</li>
 </ul>

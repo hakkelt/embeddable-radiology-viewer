@@ -7,7 +7,7 @@ import {
 } from "./ComparisonCell";
 
 describe("clampDivider", () => {
-	it("clamps to the [5, 95] limits (dataClient2 q-splitter parity)", () => {
+	it("clamps to the [5, 95] limits", () => {
 		expect(clampDivider(0)).toBe(DIVIDER_MIN);
 		expect(clampDivider(100)).toBe(DIVIDER_MAX);
 		expect(clampDivider(42)).toBe(42);
