@@ -27,10 +27,10 @@ are the caller's job in NumPy.
 
 | value       | behaviour |
 |-------------|-----------|
-| `"auto"`    | inline when the gzip-encoded payload is < 10 MB, else kernel-only |
+| `"auto"`    | inline when the gzip-encoded payload is < 10 MB, else kernel-only with a warning |
 | `True`      | always inline; warns with the measured encoded size when > 10 MB |
 | `False`     | kernel-only — slabs fetched lazily while the kernel is alive |
-| `"preview"` | inline a 2×-downsampled volume, stream full resolution from the kernel |
+| `"preview"` | inline a 2×-downsampled volume; full resolution is not shown |
 
 Inlined data rides in the notebook JSON, so an `nbconvert`-ed HTML stays
 interactive with the kernel dead. Complex multi-coil data embeds the raw

@@ -167,8 +167,7 @@ def encode(
         stem = _REAL_DTYPES[arr.dtype.name][1]
 
     if embed == "preview":
-        # Downsample every spatial axis by 2 for the inline copy; full res is
-        # streamed from the kernel while it lives (KernelSource handles the rest).
+        # Downsample every spatial axis by 2 for the inline copy.
         # The meta is built from the downsampled array only — building it for the
         # full-resolution one first would walk the whole hypervolume (twice, for
         # complex data) just to throw the result away.
@@ -176,7 +175,11 @@ def encode(
             slice(None) for _ in range(arr.ndim - 3)
         )
         small = np.ascontiguousarray(arr[sl])
-        prev_meta, is_complex, prev_wire = build_meta(small, **meta_kwargs)
+        # Half the voxels at twice the spacing: the volume keeps its physical size.
+        spacing = tuple(2.0 * s for s in meta_kwargs.get("spacing", (1.0, 1.0, 1.0)))
+        prev_meta, is_complex, prev_wire = build_meta(
+            small, **{**meta_kwargs, "spacing": spacing}
+        )
         raw_bytes = _flatten(small, is_complex, prev_wire)
         blob = gzip.compress(raw_bytes, 5)
         return EncodedVolume(
@@ -198,6 +201,7 @@ def encode(
         embed == "auto"
         and _wire_nbytes(arr, is_complex, wire_dtype) > EMBED_AUTO_RAW_CEILING
     ):
+        _warn_not_embedded(_wire_nbytes(arr, is_complex, wire_dtype), "uncompressed")
         return EncodedVolume(meta, None, None, delivers_complex, arr)
 
     raw_bytes = _flatten(arr, is_complex, wire_dtype)
@@ -205,6 +209,7 @@ def encode(
     encoded_len = len(blob)
 
     if embed == "auto" and encoded_len > EMBED_WARN_BYTES:
+        _warn_not_embedded(encoded_len, "gzip-encoded")
         return EncodedVolume(meta, None, None, delivers_complex, arr)
 
     if embed is True and encoded_len > EMBED_WARN_BYTES:
@@ -221,6 +226,16 @@ def encode(
         base64=base64.b64encode(blob).decode("ascii"),
         delivers_complex=delivers_complex,
         raw=arr,
+    )
+
+
+def _warn_not_embedded(nbytes: int, kind: str) -> None:
+    warnings.warn(
+        f"volume not embedded: {nbytes / 1e6:.1f} MB ({kind}) is over the automatic "
+        "limit. It is served from the kernel and will be missing from an exported "
+        "notebook. Pass embed=True to include it anyway, embed='preview' to include "
+        "a downsampled copy, or embed=False to silence this warning.",
+        stacklevel=4,
     )
 
 

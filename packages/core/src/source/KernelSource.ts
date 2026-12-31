@@ -10,8 +10,8 @@ import type { GetSlabRequest, VolumeSource } from "./VolumeSource";
 
 /**
  * A volume whose bytes live in a Python/Julia kernel and are fetched lazily,
- * one slab at a time, over a {@link KernelComm}. This is the `embed=False` /
- * `embed="preview"` path from the phase-5 API — nothing is resident in the
+ * one slab at a time, over a {@link KernelComm}. This is the `embed=False`
+ * path — nothing is resident in the
  * page, so an arbitrarily large hypervolume is viewable as long as the kernel
  * is alive.
  *

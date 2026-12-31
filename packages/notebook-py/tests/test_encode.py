@@ -58,7 +58,8 @@ def test_complex_is_interleaved_re_im_and_delivers_complex():
 def test_embed_auto_falls_back_to_kernel_when_large(monkeypatch):
     monkeypatch.setattr("volview._encode.EMBED_WARN_BYTES", 8)
     arr = np.zeros((16, 16, 16), dtype=np.uint16)
-    enc = encode(arr, dims=[], embed="auto")
+    with pytest.warns(UserWarning, match="missing from an exported"):
+        enc = encode(arr, dims=[], embed="auto")
     assert enc.base64 is None and enc.encoding is None
 
 
@@ -71,7 +72,8 @@ def test_embed_auto_skips_gzip_above_the_raw_ceiling(monkeypatch):
         lambda *a, **k: (calls.append(1), real_compress(*a, **k))[1],
     )
     arr = np.zeros((16, 16, 16), dtype=np.uint16)
-    enc = encode(arr, dims=[], embed="auto")
+    with pytest.warns(UserWarning, match="missing from an exported"):
+        enc = encode(arr, dims=[], embed="auto")
     assert enc.base64 is None
     assert calls == []  # never gzipped
 
@@ -102,6 +104,7 @@ def test_slab_server_projects_complex_when_repr_given():
 
 def test_preview_downsamples_spatial_axes():
     arr = np.zeros((8, 8, 8, 2), dtype=np.uint16)
-    enc = encode(arr, dims=["time"], embed="preview")
+    enc = encode(arr, dims=["time"], embed="preview", spacing=(1.0, 1.0, 3.0))
     assert enc.meta["dims"] == [4, 4, 4]
+    assert list(enc.meta["spacing"]) == [2.0, 2.0, 6.0]  # same physical size
     assert enc.base64 is not None
