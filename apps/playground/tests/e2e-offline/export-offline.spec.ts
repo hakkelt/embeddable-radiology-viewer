@@ -203,7 +203,6 @@ for (const tool of ["Length", "PlanarFreehandROI", "SplineROI"] as const) {
 
 		const viewer = page.locator("kvader-viewer").first();
 		await viewer.evaluate((el, name) => {
-			// biome-ignore lint/suspicious/noExplicitAny: no typings in the export
 			(el as any).setToolConfig({
 				bindings: [
 					{ toolName: "WindowLevel", mouseButton: "right" },
@@ -240,12 +239,7 @@ for (const tool of ["Length", "PlanarFreehandROI", "SplineROI"] as const) {
 		}
 
 		await expect
-			.poll(() =>
-				viewer.evaluate(
-					// biome-ignore lint/suspicious/noExplicitAny: no typings in the export
-					(el) => (el as any).getAnnotations().length,
-				),
-			)
+			.poll(() => viewer.evaluate((el) => (el as any).getAnnotations().length))
 			.toBe(1);
 		expect(errors).toEqual([]);
 	});
@@ -306,15 +300,13 @@ test("fractional values packed to uint16 are shown as themselves", async ({
 	await waitPainted(page);
 	const { dtype, voi, row } = await page.evaluate(() => {
 		const host = document.querySelector("kvader-viewer");
-		// biome-ignore lint/suspicious/noExplicitAny: element reach-in
 		const viewer = host as any;
 		const canvas = host?.shadowRoot?.querySelector(
 			"canvas",
 		) as HTMLCanvasElement;
 		const y = Math.floor(canvas.height / 2);
-		const d = canvas
-			.getContext("2d")
-			?.getImageData(0, y, canvas.width, 1).data as Uint8ClampedArray;
+		const d = canvas.getContext("2d")?.getImageData(0, y, canvas.width, 1)
+			.data as Uint8ClampedArray;
 		return {
 			dtype: viewer.currentController.meta.dtype,
 			voi: viewer.block.getPrimaryVoi(),
@@ -344,11 +336,9 @@ test("a map with a NaN background shows the rest of its values", async ({
 			"canvas",
 		) as HTMLCanvasElement;
 		const y = Math.floor(canvas.height / 2);
-		const d = canvas
-			.getContext("2d")
-			?.getImageData(0, y, canvas.width, 1).data as Uint8ClampedArray;
+		const d = canvas.getContext("2d")?.getImageData(0, y, canvas.width, 1)
+			.data as Uint8ClampedArray;
 		return {
-			// biome-ignore lint/suspicious/noExplicitAny: element reach-in
 			voi: (host as any).block.getPrimaryVoi(),
 			row: Array.from({ length: canvas.width }, (_, x) => d[4 * x]),
 		};

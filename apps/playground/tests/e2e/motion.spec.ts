@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { probes } from "../support/probes";
+import { expect, test } from "../support/test";
 import { installPageHelpers, ViewerHandle } from "../support/viewer";
 
 /**
@@ -55,7 +55,6 @@ test("loop: wrap returns to zero, pingpong reverses", async ({ page }) => {
 			const stop = performance.now() + duration;
 			await new Promise<void>((resolve) => {
 				const tick = () => {
-					// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
 					const v = (window as any).__kvader.viewers[0];
 					const t = v.currentController?.selection?.time ?? -1;
 					if (seen[seen.length - 1] !== t) seen.push(t);
@@ -125,7 +124,6 @@ test("advancing time keeps one volume and uploads per frame, not per frame²", a
 	});
 	const volumeCount = () =>
 		page.evaluate(() => {
-			// biome-ignore lint/suspicious/noExplicitAny: cornerstone cache reach-in
 			const cs = (window as any).__cornerstone;
 			return cs.cache.getVolumes().length as number;
 		});
@@ -295,7 +293,6 @@ test("a stalled source makes playback wait rather than skip frames", async ({
 	const stalled = await page.evaluate(
 		(ms) =>
 			new Promise<{ frames: number[]; buffered: boolean }>((resolve) => {
-				// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
 				const v = (window as any).__kvader.viewers[0];
 				const tb = v.shadowRoot.querySelector("volume-toolbar");
 				tb.dispatchEvent(
@@ -332,7 +329,6 @@ test("a stalled source makes playback wait rather than skip frames", async ({
 
 	// Release the gate: the held frames arrive and playback resumes past 3.
 	await page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: fixture reach-in
 		(window as any).__releaseGate();
 	});
 	await expect
@@ -351,7 +347,6 @@ test("an exported frame carries the burn-in overlay", async ({ page }) => {
 	// region on the bottom-right that must stay untouched.
 	const sample = (overlay?: string) =>
 		page.evaluate((ov) => {
-			// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
 			const v = (window as any).__kvader.viewers[0];
 			const f = ov ? v.getComposedFrame({ overlay: ov }) : v.getComposedFrame();
 			const { width, height, data } = f as {
@@ -364,7 +359,7 @@ test("an exported frame carries the burn-in overlay", async ({ page }) => {
 				for (let y = Math.floor(height * 0.8); y < height - 2; y++)
 					for (let x = x0; x < x1; x++) {
 						const p = (y * width + x) * 4;
-						if (data[p] > 180 && data[p + 1] > 180 && data[p + 2] > 180) n++;
+						if (Math.min(data[p], data[p + 1], data[p + 2]) > 180) n++;
 					}
 				return n;
 			};

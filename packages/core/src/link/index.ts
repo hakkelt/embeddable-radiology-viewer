@@ -1,2 +1,2 @@
-export { LinkManager, type LinkPair } from "./LinkManager";
-export * from "./linkMath";
+export { LinkManager, type LinkPair } from "./LinkManager.js";
+export * from "./linkMath.js";

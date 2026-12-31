@@ -5,13 +5,12 @@ JavaScript bundle **unchanged** — this package is only the kernel side:
 NumPy-free array encoding, an ipywidgets/anywidget comm shim, and a lazy slab
 server.
 
-There is no `AnyWidget.jl` in the General registry (checked 2026-09), so the
-shim talks the ipywidgets wire protocol directly (`comm_open` with the
+There is no `AnyWidget.jl` in the General registry, so the shim talks the ipywidgets wire protocol directly (`comm_open` with the
 anywidget model state, `update` / `request_state` / `custom` messages). The
 **frontend** half is still anywidget's own runtime, so a notebook host needs
 `anywidget` installed (`pip install anywidget`, or the JupyterLab extension).
-That dependency is the one open risk the spec flags for this phase; VS Code
-notebooks are unverified.
+It has not been tested in a live IJulia session or in VS Code yet, and it is not
+in the General registry.
 
 ## Setup
 
@@ -58,5 +57,5 @@ view(pre;   compare=post, split=50, links=Dict("voi" => "offset"))
 `embed="auto"` (default) inlines a volume under ~10 MB gzip-encoded (and never
 one whose decoded size tops 256 MB); `true` always inlines, with a warning
 quoting the measured size; `false` streams every slab from the kernel;
-`"preview"` inlines a 2×-downsampled copy; full resolution is not shown. An inlined volume keeps working after `nbconvert` with no
-kernel.
+`"preview"` inlines a 2×-downsampled copy; full resolution is not shown. An inlined
+volume keeps working after `nbconvert` with no kernel.

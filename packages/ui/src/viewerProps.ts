@@ -1,5 +1,5 @@
 import type { LayoutConfig, ToolConfig, VolumeSource } from "@kvader/core";
-import type { KvaderViewerElement } from "./kvader-viewer-element";
+import type { KvaderViewerElement } from "./kvader-viewer-element.js";
 
 /**
  * The declarative surface every framework wrapper exposes: the subset of the
@@ -30,7 +30,8 @@ export function applyViewerProps(
 	if (props.toolConfig !== undefined) el.setToolConfig(props.toolConfig);
 	if (props.source) void el.setSource(props.source);
 	if ("comparisonSource" in props) {
-		if (props.comparisonSource) void el.setComparisonSource(props.comparisonSource);
+		if (props.comparisonSource)
+			void el.setComparisonSource(props.comparisonSource);
 		else el.clearComparison();
 	}
 }

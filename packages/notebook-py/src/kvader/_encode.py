@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import gzip
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
@@ -23,7 +24,7 @@ from typing import Any
 import numpy as np
 
 # numpy dtype -> (VolumeMeta.dtype, InlineEncoding stem, on-wire numpy dtype)
-_REAL_DTYPES = {
+_REAL_DTYPES: dict[str, tuple[str, str, type[np.generic]]] = {
     "uint8": ("uint8", "uint8", np.uint8),
     "int16": ("int16", "int16", np.int16),
     "uint16": ("uint16", "uint16", np.uint16),
@@ -46,14 +47,14 @@ EMBED_WARN_BYTES = 10 * 1024 * 1024
 EMBED_AUTO_RAW_CEILING = 256 * 1024 * 1024
 
 
-def _wire_nbytes(arr: np.ndarray, is_complex: bool, wire_dtype) -> int:
+def _wire_nbytes(arr: np.ndarray, is_complex: bool, wire_dtype: type[np.generic]) -> int:
     per = 8 if is_complex else np.dtype(wire_dtype).itemsize
     return int(arr.size) * per
 
 
 @dataclass
 class EncodedVolume:
-    meta: dict
+    meta: dict[str, Any]
     encoding: str | None  # e.g. "gzip-uint16"; None when kept kernel-side
     base64: str | None
     delivers_complex: bool
@@ -61,17 +62,19 @@ class EncodedVolume:
     preview: bool = False  # `meta` and `base64` are a downsampled copy of `raw`
     # Set when `meta` does not describe `raw` (a preview, or packed to uint16):
     # the arguments that do.
-    raw_meta_args: dict | None = None
+    raw_meta_args: dict[str, Any] | None = None
 
     @cached_property
-    def raw_meta(self) -> dict:
-        """Metadata of `raw`, which is what the slab server sends. Built on demand: it walks the whole array."""
+    def raw_meta(self) -> dict[str, Any]:
+        """Metadata of `raw`, for the slab server. Built on demand: it walks the whole array."""
         if self.raw_meta_args is None:
             return self.meta
         return build_meta(self.raw, **self.raw_meta_args)[0]
 
 
-def _spatial_and_extra(shape: tuple[int, ...], dims: list[str] | None):
+def _spatial_and_extra(
+    shape: tuple[int, ...], dims: list[str] | None
+) -> tuple[tuple[int, ...], list[tuple[str, int]]]:
     ndim = len(shape)
     if ndim < 3:
         raise ValueError(f"volume needs at least 3 dimensions (x, y, z); got shape {shape}")
@@ -85,7 +88,7 @@ def _spatial_and_extra(shape: tuple[int, ...], dims: list[str] | None):
     return shape[:3], list(zip(names, shape[3:]))
 
 
-def _flatten(arr: np.ndarray, is_complex: bool, wire_dtype) -> bytes:
+def _flatten(arr: np.ndarray, is_complex: bool, wire_dtype: type[np.generic]) -> bytes:
     if is_complex:
         # A complex64 element *is* an interleaved [re, im] float32 pair, so
         # serialising in F order already gives the wire layout (component
@@ -94,7 +97,7 @@ def _flatten(arr: np.ndarray, is_complex: bool, wire_dtype) -> bytes:
     return np.ravel(arr.astype(wire_dtype), order="F").tobytes()
 
 
-def _finite_range(values: np.ndarray) -> dict:
+def _finite_range(values: np.ndarray) -> dict[str, Any]:
     """Smallest and largest value, as a window that can be displayed.
 
     NaN and infinity are skipped: one masked voxel must not cost the rest of the
@@ -110,7 +113,7 @@ def _finite_range(values: np.ndarray) -> dict:
     return {"lower": lo, "upper": hi if hi > lo else lo + 1.0}
 
 
-def _value_ranges(arr: np.ndarray, is_complex: bool) -> dict:
+def _value_ranges(arr: np.ndarray, is_complex: bool) -> dict[str, Any]:
     if not is_complex:
         return {"magnitude": _finite_range(arr)}
     mag = np.abs(arr)
@@ -163,6 +166,27 @@ def pack_uint16(arr: np.ndarray) -> tuple[np.ndarray, float, float] | None:
     return np.clip(packed, 0, 65535).astype(np.uint16), step, float(first * step)
 
 
+def _dtypes(arr: np.ndarray) -> tuple[str, str, type[np.generic]]:
+    """`VolumeMeta.dtype`, encoding stem and on-wire dtype of an array."""
+    if np.iscomplexobj(arr):
+        name = "complex64" if arr.dtype == np.complex64 else "complex128"
+        return name, "complex64", np.float32
+    if arr.dtype.name not in _REAL_DTYPES:
+        raise TypeError(f"unsupported array dtype: {arr.dtype}")
+    return _REAL_DTYPES[arr.dtype.name]
+
+
+def _extra_axis(name: str, size: int, labels: list[Any] | None, unit: str | None) -> dict[str, Any]:
+    entry: dict[str, Any] = {"name": name, "size": int(size)}
+    if labels is not None:
+        if len(labels) != size:
+            raise ValueError(f"labels[{name!r}] has {len(labels)} entries, axis has {size}")
+        entry["labels"] = [str(v) for v in labels]
+    if unit is not None:
+        entry["unit"] = str(unit)
+    return entry
+
+
 def build_meta(
     arr: np.ndarray,
     *,
@@ -170,40 +194,20 @@ def build_meta(
     spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
     origin: tuple[float, float, float] | None = None,
     direction: list[float] | None = None,
-    labels: dict[str, list] | None = None,
+    labels: dict[str, list[Any]] | None = None,
     unit: dict[str, str] | None = None,
-) -> tuple[dict, bool, Any]:
+) -> tuple[dict[str, Any], bool, Any]:
     is_complex = np.iscomplexobj(arr)
-    (x, y, z), extra_pairs = _spatial_and_extra(arr.shape, dims)
+    spatial, extra_pairs = _spatial_and_extra(arr.shape, dims)
+    meta_dtype, _stem, wire_dtype = _dtypes(arr)
 
-    if is_complex:
-        meta_dtype = "complex64" if arr.dtype == np.complex64 else "complex128"
-        wire_dtype = np.float32
-    else:
-        key = arr.dtype.name
-        if key not in _REAL_DTYPES:
-            raise TypeError(f"unsupported array dtype: {arr.dtype}")
-        meta_dtype, _stem, wire_dtype = _REAL_DTYPES[key]
-
-    extra = []
-    labels = labels or {}
-    unit = unit or {}
-    for name, size in extra_pairs:
-        entry: dict = {"name": name, "size": int(size)}
-        if name in labels:
-            if len(labels[name]) != size:
-                raise ValueError(
-                    f"labels[{name!r}] has {len(labels[name])} entries, axis has {size}"
-                )
-            entry["labels"] = [str(v) for v in labels[name]]
-        if name in unit:
-            entry["unit"] = str(unit[name])
-        extra.append(entry)
-
-    meta = {
-        "dims": [int(x), int(y), int(z)],
+    meta: dict[str, Any] = {
+        "dims": [int(n) for n in spatial],
         "spacing": [float(s) for s in spacing],
-        "extra": extra,
+        "extra": [
+            _extra_axis(name, size, (labels or {}).get(name), (unit or {}).get(name))
+            for name, size in extra_pairs
+        ],
         "dtype": meta_dtype,
         "valueRanges": _value_ranges(arr, is_complex),
     }
@@ -219,73 +223,36 @@ def encode(
     *,
     embed: bool | str = "auto",
     exact: bool = False,
-    **meta_kwargs,
+    **meta_kwargs: Any,
 ) -> EncodedVolume:
     """Encode `arr` for the widget. `embed` is 'auto' | True | False | 'preview'.
 
     Inlined samples are packed to uint16 where `pack_uint16` allows it, unless
     `exact` is set. The kernel always serves the array itself.
     """
-    delivers_complex = bool(np.iscomplexobj(arr))
-    if delivers_complex:
-        stem = "complex64"
-    else:
-        if arr.dtype.name not in _REAL_DTYPES:
-            raise TypeError(f"unsupported array dtype: {arr.dtype}")
-        stem = _REAL_DTYPES[arr.dtype.name][1]
-
     if embed == "preview":
-        # Downsample every spatial axis by 2 for the inline copy.
-        # The meta is built from the downsampled array only; a live kernel builds
-        # the full one when the frontend asks for it (`raw_meta`).
-        sl = tuple(slice(None, None, 2) for _ in range(3)) + tuple(
-            slice(None) for _ in range(arr.ndim - 3)
-        )
-        small = np.ascontiguousarray(arr[sl])
-        # Half the voxels at twice the spacing: the volume keeps its physical size.
-        spacing = tuple(2.0 * s for s in meta_kwargs.get("spacing", (1.0, 1.0, 1.0)))
-        prev_meta, is_complex, prev_wire = build_meta(
-            small, **{**meta_kwargs, "spacing": spacing}
-        )
-        raw_bytes, prev_meta, stem, _ = _inline_bytes(
-            small, prev_meta, stem, prev_wire, exact
-        )
-        blob = gzip.compress(raw_bytes, 5)
-        return EncodedVolume(
-            meta=prev_meta,
-            encoding=f"gzip-{stem}",
-            base64=base64.b64encode(blob).decode("ascii"),
-            delivers_complex=delivers_complex,
-            raw=arr,
-            preview=True,
-            raw_meta_args=meta_kwargs,
-        )
+        return _encode_preview(arr, exact, meta_kwargs)
 
     meta, is_complex, wire_dtype = build_meta(arr, **meta_kwargs)
-
+    kernel_only = EncodedVolume(meta, None, None, is_complex, arr)
     if embed is False:
-        return EncodedVolume(meta, None, None, delivers_complex, arr)
+        return kernel_only
 
     # Cheap pre-check: skip the full transposed copy + gzip of a volume that
     # `auto` could never inline anyway.
-    if (
-        embed == "auto"
-        and _wire_nbytes(arr, is_complex, wire_dtype) > EMBED_AUTO_RAW_CEILING
-    ):
-        _warn_not_embedded(_wire_nbytes(arr, is_complex, wire_dtype), "uncompressed")
-        return EncodedVolume(meta, None, None, delivers_complex, arr)
+    raw_nbytes = _wire_nbytes(arr, is_complex, wire_dtype)
+    if embed == "auto" and raw_nbytes > EMBED_AUTO_RAW_CEILING:
+        _warn_not_embedded(raw_nbytes, "uncompressed")
+        return kernel_only
 
-    raw_bytes, inline_meta, stem, packed = _inline_bytes(arr, meta, stem, wire_dtype, exact)
+    raw_bytes, inline_meta, stem, packed = _inline_bytes(arr, meta, wire_dtype, exact)
     blob = gzip.compress(raw_bytes, 5)
-    encoded_len = len(blob)
-
-    if embed == "auto" and encoded_len > EMBED_WARN_BYTES:
-        _warn_not_embedded(encoded_len, "gzip-encoded")
-        return EncodedVolume(meta, None, None, delivers_complex, arr)
-
-    if embed is True and encoded_len > EMBED_WARN_BYTES:
+    if len(blob) > EMBED_WARN_BYTES:
+        if embed == "auto":
+            _warn_not_embedded(len(blob), "gzip-encoded")
+            return kernel_only
         warnings.warn(
-            f"embedding {encoded_len / 1e6:.1f} MB (gzip-encoded) into the notebook; "
+            f"embedding {len(blob) / 1e6:.1f} MB (gzip-encoded) into the notebook; "
             "the file will carry every sample. Use embed='preview' or embed=False "
             "to avoid this.",
             stacklevel=2,
@@ -295,20 +262,42 @@ def encode(
         meta=inline_meta,
         encoding=f"gzip-{stem}",
         base64=base64.b64encode(blob).decode("ascii"),
-        delivers_complex=delivers_complex,
+        delivers_complex=is_complex,
         raw=arr,
         raw_meta_args=meta_kwargs if packed else None,
     )
 
 
+def _encode_preview(arr: np.ndarray, exact: bool, meta_kwargs: dict[str, Any]) -> EncodedVolume:
+    """Every spatial axis at half resolution, inlined; the kernel keeps the full array.
+
+    The meta is built from the downsampled array only; a live kernel builds the
+    full one when the frontend asks for it (`raw_meta`).
+    """
+    small = np.ascontiguousarray(arr[::2, ::2, ::2])
+    # Half the voxels at twice the spacing: the volume keeps its physical size.
+    spacing = tuple(2.0 * s for s in meta_kwargs.get("spacing", (1.0, 1.0, 1.0)))
+    meta, is_complex, wire_dtype = build_meta(small, **{**meta_kwargs, "spacing": spacing})
+    raw_bytes, meta, stem, _ = _inline_bytes(small, meta, wire_dtype, exact)
+    return EncodedVolume(
+        meta=meta,
+        encoding=f"gzip-{stem}",
+        base64=base64.b64encode(gzip.compress(raw_bytes, 5)).decode("ascii"),
+        delivers_complex=is_complex,
+        raw=arr,
+        preview=True,
+        raw_meta_args=meta_kwargs,
+    )
+
+
 def _inline_bytes(
-    arr: np.ndarray, meta: dict, stem: str, wire_dtype, exact: bool
-) -> tuple[bytes, dict, str, bool]:
-    """Samples to inline, the metadata and encoding that go with them, and whether they were packed."""
+    arr: np.ndarray, meta: dict[str, Any], wire_dtype: type[np.generic], exact: bool
+) -> tuple[bytes, dict[str, Any], str, bool]:
+    """Samples to inline, their metadata and encoding, and whether they were packed."""
     is_complex = np.iscomplexobj(arr)
     packed = None if exact or is_complex else pack_uint16(arr)
     if packed is None:
-        return _flatten(arr, is_complex, wire_dtype), meta, stem, False
+        return _flatten(arr, is_complex, wire_dtype), meta, _dtypes(arr)[1], False
     samples, slope, intercept = packed
     meta = {**meta, "dtype": "uint16", "slope": slope, "intercept": intercept}
     return _flatten(samples, False, np.uint16), meta, "uint16", True
@@ -332,10 +321,8 @@ def slab_bytes(
     repr_: str | None = None,
 ) -> bytes:
     """Kernel-mode slab server: one 3D volume (or z-range) at `sel`, F-order bytes."""
-    idx: list[Any] = [slice(None), slice(None), slice(None)]
-    for name in dims:
-        idx.append(int(sel[name]))
-    block = arr[tuple(idx)]  # (X, Y, Z)
+    index: tuple[Any, ...] = (..., *(int(sel[name]) for name in dims))
+    block = arr[index]  # (X, Y, Z)
 
     if z is not None:
         if isinstance(z, (list, tuple)):
@@ -354,6 +341,15 @@ def slab_bytes(
     return np.ravel(np.asarray(block, dtype=np.float32), order="F").tobytes()
 
 
+_PROJECTIONS: dict[str, Callable[[np.ndarray], Any]] = {
+    "magnitude": np.abs,
+    "real": np.real,
+    "imaginary": np.imag,
+    "phase": np.angle,
+    "logMagnitude": lambda block: np.log1p(np.abs(block)),
+}
+
+
 def _project(block: np.ndarray, repr_: str) -> np.ndarray:
     """Complex -> real, one representation.
 
@@ -364,14 +360,6 @@ def _project(block: np.ndarray, repr_: str) -> np.ndarray:
     the server. Any change here belongs in all three — the wire-format tests
     on both sides assert they agree.
     """
-    if repr_ == "real":
-        return block.real
-    if repr_ == "imaginary":
-        return block.imag
-    if repr_ == "magnitude":
-        return np.abs(block)
-    if repr_ == "logMagnitude":
-        return np.log1p(np.abs(block))
-    if repr_ == "phase":
-        return np.angle(block)
-    raise ValueError(f"unknown representation: {repr_}")
+    if repr_ not in _PROJECTIONS:
+        raise ValueError(f"unknown representation: {repr_}")
+    return np.asarray(_PROJECTIONS[repr_](block))

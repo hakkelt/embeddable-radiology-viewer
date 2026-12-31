@@ -1,5 +1,3 @@
-import type { Point3 } from "@cornerstonejs/core/types";
-
 export interface Dims {
 	x: number;
 	y: number;
@@ -11,7 +9,7 @@ export interface Dims {
  * coordinate ramp, so a stride mistake or a wrong slice is visible by eye.
  * `phase` shifts the structure, which is how frames of a 4D series differ.
  */
-export function scalarSlice(
+function scalarSlice(
 	dims: Dims,
 	z: number,
 	phase = 0,
@@ -45,20 +43,3 @@ export function scalarVolume(dims: Dims, phase = 0): Uint16Array {
 	}
 	return out;
 }
-
-/** Interleaved [re, im, re, im, ...] — complex is a dtype, never an axis. */
-export function complexVolume(dims: Dims): Float32Array {
-	const n = dims.x * dims.y * dims.z;
-	const out = new Float32Array(n * 2);
-	const mag = scalarVolume(dims);
-	for (let i = 0; i < n; i++) {
-		const m = mag[i] / 1400;
-		const ph = ((i % dims.x) / dims.x) * 2 * Math.PI - Math.PI;
-		out[2 * i] = m * Math.cos(ph);
-		out[2 * i + 1] = m * Math.sin(ph);
-	}
-	return out;
-}
-
-export const point3 = (d: Dims): Point3 => [d.x, d.y, d.z];
-export const IDENTITY_DIRECTION = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;

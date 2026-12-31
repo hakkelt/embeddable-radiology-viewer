@@ -1,4 +1,4 @@
-import { type LoopMode, type MotionTrack, wrapFrame } from "./tracks";
+import { type LoopMode, type MotionTrack, wrapFrame } from "./tracks.js";
 
 /**
  * The one clock. A single scheduled loop drives whatever {@link MotionTrack}
@@ -118,13 +118,12 @@ export class AnimationDriver {
 		const now = this.clock.now();
 		if (now - this.lastStep >= 1000 / this.cfg.fps) {
 			this.lastStep = now;
-			this.advance();
+			this.advance(this.track.length);
 		}
 		if (this.running) this.handle = this.clock.schedule(() => this.tick());
 	}
 
-	private advance(): void {
-		const len = this.track!.length;
+	private advance(len: number): void {
 		if (len <= 1) {
 			this.emit();
 			return;

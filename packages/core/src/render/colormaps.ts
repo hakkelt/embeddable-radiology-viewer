@@ -1,4 +1,4 @@
-import type { Colormap } from "../model/types";
+import type { Colormap } from "../model/types.js";
 
 /**
  * matplotlib's `twilight` (CC0), sampled at 33 even steps: dark at 0, the same
@@ -16,7 +16,8 @@ export function colormapPoints(colormap: Colormap): number[] {
 	return Array.from({ length: count }, (_, i) => [
 		i / (count - 1),
 		...[0, 2, 4].map(
-			(k) => Number.parseInt(TWILIGHT.slice(i * 6 + k, i * 6 + k + 2), 16) / 255,
+			(k) =>
+				Number.parseInt(TWILIGHT.slice(i * 6 + k, i * 6 + k + 2), 16) / 255,
 		),
 	]).flat();
 }

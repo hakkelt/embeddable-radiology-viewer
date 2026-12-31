@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../support/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
@@ -61,7 +61,10 @@ async function setLockPolicy(
 }
 
 /** The on-canvas divider handle for one cell (the toolbar has no divider control). */
-function dividerHandle(viewer: ViewerHandle, cell: Parameters<ViewerHandle["cell"]>[0] = "axial") {
+function dividerHandle(
+	viewer: ViewerHandle,
+	cell: Parameters<ViewerHandle["cell"]>[0] = "axial",
+) {
 	return viewer.cell(cell).locator('[data-role="divider-handle"]');
 }
 
@@ -125,10 +128,11 @@ test("the divider clamps and is keyboard-operable", async ({ page }) => {
 		const cellId = block
 			.getCells()
 			.find((c: { viewportType: string }) => c.viewportType === "axial").cellId;
-		// biome-ignore lint/suspicious/noExplicitAny: block method by name
 		block.setDividerPosition(cellId, 140);
 	});
-	await expect.poll(() => viewer.dividerPercent("axial")).toBeLessThanOrEqual(100);
+	await expect
+		.poll(() => viewer.dividerPercent("axial"))
+		.toBeLessThanOrEqual(100);
 
 	await handle.focus();
 	await page.keyboard.press("Home");
@@ -264,9 +268,7 @@ test("representation has no lock control and stays synced across the split", asy
 	await expect(viewer.root.locator('[data-link="repr"]')).toHaveCount(0);
 
 	await viewer.toolbar.representationSelect.selectOption("phase");
-	await expect
-		.poll(() => viewer.representation())
-		.toBe("phase");
+	await expect.poll(() => viewer.representation()).toBe("phase");
 	await expect
 		.poll(() =>
 			page.evaluate(

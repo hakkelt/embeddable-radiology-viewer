@@ -1,14 +1,14 @@
-export type { DriverClock, DriverConfig } from "./AnimationDriver";
-export { AnimationDriver } from "./AnimationDriver";
-export type { ApngFrame, ApngOptions } from "./apng";
-export { encodeApng } from "./apng";
+export type { DriverClock, DriverConfig } from "./AnimationDriver.js";
+export { AnimationDriver } from "./AnimationDriver.js";
+export type { ApngFrame, ApngOptions } from "./apng.js";
+export { encodeApng } from "./apng.js";
 export {
 	type CanvasLayer,
 	FrameComposer,
 	type RecordOptions,
 	recordApng,
 	recordWebm,
-} from "./Recorder";
+} from "./Recorder.js";
 export {
 	type AnimationTrack,
 	type AxisTrackOptions,
@@ -22,4 +22,4 @@ export {
 	sliceTrack,
 	splitTrack,
 	wrapFrame,
-} from "./tracks";
+} from "./tracks.js";

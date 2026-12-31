@@ -1,5 +1,5 @@
-import type { Representation, Selection } from "../model/types";
-import { selectionKey } from "../model/types";
+import type { Representation, Selection } from "../model/types.js";
+import { selectionKey } from "../model/types.js";
 
 export interface VolumeCacheKeyParts {
 	volumeId: string;

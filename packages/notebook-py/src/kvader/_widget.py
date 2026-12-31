@@ -7,6 +7,7 @@ it must be one file.
 
 from __future__ import annotations
 
+import json
 import pathlib
 from typing import Any
 
@@ -28,7 +29,9 @@ class KvaderViewer(anywidget.AnyWidget):
     # `view(select=..., repr=...)` seeds it. Also what an exported page reads.
     _state = traitlets.Unicode("").tag(sync=True)
 
-    def __init__(self, config: dict, sides: dict[str, tuple[EncodedVolume, list[str]]]):
+    def __init__(
+        self, config: dict[str, Any], sides: dict[str, tuple[EncodedVolume, list[str]]]
+    ) -> None:
         super().__init__(_config=config)
         self._sides = sides
         self.on_msg(self._handle_msg)
@@ -61,7 +64,7 @@ class KvaderViewer(anywidget.AnyWidget):
         self.send({"_id": reply_id}, buffers=[data])
 
 
-def _side_config(encoded: EncodedVolume) -> dict:
+def _side_config(encoded: EncodedVolume) -> dict[str, Any]:
     return {
         "meta": encoded.meta,
         "deliversComplex": encoded.delivers_complex,
@@ -80,10 +83,8 @@ def _initial_state(
     repr_: str | None,
     fps: int,
     split: int | None,
-    links: dict | None,
+    links: dict[str, Any] | None,
 ) -> str:
-    import json
-
     state: dict[str, Any] = {"version": 1, "layout": layout, "selection": select or {}}
     if repr_ is not None:
         state["representation"] = repr_
@@ -105,15 +106,15 @@ def view(
     spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
     origin: tuple[float, float, float] | None = None,
     direction: list[float] | None = None,
-    labels: dict[str, list] | None = None,
+    labels: dict[str, list[Any]] | None = None,
     unit: dict[str, str] | None = None,
     select: dict[str, int] | None = None,
-    repr: str | None = None,  # noqa: A002 - matches the documented kwarg name
+    repr: str | None = None,
     layout: str = "mpr",
     fps: int = 10,
     compare: np.ndarray | None = None,
     split: int = 50,
-    links: dict | None = None,
+    links: dict[str, Any] | None = None,
     embed: bool | str = "auto",
     exact: bool = False,
 ) -> KvaderViewer:
@@ -130,9 +131,7 @@ def view(
     array = np.asarray(array)
     dims = list(dims) if dims is not None else []
     if array.ndim - 3 != len(dims):
-        raise ValueError(
-            f"array has {array.ndim - 3} axis/axes after (x, y, z) but dims={dims!r}"
-        )
+        raise ValueError(f"array has {array.ndim - 3} axis/axes after (x, y, z) but dims={dims!r}")
 
     meta_kwargs = dict(
         dims=dims,

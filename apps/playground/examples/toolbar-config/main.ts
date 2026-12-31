@@ -1,9 +1,9 @@
 import "@kvader/ui";
 import {
+	type KvaderViewerElement,
 	OUTPUT_SHORTCUTS,
 	PRIMARY_TOOL_SHORTCUTS,
 	type ToolbarGroupName,
-	type KvaderViewerElement,
 } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel } from "../../src/lib/showcase";

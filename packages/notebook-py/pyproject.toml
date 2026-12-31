@@ -9,12 +9,16 @@ description = "Embeddable N-dimensional volume viewer for Jupyter notebooks (any
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "kvader contributors" }]
 dependencies = ["anywidget>=0.9", "numpy>=1.23"]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8",
+    "pytest-cov>=6",
+    "mypy>=1.18",
+    "ruff>=0.14",
     "jupyterlab>=4.2",
     "ipywidgets>=8.1",
     "nbclient>=0.10",
@@ -23,7 +27,9 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/hakkelt/kvader"
+Homepage = "https://hakkelt.github.io/kvader/"
+Repository = "https://github.com/hakkelt/kvader"
+Changelog = "https://github.com/hakkelt/kvader/blob/main/CHANGELOG.md"
 
 [tool.hatch.build]
 artifacts = ["src/kvader/static/widget.js"]
@@ -39,3 +45,10 @@ path = "hatch_build.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[tool.coverage.run]
+source_pkgs = ["kvader"]

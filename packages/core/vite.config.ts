@@ -1,18 +1,18 @@
-import { resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { resolve } from "node:path";
+import { defineConfig } from "vite";
 
 export default defineConfig({
-  build: {
-    lib: {
-      entry: resolve(__dirname, 'src/index.ts'),
-      formats: ['es'],
-      fileName: () => 'index.js',
-    },
-    rollupOptions: {
-      external: [/^@cornerstonejs\//],
-    },
-    outDir: 'dist',
-    emptyOutDir: false,
-    sourcemap: true,
-  },
+	build: {
+		lib: {
+			entry: resolve(__dirname, "src/index.ts"),
+			formats: ["es"],
+			fileName: () => "index.js",
+		},
+		rollupOptions: {
+			external: [/^@cornerstonejs\//],
+		},
+		outDir: "dist",
+		emptyOutDir: false,
+		sourcemap: true,
+	},
 });

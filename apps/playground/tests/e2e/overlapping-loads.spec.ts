@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../support/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
@@ -31,7 +31,6 @@ test("the latest setSource wins over a slower earlier one", async ({
 			el.setSource(source(111, 400)),
 			el.setSource(source(222, 10)),
 		]);
-		// biome-ignore lint/suspicious/noExplicitAny: cornerstone cache reach-in
 		const cs = (window as any).__cornerstone;
 		return {
 			shown: el.currentController?.meta.valueRanges.magnitude?.upper,

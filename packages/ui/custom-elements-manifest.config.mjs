@@ -7,7 +7,18 @@
  */
 export default {
 	globs: ["src/**/*.ts"],
-	exclude: ["src/**/*.test.ts"],
+	exclude: ["src/**/*.test.ts", "src/shims/**"],
 	outdir: ".",
 	litelement: true,
+	plugins: [
+		{
+			// Files are found in the filesystem's order, which differs per machine.
+			name: "sort-modules",
+			packageLinkPhase({ customElementsManifest }) {
+				customElementsManifest.modules.sort((a, b) =>
+					a.path < b.path ? -1 : 1,
+				);
+			},
+		},
+	],
 };
