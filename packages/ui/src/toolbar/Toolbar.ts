@@ -16,25 +16,36 @@ import {
 	REPRESENTATIONS,
 	type Representation,
 	type Selection,
+	type SlicePosition,
+	type VOIRange,
 	type VolumeMeta,
 } from "@kvader/core";
-import { css, html, LitElement } from "lit";
-import { property } from "lit/decorators.js";
-import { planDimensions } from "./axisControls.js";
+import { html, LitElement, nothing, type PropertyValues, svg } from "lit";
+import { property, state } from "lit/decorators.js";
+import { type AxisSelectorSpec, planDimensions } from "./axisControls.js";
 import {
+	type AxisLinkRow,
 	cyclePolicy,
 	planCompare,
 	toggleLockPolicy,
 } from "./compareControls.js";
+import {
+	type IconName,
+	type IconSet,
+	type IconSetName,
+	icon,
+} from "./icons.js";
 import {
 	assignInput,
 	BINDABLE_TOOL_LABELS,
 	BINDABLE_TOOLS,
 	type BindableTool,
 	MOUSE_INPUT_LABELS,
+	MOUSE_INPUTS,
 	toBindingList,
 	toInputMap,
 } from "./mouseBindingsControls.js";
+import { toolbarStyles } from "./styles.js";
 
 export interface LinkChangeDetail {
 	prop: "camera" | "voi" | { axis: string };
@@ -48,26 +59,6 @@ export interface RecordDetail {
 }
 
 export type ExportTrackKind = "axis" | "split" | "slice" | "orbit";
-
-/** Glyph per policy for the three-state per-axis link button. */
-const LINK_GLYPHS: Record<LinkPolicy, string> = {
-	linked: "🔗",
-	offset: "↔",
-	free: "⊘",
-};
-
-/** Button glyphs for the one primary-tool radio set (Manipulation + Measure). */
-const TOOL_GLYPHS: Record<PrimaryToolId, string> = {
-	pan: "✥",
-	zoom: "🔍",
-	wwwc: "◐",
-	scroll: "⇕",
-	length: "📏",
-	angle: "∠",
-	"rect-roi": "▭",
-	"ellipse-roi": "⬭",
-	probe: "✛",
-};
 
 /** Single-key shortcut for each primary-tool button (every control carries one). */
 export const PRIMARY_TOOL_SHORTCUTS: Record<PrimaryToolId, string> = {
@@ -116,135 +107,153 @@ export interface ComparisonSelectionDetail {
 	value: number;
 }
 
+export interface SliceChangeDetail {
+	cellId: string;
+	index: number;
+}
+
+export type ToolbarPosition = "top" | "left" | "floating";
+export type ToolbarShape = "square" | "rounded" | "round";
+/** `"auto"` is light or dark with the `color-scheme` of the page. */
+export type ToolbarThemeName = "auto" | "light" | "graphite" | "teal" | "stone";
+
+/** Your own colours, as any CSS colours. */
+export interface ToolbarTheme {
+	/** The theme that missing colours come from. Default: `"auto"`. */
+	base?: ToolbarThemeName;
+	/** The bar and the strip below the images. */
+	bar?: string;
+	/** Menus and panels. */
+	panel?: string;
+	/** Borders, and the background of a button under the pointer. */
+	line?: string;
+	text?: string;
+	/** Less important text. */
+	textDim?: string;
+	/** The active tool, slider handles and the focus outline. */
+	accent?: string;
+	/** Text and icons on top of `accent`. */
+	onAccent?: string;
+}
+
+const THEME_PROPERTIES = {
+	bar: "--kvader-bar",
+	panel: "--kvader-panel",
+	line: "--kvader-line",
+	text: "--kvader-text",
+	textDim: "--kvader-text-dim",
+	accent: "--kvader-accent",
+	onAccent: "--kvader-on-accent",
+} as const satisfies Partial<Record<keyof ToolbarTheme, string>>;
+
+/** A slice view, and where it lies on the stage in percent. */
+export interface SliceView extends SlicePosition {
+	box: { left: number; top: number; width: number; height: number };
+}
+
+const REPRESENTATION_NAMES: Record<
+	Representation,
+	{ symbol: string; label: string }
+> = {
+	magnitude: { symbol: "|z|", label: "Magnitude" },
+	real: { symbol: "Re", label: "Real" },
+	imaginary: { symbol: "Im", label: "Imaginary" },
+	phase: { symbol: "φ", label: "Phase" },
+	logMagnitude: { symbol: "log|z|", label: "Log magnitude" },
+};
+
+const TRACK_LABELS: Record<ExportTrackKind, string> = {
+	axis: "Time",
+	split: "Divider",
+	slice: "Slices",
+	orbit: "3D orbit",
+};
+
+const POLICY_HINTS: Record<LinkPolicy, string> = {
+	linked: "same position",
+	offset: "constant difference",
+	free: "independent",
+};
+
+/** What the bar gives up, one step at a time, until it fits. */
+const Fit = {
+	full: 0,
+	/** Icons without text. */
+	noText: 1,
+	/** The number fields of the dimensions share one button. */
+	oneAxisMenu: 2,
+	/** The mouse tools share one button. */
+	oneTool: 3,
+	/** Only the most used controls stay; the rest move into "More". */
+	essentials: 4,
+} as const;
+
+/** Properties that change how much room the bar needs. */
+const SIZING: (keyof VolumeToolbar)[] = [
+	"meta",
+	"representation",
+	"layout",
+	"layouts",
+	"has3d",
+	"comparisonMeta",
+	"extra",
+	"groupFilter",
+	"position",
+	"icons",
+];
+
+type MenuId =
+	| "layout"
+	| "tools"
+	| "measure"
+	| "signal"
+	| "compare"
+	| "3d"
+	| "export"
+	| "more"
+	| "axes";
+
+interface MenuItem {
+	label: string;
+	/** An icon, or the mathematical sign that stands for the item. */
+	icon?: IconName;
+	symbol?: string;
+	key?: string;
+	/** Undefined for a plain action. */
+	checked?: boolean;
+	tool?: PrimaryToolId;
+	role?: string;
+	value?: string;
+	pick: () => void;
+}
+
+/** Up to four significant digits, without trailing zeros. */
+const short = (value: number): string =>
+	Math.abs(value) >= 1000
+		? String(Math.round(value))
+		: String(Number(value.toPrecision(4)));
+
+const clamp = (value: number, low: number, high: number): number =>
+	Math.max(low, Math.min(high, value));
+
+/** What a position stands for, such as "20 ms"; empty when the data does not say. */
+function positionLabel(axis: AxisSelectorSpec, index: number): string {
+	const label = axis.labels?.[index];
+	if (label === undefined) return "";
+	return axis.unit ? `${label} ${axis.unit}` : String(label);
+}
+
+const read = (e: Event): string =>
+	(e.target as HTMLInputElement | HTMLSelectElement).value;
+
 /**
- * The floating toolbar. Its groups follow the data: Signal (representation)
- * is hidden when the volume is real, Dimensions is generated from
- * `meta.extra`, and Playback is armed by a `time` axis.
- *
- * `extra: []` — the common, zero-config case — renders none of Signal,
- * Dimensions or Playback: no empty containers, no disabled controls. See
- * `./axisControls.ts` for the decision logic and its unit tests.
+ * The controls around the images: the bar, the sliders of the extra dimensions
+ * below, and the slice sliders and values on top of the images. What is shown
+ * follows the data: no representation menu for a real volume, no player without
+ * a `time` axis, no empty or disabled groups.
  */
 export class VolumeToolbar extends LitElement {
-	static styles = css`
-    :host {
-      position: absolute;
-      left: 50%;
-      bottom: 12px;
-      z-index: 10;
-      transform: translateX(-50%);
-      transition: opacity 120ms ease;
-      display: flex;
-      flex-direction: row;
-      align-items: center;
-      gap: 10px;
-      padding: 6px 10px;
-      border-radius: 10px;
-      background: color-mix(in srgb, canvas 78%, transparent);
-      backdrop-filter: blur(6px);
-      color: canvastext;
-      font: 12px system-ui, sans-serif;
-      max-width: calc(100% - 24px);
-      overflow-x: auto;
-      box-sizing: border-box;
-    }
-    /* Floats over the top or the bottom of the block. */
-    :host([position='top']) {
-      bottom: auto;
-      top: 12px;
-    }
-    /* Reduced-opacity resting state until pointer or keyboard focus enters. */
-    :host([auto-hide]) {
-      opacity: 0.32;
-    }
-    :host([auto-hide]:hover),
-    :host([auto-hide]:focus-within) {
-      opacity: 1;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      :host {
-        transition: none;
-      }
-    }
-    .group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding-right: 10px;
-      border-right: 1px solid color-mix(in srgb, canvastext 20%, transparent);
-      white-space: nowrap;
-    }
-    .group:last-child {
-      border-right: none;
-      padding-right: 0;
-    }
-    label {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-    input[type='number'] {
-      width: 3.5em;
-    }
-    select {
-      font: inherit;
-    }
-    .subgroup {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    /* Many named axes collapse into a popover so the later groups
-       stay on screen. The panel is absolutely positioned so an open popover
-       never widens the bar. */
-    .dim-popover {
-      position: relative;
-    }
-    .dim-popover > summary {
-      list-style: none;
-      cursor: pointer;
-      user-select: none;
-    }
-    .dim-popover > summary::-webkit-details-marker {
-      display: none;
-    }
-    .dim-popover[open] > summary {
-      font-weight: 700;
-    }
-    .dim-panel {
-      position: absolute;
-      bottom: calc(100% + 8px);
-      left: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: color-mix(in srgb, canvas 92%, transparent);
-      backdrop-filter: blur(6px);
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
-      z-index: 1;
-    }
-    :host([position='top']) .dim-panel {
-      bottom: auto;
-      top: calc(100% + 8px);
-    }
-    button {
-      font: inherit;
-      cursor: pointer;
-    }
-    button[aria-pressed='true'] {
-      font-weight: 700;
-      outline: 1px solid currentColor;
-    }
-    /* Every control carries a visible focus state. */
-    button:focus-visible,
-    select:focus-visible,
-    input:focus-visible {
-      outline: 2px solid Highlight;
-      outline-offset: 1px;
-    }
-  `;
+	static styles = toolbarStyles;
 
 	@property({ attribute: false }) meta: VolumeMeta | undefined;
 	@property({ attribute: false }) selection: Selection = {};
@@ -252,13 +261,10 @@ export class VolumeToolbar extends LitElement {
 	@property({ type: Boolean }) playing = false;
 	/** Set by the element during playback when the shown frame's slices are not yet resident. */
 	@property({ type: Boolean }) buffering = false;
-
-	// ─── Mouse bindings (menu + legend) ─────────────────────────────────────
 	@property({ attribute: false }) mouseBindings: MouseToolBinding[] = [];
-
-	// ─── Single-layout slice index ──────────────────────────────────────────
-	@property({ type: Number }) sliceIndex = 0;
-	@property({ type: Number }) sliceCount = 1;
+	@property({ attribute: false }) slices: SliceView[] = [];
+	/** The window of the primary side. */
+	@property({ attribute: false }) voi: VOIRange | undefined;
 
 	// ─── Motion / export ────────────────────────────────────────
 	@property({ type: Number }) fps = 10;
@@ -277,16 +283,20 @@ export class VolumeToolbar extends LitElement {
 		orbit?: boolean;
 		slice?: boolean;
 	} = {};
-	/** Comparison-side selection, for the dual time sliders under a split. */
+	/** Comparison-side selection, for the second slider of an axis under a split. */
 	@property({ attribute: false }) comparisonSelection: Selection = {};
 
-	// ─── Host-facing configuration (`toolbar: {...}`) ─────────────
-	/** `'top'` or `'bottom'` — where the bar floats. Reflected for the CSS. */
-	@property({ type: String, reflect: true }) position: "top" | "bottom" =
-		"bottom";
-	/** Resting reduced-opacity state until the pointer or focus enters. Reflected for the CSS. */
+	// ─── Host-facing configuration (`configureToolbar`) ─────────
+	@property({ reflect: true }) position: ToolbarPosition = "top";
+	@property({ attribute: false }) theme: ToolbarThemeName | ToolbarTheme =
+		"auto";
+	@property({ reflect: true }) shape: ToolbarShape = "rounded";
+	@property({ attribute: false }) icons: IconSetName | IconSet = "lucide";
+	/** A floating bar fades until the pointer or the focus enters it. */
 	@property({ type: Boolean, reflect: true, attribute: "auto-hide" })
 	autoHide = false;
+	/** Window values, slice numbers and orientation letters on the images. */
+	@property({ attribute: false }) imageText = true;
 	/**
 	 * Allow-list of groups the host permits. `null` means every group; otherwise
 	 * a group is rendered only when it is in the set *and* its data condition
@@ -306,7 +316,7 @@ export class VolumeToolbar extends LitElement {
 	/** Layout presets the host permits. One entry hides the Layout menu entirely. */
 	@property({ attribute: false }) layouts: LayoutPreset[] = [...LAYOUT_PRESETS];
 	@property({ attribute: false }) layout: LayoutPreset = "single";
-	/** Which tool owns the primary mouse button — one radio set across two groups. */
+	/** Which tool owns the primary mouse button. */
 	@property({ attribute: false }) primaryTool: PrimaryToolId = "wwwc";
 	/** Set by the element: true when the current layout contains a 3D cell. */
 	@property({ type: Boolean }) has3d = false;
@@ -325,13 +335,65 @@ export class VolumeToolbar extends LitElement {
 	@property({ attribute: false }) links: Links | undefined;
 	@property({ type: Boolean }) compareActive = false;
 
-	/**
-	 * Axis names whose Dimensions input currently holds a rejected value. An
-	 * out-of-range index is not silently clamped — the control reports it via
-	 * `aria-invalid` and the selection is left untouched until the user fixes
-	 * the input.
-	 */
-	@property({ attribute: false }) invalidAxes: Set<string> = new Set();
+	// ─── Own state ───────────────────────────────────────────────
+	@state() private fit: number = Fit.full;
+	@state() private openMenu: MenuId | null = null;
+	private sizeObserver: ResizeObserver | null = null;
+
+	connectedCallback(): void {
+		super.connectedCallback();
+		this.sizeObserver = new ResizeObserver(() => {
+			this.fit = Fit.full;
+		});
+		// This element has no box of its own; the one around it has.
+		if (this.parentElement) this.sizeObserver.observe(this.parentElement);
+		window.addEventListener("scroll", this.placeOpenPanel, true);
+		window.addEventListener("resize", this.placeOpenPanel);
+	}
+
+	disconnectedCallback(): void {
+		super.disconnectedCallback();
+		this.sizeObserver?.disconnect();
+		window.removeEventListener("scroll", this.placeOpenPanel, true);
+		window.removeEventListener("resize", this.placeOpenPanel);
+	}
+
+	protected willUpdate(changed: PropertyValues): void {
+		if (SIZING.some((name) => changed.has(name))) this.fit = Fit.full;
+		if (changed.has("theme")) this.applyTheme();
+	}
+
+	private applyTheme(): void {
+		const { theme } = this;
+		const own: ToolbarTheme =
+			typeof theme === "string" ? { base: theme } : theme;
+		this.setAttribute("theme", own.base ?? "auto");
+		for (const [key, name] of Object.entries(THEME_PROPERTIES)) {
+			const color = own[key as keyof typeof THEME_PROPERTIES];
+			if (color) this.style.setProperty(name, color);
+			else this.style.removeProperty(name);
+		}
+	}
+
+	protected updated(): void {
+		const bar = this.renderRoot.querySelector<HTMLElement>(".bar");
+		if (!bar) return;
+		const tooLong =
+			this.position === "left"
+				? bar.scrollHeight > bar.clientHeight + 1
+				: bar.scrollWidth > bar.clientWidth + 1;
+		if (tooLong && this.fit < Fit.essentials) this.fit++;
+		// One stop for the Tab key; the arrow keys move within the bar.
+		const buttons = this.barButtons();
+		const current = buttons.find((b) => b.tabIndex === 0) ?? buttons[0];
+		for (const b of buttons) b.tabIndex = b === current ? 0 : -1;
+	}
+
+	private barButtons(): HTMLButtonElement[] {
+		return [
+			...this.renderRoot.querySelectorAll<HTMLButtonElement>(".bar .button"),
+		].filter((b) => !b.disabled && !b.closest(".panel"));
+	}
 
 	/**
 	 * Every control on the bar reports through this one dispatcher: same
@@ -420,373 +482,1112 @@ export class VolumeToolbar extends LitElement {
 	}
 
 	render() {
-		if (!this.meta) {
-			this.style.display = "none";
-			return html``;
-		}
-		// Layout, Manipulation, Measure and Output are unconditional — they
-		// operate on any volume. The *data-driven* groups (Signal, Dimensions,
-		// Playback, Compare) are what a zero-config volume renders none of: no
-		// empty pill, no disabled controls. That distinction is the zero-config
-		// guarantee, and it is asserted by the e2e suite.
-		this.style.display = "";
-		const { selectors, player } = planDimensions(this.meta);
-		const group = (
+		if (!this.meta) return nothing;
+		return html`
+      <div
+        class="bar"
+        data-role="bar"
+        role="toolbar"
+        aria-label="Viewer tools"
+        aria-orientation=${this.position === "left" ? "vertical" : "horizontal"}
+        @keydown=${this.onBarKeydown}
+      >
+        ${this.renderBar(this.meta)}
+      </div>
+      ${this.slices.map((s, i) => this.renderSlice(s, i === 0))}
+      ${this.renderStrip(this.meta)}
+    `;
+	}
+
+	private renderBar(meta: VolumeMeta) {
+		const roomy = this.fit < Fit.essentials;
+		const { selectors } = planDimensions(meta);
+		const show = (
 			name: ToolbarGroupName,
 			applies: boolean,
 			draw: () => unknown,
-		): unknown => (applies && this.allow(name) ? draw() : "");
-
+		): unknown =>
+			applies && this.allow(name)
+				? html`<div class="group" data-group=${name}>${draw()}</div>`
+				: nothing;
 		return html`
-      ${group("layout", this.layouts.length > 1, () => this.renderLayoutGroup())}
-      ${group("bindings", true, () => this.renderBindingsGroup())}
-      ${group("manipulation", true, () => this.renderManipulationGroup())}
-      ${group("measure", true, () => this.renderMeasureGroup())}
-      ${group("signal", isComplexDtype(this.meta.dtype), () => this.renderSignalGroup())}
-      ${group("dimensions", this.layout === "single" && this.sliceCount > 1, () => this.renderSliceGroup())}
-      ${group("dimensions", selectors.length > 0, () => this.renderDimensionsGroup(selectors))}
-      ${player ? group("playback", true, () => this.renderPlaybackGroup(player)) : ""}
-      ${group("compare", !!this.comparisonMeta, () => this.renderCompareGroup())}
-      ${group("3d", this.has3d, () => this.render3dGroup())}
-      ${group("output", true, () => this.renderOutputGroup(this.availableTrackKinds().length > 0))}
-      ${group("extra", this.extra.length > 0, () => this.renderExtraGroup())}
+      ${show("layout", this.layouts.length > 1, () => this.renderLayoutMenu())}
+      ${show("manipulation", true, () => this.renderManipulation())}
+      ${show("measure", true, () => this.renderMeasureMenu())}
+      ${show("signal", isComplexDtype(meta.dtype), () => this.renderSignalMenu())}
+      ${show("dimensions", selectors.length > 0, () => this.renderAxes(selectors))}
+      ${roomy ? this.renderOptionalMenus(show) : nothing}
+      <span class="spacer"></span>
+      ${roomy ? show("extra", this.extra.length > 0, () => this.renderExtra()) : nothing}
+      ${show("output", true, () => html`${roomy ? this.renderReset() : nothing}${this.renderExportMenu()}`)}
+      ${this.hasMore(roomy) ? this.renderMoreMenu(roomy) : nothing}
     `;
 	}
 
-	/** Single button + popover: doubles as a legend (title lists the current mapping) and a reassignment menu. */
-	private renderBindingsGroup() {
-		const map = toInputMap(this.mouseBindings);
-		const inputs: MouseInput[] = ["left", "middle", "right", "wheel"];
-		const legend = inputs
-			.map((i) => `${MOUSE_INPUT_LABELS[i]}: ${BINDABLE_TOOL_LABELS[map[i]]}`)
-			.join(" · ");
+	private renderOptionalMenus(
+		show: (
+			name: ToolbarGroupName,
+			applies: boolean,
+			draw: () => unknown,
+		) => unknown,
+	) {
 		return html`
-      <div class="group" data-group="bindings">
-        <details class="dim-popover" data-role="bindings-menu">
-          <summary aria-label="Mouse bindings" title=${legend}>🖱️</summary>
-          <div class="dim-panel" role="group" aria-label="Mouse bindings">
-            ${inputs.map(
-							(input) => html`
-              <label data-input=${input}>
-                <span>${MOUSE_INPUT_LABELS[input]}</span>
-                <select
-                  aria-label=${`${MOUSE_INPUT_LABELS[input]} tool`}
-                  .value=${map[input]}
-                  @change=${(e: Event) => {
-										const toolName = (e.target as HTMLSelectElement)
-											.value as BindableTool;
-										const next = assignInput(map, input, toolName);
-										this.emitBindingChange(toBindingList(next));
-									}}
-                >
-                  ${BINDABLE_TOOLS.map(
-										(t) =>
-											html`<option value=${t} ?selected=${map[input] === t}>${BINDABLE_TOOL_LABELS[t]}</option>`,
-									)}
-                </select>
-              </label>
-            `,
-						)}
-          </div>
-        </details>
-      </div>
+      ${show("compare", !!this.comparisonMeta, () =>
+				this.renderMenu({
+					id: "compare",
+					icon: "compare",
+					label: "Compare",
+					text: "Compare",
+					pressed: this.compareActive,
+					content: this.renderCompareSection(),
+				}),
+			)}
+      ${show("3d", this.has3d, () =>
+				this.renderMenu({
+					id: "3d",
+					icon: "cube",
+					label: "3D display",
+					text: "3D",
+					content: this.render3dSection(),
+				}),
+			)}
     `;
 	}
 
-	/** Single-layout slice index — an input field alongside the extra-dimension selectors. */
-	private renderSliceGroup() {
-		return html`
-      <div class="group" data-group="slice">
-        <label title="Slice index" data-axis="slice">
-          <span>slice</span>
-          <input
-            type="number"
-            data-role="slice-index"
-            aria-label="Slice index"
-            min="0"
-            max=${this.sliceCount - 1}
-            .value=${String(this.sliceIndex)}
-            @change=${(e: Event) => {
-							const raw = Number((e.target as HTMLInputElement).value);
-							if (
-								Number.isInteger(raw) &&
-								raw >= 0 &&
-								raw <= this.sliceCount - 1
-							)
-								this.emit<number>("kvader-slice-change", raw);
-						}}
-          />
-          <span>/ ${this.sliceCount - 1}</span>
-        </label>
-      </div>
-    `;
+	// ─── Buttons and menus ───────────────────────────────────────
+
+	private icon(name: IconName, size?: number) {
+		return icon(this.icons, name, size);
 	}
 
-	private renderLayoutGroup() {
-		return html`
-      <div class="group" data-group="layout">
-        <select
-          aria-label="Layout"
-          data-role="layout"
-          .value=${this.layout}
-          @change=${(e: Event) =>
-						this.emit<LayoutPreset>(
-							"kvader-layout-change",
-							(e.target as HTMLSelectElement).value as LayoutPreset,
-						)}
-        >
-          ${this.layouts.map(
-						(l) =>
-							html`<option value=${l} ?selected=${l === this.layout}>${LAYOUT_PRESET_LABELS[l]}</option>`,
-					)}
-        </select>
-      </div>
-    `;
-	}
-
-	/** Exclusive: one active primary-button tool across Manipulation *and* Measure. */
-	private renderToolButton(id: PrimaryToolId, glyph: string) {
-		const active = this.primaryTool === id;
+	/**
+	 * A button that opens a panel: a list of `items` (an ARIA menu) or any other
+	 * `content` (a dialog). The browser's popover does the rest: it is drawn
+	 * above everything, and closes on Escape or a click elsewhere.
+	 */
+	private renderMenu(menu: {
+		id: MenuId;
+		icon?: IconName;
+		symbol?: string;
+		label: string;
+		/** Shown beside the icon while there is room. */
+		text?: string;
+		pressed?: boolean;
+		items?: MenuItem[];
+		content?: unknown;
+	}) {
+		const { id, label, items } = menu;
+		const open = this.openMenu === id;
+		const text = this.fit === Fit.full && this.position !== "left" && menu.text;
 		return html`
       <button
-        data-tool=${id}
-        aria-pressed=${active}
-        aria-label=${PRIMARY_TOOL_LABELS[id]}
-        aria-keyshortcuts=${PRIMARY_TOOL_SHORTCUTS[id]}
-        title=${`${PRIMARY_TOOL_LABELS[id]} (${PRIMARY_TOOL_SHORTCUTS[id]})`}
-        @click=${() => this.emit<PrimaryToolId>("kvader-tool-change", id)}
+        type="button"
+        class="button ${this.position === "left" ? "" : "wide"}"
+        data-menu=${id}
+        popovertarget=${`menu-${id}`}
+        aria-haspopup=${items ? "menu" : "dialog"}
+        aria-expanded=${open}
+        aria-label=${label}
+        aria-pressed=${menu.pressed ?? nothing}
+        title=${label}
+        ?data-open=${open}
       >
-        ${glyph}
+        ${menu.symbol ? html`<span class="symbol">${menu.symbol}</span>` : nothing}
+        ${menu.icon ? this.icon(menu.icon) : nothing}
+        ${text ? html`<span>${text}</span>` : nothing}
+        ${this.position === "left" || this.fit >= Fit.oneTool ? nothing : this.icon("down", 12)}
+      </button>
+      <div
+        popover
+        class="panel"
+        id=${`menu-${id}`}
+        data-role=${`${id}-menu`}
+        role=${items ? "menu" : "dialog"}
+        aria-label=${label}
+        @beforetoggle=${(e: ToggleEvent) => {
+					const panel = e.currentTarget as HTMLElement;
+					if (e.newState !== "open") {
+						this.returnFocus(panel);
+						return;
+					}
+					// Open, and still not painted, by the next frame.
+					requestAnimationFrame(() => {
+						this.placePanel(panel);
+						panel
+							.querySelector<HTMLElement>(
+								'[aria-checked="true"], [role="menuitem"]',
+							)
+							?.focus();
+					});
+				}}
+        @toggle=${(e: ToggleEvent) => {
+					if (e.newState === "open") this.openMenu = id;
+					else if (this.openMenu === id) this.openMenu = null;
+				}}
+        @keydown=${items ? this.onMenuKeydown : nothing}
+      >
+        ${items ? items.map((item) => this.renderItem(item)) : menu.content}
+      </div>
+    `;
+	}
+
+	private renderItem(item: MenuItem) {
+		const radio = item.checked !== undefined;
+		return html`
+      <button
+        type="button"
+        class="item"
+        role=${radio ? "menuitemradio" : "menuitem"}
+        tabindex="-1"
+        aria-checked=${item.checked ?? nothing}
+        aria-keyshortcuts=${item.key ?? nothing}
+        data-tool=${item.tool ?? nothing}
+        data-role=${item.role ?? nothing}
+        data-value=${item.value ?? nothing}
+        @click=${() => {
+					this.closeMenu();
+					item.pick();
+				}}
+      >
+        ${item.symbol ? html`<span class="symbol" aria-hidden="true">${item.symbol}</span>` : nothing}
+        ${item.icon ? this.icon(item.icon) : nothing}
+        <span class="name">${item.label}</span>
+        ${item.key ? html`<kbd aria-hidden="true">${item.key}</kbd>` : nothing}
+        ${radio ? html`<span class="mark">${item.checked ? this.icon("check", 16) : nothing}</span>` : nothing}
       </button>
     `;
 	}
 
-	private renderManipulationGroup() {
-		return html`
-      <div class="group" data-group="manipulation" role="radiogroup" aria-label="Manipulation">
-        ${MANIPULATION_TOOL_IDS.map((id: PrimaryToolId) => this.renderToolButton(id, TOOL_GLYPHS[id]))}
-      </div>
-    `;
+	private readonly closeMenu = (): void => {
+		this.renderRoot
+			.querySelector<HTMLElement>(".panel:popover-open")
+			?.hidePopover();
+	};
+
+	/** The focus goes back to the button, not lost with the closing panel. */
+	private returnFocus(panel: HTMLElement): void {
+		if (!panel.contains(this.shadowRoot?.activeElement ?? null)) return;
+		this.renderRoot
+			.querySelector<HTMLElement>(`[popovertarget="${panel.id}"]`)
+			?.focus();
 	}
 
-	private renderMeasureGroup() {
-		return html`
-      <div class="group" data-group="measure" aria-label="Measure">
-        ${MEASURE_TOOL_IDS.map((id: PrimaryToolId) => this.renderToolButton(id, TOOL_GLYPHS[id]))}
-        <button
-          data-role="clear-measurements"
-          title="Clear measurements (session-only; nothing is persisted)"
-          aria-label="Clear measurements"
-          @click=${() => this.emit<void>("kvader-clear-measurements", undefined)}
-        >
-          ␡
-        </button>
-      </div>
-    `;
+	private readonly placeOpenPanel = (): void => {
+		const panel = this.renderRoot.querySelector<HTMLElement>(
+			".panel:popover-open",
+		);
+		if (panel) this.placePanel(panel);
+	};
+
+	/** Beside its button, on the side with room, and never outside the window. */
+	private placePanel(panel: HTMLElement): void {
+		const button = this.renderRoot.querySelector(
+			`[popovertarget="${panel.id}"]`,
+		);
+		if (!button || !panel.matches(":popover-open")) return;
+		const b = button.getBoundingClientRect();
+		const p = panel.getBoundingClientRect();
+		const beside = this.position === "left";
+		const below = beside ? b.top : b.bottom + 6;
+		const top =
+			below + p.height + 8 > window.innerHeight && !beside
+				? b.top - 6 - p.height
+				: below;
+		const left = beside ? b.right + 10 : b.left;
+		panel.style.top = `${clamp(top, 8, Math.max(8, window.innerHeight - p.height - 8))}px`;
+		panel.style.left = `${clamp(left, 8, Math.max(8, window.innerWidth - p.width - 8))}px`;
 	}
 
-	/** log10-scaled position for the alpha slider: p in [-2, log10(2)] maps to opacity in [0.01, 2]. */
-	private static readonly ALPHA_LOG_MIN = -2;
-	private static readonly ALPHA_LOG_MAX = Math.log10(2);
-
-	private render3dGroup() {
-		const logPos = Math.log10(Math.max(0.01, this.opacity3d));
-		return html`
-      <div class="group" data-group="3d">
-        <details class="dim-popover" data-role="3d-menu">
-          <summary aria-label="3D display settings" title="3D display settings">🧊</summary>
-          <div class="dim-panel" role="group" aria-label="3D display settings">
-            <label>
-              <span>Preset</span>
-              <select
-                aria-label="3D preset"
-                data-role="preset"
-                .value=${this.preset3d ?? ""}
-                @change=${(e: Event) =>
-									this.emit<string>(
-										"kvader-preset-change",
-										(e.target as HTMLSelectElement).value,
-									)}
-              >
-                ${this.preset3d === null ? html`<option value="" selected>Automatic</option>` : ""}
-                ${this.presets3d.map(
-									(p) =>
-										html`<option value=${p} ?selected=${p === this.preset3d}>${p}</option>`,
-								)}
-              </select>
-            </label>
-            <label title="Opacity of the preset's transfer function (log scale)">
-              <span>α</span>
-              <input
-                type="range"
-                aria-label="3D opacity"
-                data-role="opacity"
-                min=${VolumeToolbar.ALPHA_LOG_MIN}
-                max=${VolumeToolbar.ALPHA_LOG_MAX}
-                step="0.01"
-                .value=${String(logPos)}
-                @input=${(e: Event) =>
-									this.emit<number>(
-										"kvader-opacity-change",
-										10 ** Number((e.target as HTMLInputElement).value),
-									)}
-              />
-              <span>${this.opacity3d.toFixed(2)}</span>
-            </label>
-            ${this.renderOpacityGraph()}
-          </div>
-        </details>
-      </div>
-    `;
+	/** Move the focus along `buttons` with the arrow keys, Home and End. */
+	private moveFocus(buttons: HTMLElement[], e: KeyboardEvent): void {
+		const at = buttons.indexOf(e.target as HTMLElement);
+		if (at < 0) return;
+		const last = buttons.length - 1;
+		const to = {
+			ArrowRight: at === last ? 0 : at + 1,
+			ArrowDown: at === last ? 0 : at + 1,
+			ArrowLeft: at === 0 ? last : at - 1,
+			ArrowUp: at === 0 ? last : at - 1,
+			Home: 0,
+			End: last,
+		}[e.key];
+		if (to === undefined) return;
+		e.preventDefault();
+		buttons[to]?.focus();
 	}
 
-	private draggingPointIndex: number | null = null;
+	private onBarKeydown(e: KeyboardEvent): void {
+		const buttons = this.barButtons();
+		this.moveFocus(buttons, e);
+		const focused = this.shadowRoot?.activeElement;
+		if (!buttons.includes(focused as HTMLButtonElement)) return;
+		for (const b of buttons) b.tabIndex = b === focused ? 0 : -1;
+	}
 
-	/**
-	 * The draggable opacity transfer *graph*. A small SVG whose
-	 * control points map to `opacityCurve3d`; dragging one emits
-	 * `kvader-opacity-curve-change` with the whole point list. Endpoints keep their
-	 * x (0 and 1); interior points move freely and stay x-sorted.
-	 */
-	private renderOpacityGraph() {
-		const W = 140;
-		const H = 48;
-		const M = 7; // inset so endpoint handles sit fully inside the box
-		const pts = this.opacityCurve3d;
-		const px = (x: number) => M + x * (W - 2 * M);
-		const py = (y: number) => H - M - y * (H - 2 * M);
-		const invX = (cx: number) => (cx - M) / (W - 2 * M);
-		const invY = (cy: number) => (H - M - cy) / (H - 2 * M);
-		const poly = pts.map(([x, y]) => `${px(x)},${py(y)}`).join(" ");
+	private onMenuKeydown(e: KeyboardEvent): void {
+		const menu = e.currentTarget as HTMLElement;
+		this.moveFocus([...menu.querySelectorAll<HTMLElement>(".item")], e);
+	}
 
-		const apply = (clientX: number, clientY: number) => {
-			const i = this.draggingPointIndex;
-			if (i === null) return;
-			const svg = this.renderRoot.querySelector<SVGSVGElement>(
-				'[data-role="opacity-graph"]',
-			);
-			if (!svg) return;
-			const r = svg.getBoundingClientRect();
-			const sx = ((clientX - r.left) / r.width) * W;
-			const sy = ((clientY - r.top) / r.height) * H;
-			const nx = Math.max(0, Math.min(1, invX(sx)));
-			const ny = Math.max(0, Math.min(1, invY(sy)));
-			const next = this.opacityCurve3d.map(
-				(p) => [p[0], p[1]] as [number, number],
-			);
-			const isEnd = i === 0 || i === next.length - 1;
-			next[i] = [isEnd ? next[i][0] : nx, ny];
-			next.sort((a, b) => a[0] - b[0]);
-			this.opacityCurve3d = next;
-			this.emit<[number, number][]>("kvader-opacity-curve-change", next);
+	// ─── The bar ─────────────────────────────────────────────────
+
+	private renderLayoutMenu() {
+		return this.renderMenu({
+			id: "layout",
+			icon: "layout",
+			label: `Layout: ${LAYOUT_PRESET_LABELS[this.layout]}`,
+			text: LAYOUT_PRESET_LABELS[this.layout],
+			items: this.layouts.map((l) => ({
+				label: LAYOUT_PRESET_LABELS[l],
+				checked: l === this.layout,
+				value: l,
+				pick: () => this.emit<LayoutPreset>("kvader-layout-change", l),
+			})),
+		});
+	}
+
+	private toolItem(id: PrimaryToolId): MenuItem {
+		return {
+			label: PRIMARY_TOOL_LABELS[id],
+			icon: id,
+			key: PRIMARY_TOOL_SHORTCUTS[id],
+			checked: this.primaryTool === id,
+			tool: id,
+			pick: () => this.emit<PrimaryToolId>("kvader-tool-change", id),
 		};
+	}
 
+	private renderManipulation() {
+		const ids: readonly PrimaryToolId[] = MANIPULATION_TOOL_IDS;
+		if (this.fit >= Fit.oneTool) {
+			const active = ids.find((id) => id === this.primaryTool);
+			return this.renderMenu({
+				id: "tools",
+				icon: active ?? "wwwc",
+				label: active ? `Mouse: ${PRIMARY_TOOL_LABELS[active]}` : "Mouse",
+				pressed: !!active,
+				items: ids.map((id) => this.toolItem(id)),
+			});
+		}
+		return ids.map((id) => {
+			const key = PRIMARY_TOOL_SHORTCUTS[id];
+			return this.renderButton({
+				icon: id,
+				label: PRIMARY_TOOL_LABELS[id],
+				key,
+				tool: id,
+				pressed: this.primaryTool === id,
+				pick: () => this.emit<PrimaryToolId>("kvader-tool-change", id),
+			});
+		});
+	}
+
+	private renderButton(button: {
+		icon: IconName;
+		label: string;
+		key?: string;
+		tool?: PrimaryToolId;
+		role?: string;
+		pressed?: boolean;
+		pick: () => void;
+	}) {
+		const { label, key } = button;
 		return html`
-      <svg
-        data-role="opacity-graph"
-        role="group"
-        aria-label="Opacity transfer graph"
-        width=${W}
-        height=${H}
-        viewBox=${`0 0 ${W} ${H}`}
-        style="background: color-mix(in srgb, canvastext 8%, transparent); border-radius: 4px; touch-action: none;"
-        @pointermove=${(e: PointerEvent) => {
-					if (this.draggingPointIndex !== null) apply(e.clientX, e.clientY);
-				}}
-        @pointerup=${(e: PointerEvent) => {
-					this.draggingPointIndex = null;
-					(e.target as SVGElement).releasePointerCapture?.(e.pointerId);
-				}}
-        @pointerleave=${() => {
-					this.draggingPointIndex = null;
-				}}
+      <button
+        type="button"
+        class="button"
+        data-tool=${button.tool ?? nothing}
+        data-role=${button.role ?? nothing}
+        aria-label=${label}
+        aria-pressed=${button.pressed ?? nothing}
+        aria-keyshortcuts=${key ?? nothing}
+        title=${key ? `${label} (${key.toUpperCase()})` : label}
+        @click=${button.pick}
       >
-        <polyline points=${poly} fill="none" stroke="currentColor" stroke-width="1.5" />
-        ${pts.map(
-					([x, y], i) => html`
-          <circle
-            data-role="opacity-point"
-            data-point-index=${i}
-            cx=${px(x)}
-            cy=${py(y)}
-            r="5"
-            fill="currentColor"
-            style="cursor: grab;"
-            @pointerdown=${(e: PointerEvent) => {
-							e.preventDefault();
-							this.draggingPointIndex = i;
-							try {
-								(e.target as SVGElement).setPointerCapture?.(e.pointerId);
-							} catch {
-								// synthetic event / no active pointer — capture is optional
-							}
-						}}
-          />
-        `,
-				)}
-      </svg>
+        ${this.icon(button.icon)}
+      </button>
     `;
 	}
 
-	/**
-	 * Output: reset view, save image, save animation. Always
-	 * present; the animation half degrades to a disabled control when the
-	 * current volume and layout offer no track to sweep.
-	 */
-	private renderOutputGroup(showExport: boolean) {
-		return html`
-      <div class="group" data-group="output">
-        <button
-          data-role="reset"
-          title="Reset view (${OUTPUT_SHORTCUTS.reset})"
-          aria-label="Reset view"
-          aria-keyshortcuts=${OUTPUT_SHORTCUTS.reset}
-          @click=${() => this.emit<void>("kvader-reset-view", undefined)}
-        >
-          ⟲
-        </button>
-        <button
-          data-role="save-image"
-          title="Save image (${OUTPUT_SHORTCUTS["save-image"]})"
-          aria-label="Save image"
-          aria-keyshortcuts=${OUTPUT_SHORTCUTS["save-image"]}
-          @click=${() => this.emit<void>("kvader-save-image", undefined)}
-        >
-          💾 Save image
-        </button>
-        ${showExport ? this.renderExportControls() : ""}
-      </div>
-    `;
+	/** The measuring tool used last, which the button keeps showing. */
+	private lastMeasure: PrimaryToolId = MEASURE_TOOL_IDS[0];
+
+	private renderMeasureMenu() {
+		const ids: readonly PrimaryToolId[] = MEASURE_TOOL_IDS;
+		const active = ids.includes(this.primaryTool);
+		if (active) this.lastMeasure = this.primaryTool;
+		return this.renderMenu({
+			id: "measure",
+			icon: this.lastMeasure,
+			label: active
+				? `Measure: ${PRIMARY_TOOL_LABELS[this.primaryTool]}`
+				: "Measure",
+			pressed: active,
+			items: [
+				...ids.map((id) => this.toolItem(id)),
+				{
+					label: "Delete all measurements",
+					icon: "delete",
+					role: "clear-measurements",
+					pick: () => this.emit<void>("kvader-clear-measurements", undefined),
+				},
+			],
+		});
+	}
+
+	private renderSignalMenu() {
+		const { symbol, label } = REPRESENTATION_NAMES[this.representation];
+		return this.renderMenu({
+			id: "signal",
+			symbol,
+			label: `Representation: ${label}`,
+			text: label,
+			items: REPRESENTATIONS.map((r) => ({
+				...REPRESENTATION_NAMES[r],
+				checked: r === this.representation,
+				value: r,
+				pick: () =>
+					this.emit<Representation>("kvader-representation-change", r),
+			})),
+		});
+	}
+
+	private renderReset() {
+		return this.renderButton({
+			icon: "reset",
+			label: "Reset view",
+			key: OUTPUT_SHORTCUTS.reset,
+			role: "reset",
+			pick: () => this.emit<void>("kvader-reset-view", undefined),
+		});
 	}
 
 	/**
 	 * Host-supplied buttons (`toolbar.extra`): a viewer embedded in a
 	 * larger product extends the one control surface rather than rebuilding it.
-	 * A click emits `kvader-extra-action` carrying the button id; the element routes
-	 * it back to the host's callback.
 	 */
-	private renderExtraGroup() {
+	private renderExtra(className = "button wide") {
+		return this.extra.map(
+			(b) => html`
+        <button
+          type="button"
+          class=${className}
+          data-role=${b.id}
+          data-extra=${b.id}
+          title=${b.title ?? b.label}${b.key ? ` (${b.key.toUpperCase()})` : ""}
+          aria-label=${b.label}
+          aria-keyshortcuts=${b.key ?? nothing}
+          @click=${() => this.emit<string>("kvader-extra-action", b.id)}
+        >${b.label}</button>
+      `,
+		);
+	}
+
+	/** A host that asks for a few groups only gets no menu that belongs to none of them. */
+	private hasMore(roomy: boolean): boolean {
+		if (!this.groupFilter || this.allow("bindings")) return true;
+		return !roomy && (this.allow("output") || this.allow("extra"));
+	}
+
+	/** Settings that are rarely touched, and whatever did not fit on the bar. */
+	private renderMoreMenu(roomy: boolean) {
+		const section = (
+			name: ToolbarGroupName,
+			applies: boolean,
+			draw: () => unknown,
+		): unknown =>
+			applies && this.allow(name)
+				? html`<div data-group=${name}>${draw()}</div>`
+				: nothing;
+		const player = this.meta && planDimensions(this.meta).player;
+		return this.renderMenu({
+			id: "more",
+			icon: "more",
+			label: "More",
+			content: html`
+        ${
+					roomy
+						? nothing
+						: html`
+              ${this.allow("output") ? html`<div class="section"><button type="button" class="action" data-role="reset" @click=${() => this.emit<void>("kvader-reset-view", undefined)}>Reset view</button></div>` : nothing}
+              ${section("extra", this.extra.length > 0, () => html`<div class="section">${this.renderExtra("action")}</div>`)}
+              ${section("compare", !!this.comparisonMeta, () => this.renderCompareSection())}
+              ${section("3d", this.has3d, () => this.render3dSection())}
+            `
+				}
+        ${player && this.allow("playback") ? this.renderPlaybackSection() : nothing}
+        ${section("bindings", true, () => this.renderBindingsSection())}
+        <div class="section">
+          <label class="field start">
+            <input
+              type="checkbox"
+              data-role="image-text"
+              .checked=${this.imageText}
+              @change=${(e: Event) => this.emit<boolean>("kvader-image-text-change", (e.target as HTMLInputElement).checked)}
+            />
+            <span>Show text on the images</span>
+          </label>
+          ${this.renderShortcuts()}
+        </div>
+      `,
+		});
+	}
+
+	private renderShortcuts() {
+		const rows: [string, string][] = [
+			...Object.entries(PRIMARY_TOOL_SHORTCUTS).map(
+				([id, key]): [string, string] => [
+					PRIMARY_TOOL_LABELS[id as PrimaryToolId],
+					key,
+				],
+			),
+			["Previous slice", "↑"],
+			["Next slice", "↓"],
+			["Reset view", OUTPUT_SHORTCUTS.reset],
+			["Save image", OUTPUT_SHORTCUTS["save-image"]],
+			["Play or pause", OUTPUT_SHORTCUTS.play],
+			...this.extra.flatMap((b): [string, string][] =>
+				b.key ? [[b.label, b.key]] : [],
+			),
+		];
 		return html`
-      <div class="group" data-group="extra">
-        ${this.extra.map(
-					(b) => html`
-          <button
-            data-role=${b.id}
-            data-extra=${b.id}
-            title=${b.title ?? b.label}${b.key ? ` (${b.key})` : ""}
-            aria-label=${b.label}
-            aria-keyshortcuts=${b.key ?? ""}
-            @click=${() => this.emit<string>("kvader-extra-action", b.id)}
+      <details>
+        <summary>Keyboard shortcuts</summary>
+        <dl>
+          ${rows.map(([label, key]) => html`<dt>${label}</dt><dd><kbd>${key}</kbd></dd>`)}
+        </dl>
+      </details>
+    `;
+	}
+
+	private renderPlaybackSection() {
+		return html`
+      <div class="section">
+        <h3>Playback</h3>
+        <label class="field">
+          <span>Frames per second</span>
+          <input
+            type="number"
+            aria-label="Frames per second"
+            min="1"
+            max="60"
+            .value=${String(this.fps)}
+            @change=${(e: Event) => this.emitFpsChange(clamp(Number(read(e)) || 10, 1, 60))}
+          />
+        </label>
+        <label class="field">
+          <span>At the end</span>
+          <select
+            aria-label="Loop mode"
+            .value=${this.loop}
+            @change=${(e: Event) => this.emitLoopChange(read(e) as LoopMode)}
           >
-            ${b.label}
-          </button>
-        `,
+            <option value="wrap" ?selected=${this.loop === "wrap"}>Start again</option>
+            <option value="pingpong" ?selected=${this.loop === "pingpong"}>Go back and forth</option>
+            <option value="once" ?selected=${this.loop === "once"}>Stop</option>
+          </select>
+        </label>
+      </div>
+    `;
+	}
+
+	private renderBindingsSection() {
+		const map = toInputMap(this.mouseBindings);
+		return html`
+      <div class="section">
+        <h3>Mouse</h3>
+        ${MOUSE_INPUTS.map(
+					(input: MouseInput) => html`
+            <label class="field" data-input=${input}>
+              <span>${MOUSE_INPUT_LABELS[input]}</span>
+              <select
+                aria-label=${`${MOUSE_INPUT_LABELS[input]} tool`}
+                .value=${map[input]}
+                @change=${(e: Event) =>
+									this.emitBindingChange(
+										toBindingList(
+											assignInput(map, input, read(e) as BindableTool),
+										),
+									)}
+              >
+                ${BINDABLE_TOOLS.map(
+									(t) =>
+										html`<option value=${t} ?selected=${map[input] === t}>${BINDABLE_TOOL_LABELS[t]}</option>`,
+								)}
+              </select>
+            </label>
+          `,
 				)}
       </div>
     `;
 	}
 
-	/** The full range for the current export track kind, for the range inputs' bounds and reset. */
+	// ─── Comparison ──────────────────────────────────────────────
+
+	private renderCompareSection() {
+		return html`
+      <div class="section">
+        <label class="field start">
+          <input
+            type="checkbox"
+            data-role="compare"
+            .checked=${this.compareActive}
+            @change=${() => this.emit<boolean>("kvader-compare-toggle", !this.compareActive)}
+          />
+          <span>Show both volumes</span>
+        </label>
+        ${
+					this.compareActive
+						? html`
+              ${this.renderLock("camera", "Move together", "Pan, zoom and slice position")}
+              ${this.renderLock("voi", "Same window changes", "Window and level")}
+              ${this.axisLinks().map((link) => this.renderAxisLink(link))}
+            `
+						: nothing
+				}
+      </div>
+    `;
+	}
+
+	/**
+	 * Camera and window are linked or not. A link keeps the difference there was
+	 * when it was made, and "Align" removes that difference.
+	 */
+	private renderLock(prop: "camera" | "voi", label: string, hint: string) {
+		const policy = this.links?.[prop] ?? "offset";
+		const linked = policy !== "free";
+		return html`
+      <div class="field">
+        <label class="field start grow" title=${hint}>
+          <input
+            type="checkbox"
+            data-link=${prop}
+            data-policy=${policy}
+            .checked=${linked}
+            @change=${() =>
+							this.emit<LinkChangeDetail>("kvader-link-change", {
+								prop,
+								policy: toggleLockPolicy(policy),
+							})}
+          />
+          <span>${label}</span>
+        </label>
+        <button
+          type="button"
+          class="action"
+          data-align=${prop}
+          title="Remove the difference between the two sides"
+          ?disabled=${!linked}
+          @click=${() => this.emit<ClearDiffDetail>("kvader-clear-diff", prop)}
+        >Align</button>
+      </div>
+    `;
+	}
+
+	// ─── Time, slices and values ────────────────────────
+
+	/** A slim track with a flat handle that carries the position, counted from 1. */
+	private renderTrack(track: {
+		label: string;
+		role: string;
+		index: number;
+		count: number;
+		/** What the position stands for, such as "20 ms". */
+		named?: string;
+		pick: (index: number) => void;
+	}) {
+		const { index, count, named } = track;
+		return html`
+      <div
+        class="track"
+        style=${`--at:${count > 1 ? index / (count - 1) : 0}`}
+      >
+        <input
+          type="range"
+          data-role=${track.role}
+          aria-label=${track.label}
+          aria-valuetext=${`${index + 1} of ${count}${named ? `, ${named}` : ""}`}
+          min="0"
+          max=${count - 1}
+          .value=${String(index)}
+          @input=${(e: Event) => track.pick(Number(read(e)))}
+        />
+        <span class="handle" aria-hidden="true">${index + 1}</span>
+      </div>
+    `;
+	}
+
+	/** Names the slice of one view, with buttons for whoever has no mouse wheel. */
+	private renderSlice(slice: SliceView, first: boolean) {
+		const { box, index, count, view } = slice;
+		return html`
+      <div
+        class="over"
+        data-view=${view}
+        style=${`left:${box.left}%;top:${box.top}%;width:${box.width}%;height:${box.height}%`}
+      >
+        ${first && this.voi && this.imageText ? this.renderWindow(this.voi) : nothing}
+        <div class="slice">
+          ${this.imageText ? html`<span data-role="slice">${view} ${index + 1} / ${count}</span>` : nothing}
+          ${
+						count > 1 && this.allow("dimensions")
+							? html`
+                ${this.renderStep(slice, -1)}
+                ${this.renderStep(slice, 1)}
+              `
+							: nothing
+					}
+        </div>
+      </div>
+    `;
+	}
+
+	/** Down is the next slice, as it is for the mouse wheel and the arrow keys. */
+	private renderStep(slice: SliceView, by: 1 | -1) {
+		const { cellId, view, index, count } = slice;
+		const label = `${by > 0 ? "Next" : "Previous"} ${view} slice`;
+		const atEnd = index === (by > 0 ? count - 1 : 0);
+		return html`
+      <button
+        type="button"
+        class="step ${by > 0 ? "" : "up"}"
+        aria-label=${label}
+        aria-disabled=${atEnd}
+        title=${label}
+        @pointerdown=${(e: PointerEvent) => {
+					if (e.button === 0) this.holdStep(cellId, by);
+				}}
+        @click=${(e: MouseEvent) => {
+					// A press of the pointer has already been handled.
+					if (e.detail === 0) this.stepSlice(cellId, by);
+				}}
+      >
+        ${this.icon("down", 14)}
+      </button>
+    `;
+	}
+
+	/** Move one view by a number of slices, stopping at the ends. */
+	stepSlice(cellId: string, by: number): void {
+		const slice = this.slices.find((s) => s.cellId === cellId);
+		if (!slice) return;
+		const index = clamp(slice.index + by, 0, slice.count - 1);
+		if (index === slice.index) return;
+		this.emit<SliceChangeDetail>("kvader-slice-change", { cellId, index });
+	}
+
+	/** Step once, and keep stepping while the button is held down. */
+	private holdStep(cellId: string, by: number): void {
+		this.stepSlice(cellId, by);
+		let timer = setTimeout(() => {
+			timer = setInterval(() => this.stepSlice(cellId, by), 80);
+		}, 400);
+		const stop = () => {
+			clearInterval(timer);
+			window.removeEventListener("pointerup", stop, true);
+			window.removeEventListener("pointercancel", stop, true);
+			window.removeEventListener("blur", stop);
+		};
+		window.addEventListener("pointerup", stop, true);
+		window.addEventListener("pointercancel", stop, true);
+		window.addEventListener("blur", stop);
+	}
+
+	private renderWindow({ lower, upper }: VOIRange) {
+		return html`
+      <div class="window" data-role="window">
+        W ${short(upper - lower)} &nbsp;L ${short((upper + lower) / 2)}
+      </div>
+    `;
+	}
+
+	// ─── The extra dimensions ────────────────────────────────────
+
+	/** Time, along the lower edge of the images. */
+	private renderStrip(meta: VolumeMeta) {
+		const { player } = planDimensions(meta);
+		if (!player || !this.allow("playback")) return nothing;
+		const { name } = player;
+		const link = this.axisLinks().find((l) => l.name === name);
+		const second = this.comparisonAxis(link);
+		const row = (
+			axis: AxisSelectorSpec,
+			role: string,
+			label: string,
+			index: number,
+			pick: (index: number) => void,
+		) =>
+			this.renderTrack({
+				label,
+				role,
+				index,
+				count: axis.size,
+				named: positionLabel(axis, index),
+				pick,
+			});
+		const index = this.selection[name] ?? 0;
+		return html`
+      <div class="strip" data-group="playback">
+        ${this.renderPlayButton()}
+        <div class="tracks">
+          <span>${second ? `${name} A` : name}</span>
+          ${row(player, "frame", `${name} index`, index, (to) => this.emitSelection(name, to))}
+          <span class="value">${positionLabel(player, index) || `/ ${player.size}`}</span>
+          ${
+						second
+							? html`
+                <span>${name} B</span>
+                ${row(second, "comparison-frame", `Comparison ${name}`, this.comparisonSelection[name] ?? 0, (to) => this.emitComparison(name, to))}
+                <span class="value">${positionLabel(second, this.comparisonSelection[name] ?? 0) || `/ ${second.size}`}</span>
+              `
+							: nothing
+					}
+        </div>
+        ${
+					this.buffering
+						? html`<span class="buffering" data-role="buffering" role="img" aria-label="Loading" title="Waiting for frames to load"></span>`
+						: nothing
+				}
+      </div>
+    `;
+	}
+
+	private renderPlayButton() {
+		return this.renderButton({
+			icon: this.playing ? "pause" : "play",
+			label: this.playing ? "Pause" : "Play",
+			key: OUTPUT_SHORTCUTS.play,
+			role: "play",
+			pick: () => this.emit<boolean>("kvader-playback-toggle", !this.playing),
+		});
+	}
+
+	/** Every other dimension: a number field on the bar, or in a menu when there are too many. */
+	private renderAxes(axes: AxisSelectorSpec[]) {
+		const fields = axes.map((axis) =>
+			this.renderAxisField({
+				axis,
+				label: `${axis.name} index`,
+				index: this.selection[axis.name] ?? 0,
+				pick: (index) => this.emitSelection(axis.name, index),
+			}),
+		);
+		if (this.position !== "left" && this.fit < Fit.oneAxisMenu) return fields;
+		const summary = axes
+			.map((a) => `${a.name} ${(this.selection[a.name] ?? 0) + 1}`)
+			.join(", ");
+		return this.renderMenu({
+			id: "axes",
+			icon: "axes",
+			label: `Dimensions: ${summary}`,
+			content: html`<div class="section">${fields}</div>`,
+		});
+	}
+
+	private renderAxisField(field: {
+		axis: AxisSelectorSpec;
+		label: string;
+		index: number;
+		comparison?: boolean;
+		pick: (index: number) => void;
+	}) {
+		const { axis, index, comparison } = field;
+		const named = positionLabel(axis, index);
+		return html`
+      <label class="field axis" title=${named || nothing}>
+        <span>${comparison ? "B" : axis.name}</span>
+        ${this.renderNumber({
+					label: named ? `${field.label}, ${named}` : field.label,
+					role: comparison ? "comparison-axis" : "axis",
+					axis: axis.name,
+					index,
+					count: axis.size,
+					pick: field.pick,
+				})}
+      </label>
+    `;
+	}
+
+	/** Counts from 1. A number out of range is marked, and gone when the field loses the focus. */
+	private renderNumber(field: {
+		label: string;
+		role: string;
+		axis?: string;
+		index: number;
+		count: number;
+		pick: (index: number) => void;
+	}) {
+		const { index, count } = field;
+		return html`
+      <span class="number">
+        <input
+          type="number"
+          data-role=${field.role}
+          data-axis=${field.axis ?? nothing}
+          aria-label=${field.label}
+          min="1"
+          max=${count}
+          .value=${String(index + 1)}
+          @change=${(e: Event) => {
+						const input = e.target as HTMLInputElement;
+						const next = input.valueAsNumber - 1;
+						const valid = Number.isInteger(next) && next >= 0 && next < count;
+						input.ariaInvalid = valid ? null : "true";
+						if (valid) field.pick(next);
+					}}
+          @blur=${(e: Event) => {
+						const input = e.target as HTMLInputElement;
+						if (!input.ariaInvalid) return;
+						input.ariaInvalid = null;
+						input.value = String(index + 1);
+					}}
+        />
+        <span class="of">/ ${count}</span>
+      </span>
+    `;
+	}
+
+	/** How each axis of the two volumes is linked; empty without a comparison. */
+	private axisLinks(): AxisLinkRow[] {
+		if (!this.compareActive || !this.meta || !this.comparisonMeta) return [];
+		if (!this.links || !this.allow("compare")) return [];
+		return planCompare(this.meta, this.comparisonMeta, this.links).axes;
+	}
+
+	/** The axis of the second volume, unless it only repeats the first. */
+	private comparisonAxis(
+		link: AxisLinkRow | undefined,
+	): AxisSelectorSpec | undefined {
+		if (!link || link.policy === "linked") return undefined;
+		return this.comparisonMeta?.extra.find((d) => d.name === link.name);
+	}
+
+	/** One axis in the Compare panel: how B follows A, and where B stands. */
+	private renderAxisLink(link: AxisLinkRow) {
+		const { name, policy, linkable } = link;
+		const axis = this.comparisonAxis(link);
+		const difference =
+			(this.comparisonSelection[name] ?? 0) - (this.selection[name] ?? 0);
+		const hint = linkable
+			? `B follows A in ${name}: ${POLICY_HINTS[policy]}`
+			: `${name} is on one side only`;
+		return html`
+      <div class="field">
+        <button
+          type="button"
+          class="button wide"
+          data-link=${name}
+          data-policy=${policy}
+          aria-label=${hint}
+          title=${hint}
+          ?disabled=${!linkable}
+          @click=${() =>
+						this.emit<LinkChangeDetail>("kvader-link-change", {
+							prop: { axis: name },
+							policy: cyclePolicy(policy),
+						})}
+        >
+          ${this.icon(policy === "free" ? "unlink" : "link")}
+          <span>${name}: ${linkable ? POLICY_HINTS[policy] : "one side only"}</span>
+        </button>
+        ${
+					axis
+						? this.renderAxisField({
+								axis,
+								label: `Comparison ${name} index`,
+								index: this.comparisonSelection[name] ?? 0,
+								comparison: true,
+								pick: (index) => this.emitComparison(name, index),
+							})
+						: nothing
+				}
+        <button
+          type="button"
+          class="action"
+          data-align=${name}
+          title="Remove the difference between the two sides"
+          ?disabled=${!linkable || policy !== "offset" || difference === 0}
+          @click=${() => this.emit<ClearDiffDetail>("kvader-clear-diff", { axis: name })}
+        >Align</button>
+      </div>
+    `;
+	}
+
+	private emitComparison(name: string, value: number): void {
+		this.emit<ComparisonSelectionDetail>("kvader-comparison-selection-change", {
+			name,
+			value,
+		});
+	}
+
+	// ─── 3D ──────────────────────────────────────────────────────
+
+	/** log10-scaled position for the opacity slider: p in [-2, log10(2)] maps to opacity in [0.01, 2]. */
+	private static readonly ALPHA_LOG_MIN = -2;
+	private static readonly ALPHA_LOG_MAX = Math.log10(2);
+
+	private render3dSection() {
+		return html`
+      <div class="section">
+        <label class="field">
+          <span>Preset</span>
+          <select
+            aria-label="3D preset"
+            data-role="preset"
+            .value=${this.preset3d ?? ""}
+            @change=${(e: Event) => this.emit<string>("kvader-preset-change", read(e))}
+          >
+            ${this.preset3d === null ? html`<option value="" selected>Automatic</option>` : nothing}
+            ${this.presets3d.map(
+							(p) =>
+								html`<option value=${p} ?selected=${p === this.preset3d}>${p}</option>`,
+						)}
+          </select>
+        </label>
+        <label class="field">
+          <span>Opacity</span>
+          <input
+            type="range"
+            aria-label="3D opacity"
+            aria-valuetext=${this.opacity3d.toFixed(2)}
+            data-role="opacity"
+            min=${VolumeToolbar.ALPHA_LOG_MIN}
+            max=${VolumeToolbar.ALPHA_LOG_MAX}
+            step="0.01"
+            .value=${String(Math.log10(Math.max(0.01, this.opacity3d)))}
+            @input=${(e: Event) => this.emit<number>("kvader-opacity-change", 10 ** Number(read(e)))}
+          />
+          <span class="value">${this.opacity3d.toFixed(2)}</span>
+        </label>
+        ${this.renderOpacityGraph()}
+      </div>
+    `;
+	}
+
+	private draggedPoint: number | null = null;
+
+	/** Move one point of the opacity graph. The ends keep their x, and points never pass each other. */
+	private movePoint(i: number, x: number, y: number): void {
+		const points = this.opacityCurve3d;
+		const [before, after] = [points[i - 1], points[i + 1]];
+		const next = points.map(([px, py]): [number, number] => [px, py]);
+		next[i] = [
+			before && after ? clamp(x, before[0], after[0]) : points[i][0],
+			clamp(y, 0, 1),
+		];
+		this.opacityCurve3d = next;
+		this.emit<[number, number][]>("kvader-opacity-curve-change", next);
+	}
+
+	/** Opacity over intensity: drag the points, or move them with the arrow keys. */
+	private renderOpacityGraph() {
+		const W = 220;
+		const H = 80;
+		const M = 8; // keeps the end points inside the box
+		const px = (x: number) => M + x * (W - 2 * M);
+		const py = (y: number) => H - M - y * (H - 2 * M);
+		const points = this.opacityCurve3d;
+		const drag = (e: PointerEvent) => {
+			if (this.draggedPoint === null) return;
+			const r = (e.currentTarget as SVGElement).getBoundingClientRect();
+			const sx = ((e.clientX - r.left) / r.width) * W;
+			const sy = ((e.clientY - r.top) / r.height) * H;
+			this.movePoint(
+				this.draggedPoint,
+				(sx - M) / (W - 2 * M),
+				(H - M - sy) / (H - 2 * M),
+			);
+		};
+		const release = () => {
+			this.draggedPoint = null;
+		};
+		const nudge = (e: KeyboardEvent, i: number) => {
+			const step = {
+				ArrowUp: [0, 0.05],
+				ArrowDown: [0, -0.05],
+				ArrowLeft: [-0.02, 0],
+				ArrowRight: [0.02, 0],
+			}[e.key];
+			if (!step) return;
+			e.preventDefault();
+			this.movePoint(i, points[i][0] + step[0], points[i][1] + step[1]);
+		};
+		return html`
+      <svg
+        class="graph"
+        data-role="opacity-graph"
+        role="group"
+        aria-label="Opacity over intensity"
+        width=${W}
+        height=${H}
+        viewBox=${`0 0 ${W} ${H}`}
+        @pointermove=${drag}
+        @pointerup=${release}
+        @pointercancel=${release}
+      >
+        <polyline
+          points=${points.map(([x, y]) => `${px(x)},${py(y)}`).join(" ")}
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        />
+        ${points.map(
+					([x, y], i) => svg`
+            <circle
+              data-role="opacity-point"
+              data-point-index=${i}
+              role="slider"
+              tabindex="0"
+              aria-label=${`Opacity point ${i + 1}`}
+              aria-valuemin="0"
+              aria-valuemax="1"
+              aria-valuenow=${y.toFixed(2)}
+              cx=${px(x)}
+              cy=${py(y)}
+              r="6"
+              @keydown=${(e: KeyboardEvent) => nudge(e, i)}
+              @pointerdown=${(e: PointerEvent) => {
+								this.draggedPoint = i;
+								try {
+									(e.target as SVGElement).setPointerCapture(e.pointerId);
+								} catch {
+									// A synthetic event has no pointer to capture.
+								}
+							}}
+            />
+          `,
+				)}
+      </svg>
+    `;
+	}
+
+	// ─── Export ──────────────────────────────────────────────────
+
+	private renderExportMenu() {
+		return this.renderMenu({
+			id: "export",
+			icon: "export",
+			label: "Export",
+			content: html`
+        <div class="section">
+          <button
+            type="button"
+            class="action"
+            data-role="save-image"
+            aria-keyshortcuts=${OUTPUT_SHORTCUTS["save-image"]}
+            title=${`Save image (${OUTPUT_SHORTCUTS["save-image"].toUpperCase()})`}
+            @click=${() => {
+							this.closeMenu();
+							this.emit<void>("kvader-save-image", undefined);
+						}}
+          >Save image</button>
+        </div>
+        ${this.availableTrackKinds().length > 0 ? this.renderAnimationSection() : nothing}
+      `,
+		});
+	}
+
+	/** The full range for the current export track kind; null when it has no frames to choose from. */
 	private exportRangeBounds(kind: ExportTrackKind): [number, number] | null {
 		if (kind === "axis") {
 			const size = this.meta?.extra.find(
@@ -798,404 +1599,92 @@ export class VolumeToolbar extends LitElement {
 		return null;
 	}
 
-	/**
-	 * One button opening a popover for export configuration: the
-	 * menu's content changes with the selected track kind — a static/orbit/
-	 * split sweep has no "which frames" range, so no range inputs are shown.
-	 */
-	private renderExportControls() {
+	/** Slices in the first view, which is the one a slice animation counts by. */
+	private get sliceCount(): number {
+		return this.slices[0]?.count ?? 1;
+	}
+
+	private renderAnimationSection() {
 		const kind = this.effectiveTrackKind();
-		const labels: Record<ExportTrackKind, string> = {
-			axis: "time",
-			split: "divider",
-			slice: "slice",
-			orbit: "orbit",
-		};
 		const bounds = this.exportRangeBounds(kind);
-		const rangeStart = this.exportRangeStart ?? bounds?.[0] ?? 0;
-		const rangeEnd = this.exportRangeEnd ?? bounds?.[1] ?? 0;
 		return html`
-      <span class="subgroup" data-role="animation">
-        <details class="dim-popover" data-role="export-menu">
-          <summary aria-label="Export animation" title="Export animation">🎬 Export</summary>
-          <div class="dim-panel" role="group" aria-label="Export animation">
-            <label>
-              <span>Track</span>
-              <select
-                aria-label="Animation track"
-                data-role="export-kind"
-                .value=${kind}
-                ?disabled=${this.recording}
-                @change=${(e: Event) => {
-									this.exportTrackKind = (e.target as HTMLSelectElement)
-										.value as ExportTrackKind;
-									this.exportRangeStart = undefined;
-									this.exportRangeEnd = undefined;
-								}}
-              >
-                ${this.availableTrackKinds().map(
-									(k) =>
-										html`<option value=${k} ?selected=${kind === k}>${labels[k]}</option>`,
-								)}
-              </select>
-            </label>
-            ${
-							bounds
-								? html`
-              <label data-role="export-range">
-                <span>From</span>
-                <input
-                  type="number"
-                  aria-label="Export range start"
-                  data-role="export-range-start"
-                  min=${bounds[0]}
-                  max=${bounds[1]}
-                  .value=${String(rangeStart)}
-                  ?disabled=${this.recording}
-                  @change=${(e: Event) => {
-										this.exportRangeStart = Math.max(
-											bounds[0],
-											Math.min(
-												bounds[1],
-												Number((e.target as HTMLInputElement).value),
-											),
-										);
-									}}
-                />
-                <span>to</span>
-                <input
-                  type="number"
-                  aria-label="Export range end"
-                  data-role="export-range-end"
-                  min=${bounds[0]}
-                  max=${bounds[1]}
-                  .value=${String(rangeEnd)}
-                  ?disabled=${this.recording}
-                  @change=${(e: Event) => {
-										this.exportRangeEnd = Math.max(
-											bounds[0],
-											Math.min(
-												bounds[1],
-												Number((e.target as HTMLInputElement).value),
-											),
-										);
-									}}
-                />
-              </label>
-            `
-								: ""
-						}
-            <label>
-              <span>Format</span>
-              <select
-                aria-label="Export format"
-                .value=${this.exportFormat}
-                ?disabled=${this.recording}
-                @change=${(e: Event) => {
-									this.exportFormat = (e.target as HTMLSelectElement).value as
-										| "apng"
-										| "webm";
-								}}
-              >
-                <option value="apng">APNG</option>
-                <option value="webm">WebM</option>
-              </select>
-            </label>
-            <button
-              data-role="record"
-              ?disabled=${this.recording}
-              @click=${() => this.emitRecord()}
-            >
-              ${this.recording ? `${Math.round(this.recordProgress)}%` : "⏺ Record"}
-            </button>
-          </div>
-        </details>
-      </span>
-    `;
-	}
-
-	private renderLockButton(prop: "camera" | "voi", what: string) {
-		const policy = this.links?.[prop] ?? "offset";
-		const free = policy === "free";
-		return this.renderPolicyButton({
-			label: prop,
-			policy,
-			glyph: free ? "🔓" : "🔒",
-			title: `${what} — ${free ? "unlocked" : "locked"}`,
-			clearTarget: prop,
-			onClick: () =>
-				this.emit<LinkChangeDetail>("kvader-link-change", {
-					prop,
-					policy: toggleLockPolicy(policy),
-				}),
-		});
-	}
-
-	private renderCompareGroup() {
-		if (!this.meta || !this.comparisonMeta) return "";
-		const links = this.links;
-		const plan =
-			this.compareActive && links
-				? planCompare(this.meta, this.comparisonMeta, links)
-				: { axes: [] };
-
-		return html`
-      <div class="group" data-group="compare">
-        <button
-          aria-pressed=${this.compareActive}
-          title="Comparison split"
-          @click=${() =>
-						this.emit<boolean>("kvader-compare-toggle", !this.compareActive)}
-        >
-          ${this.compareActive ? "Compare ✕" : "Compare"}
-        </button>
-        ${
-					this.compareActive
-						? html`
-              ${this.renderLockButton("camera", "Camera: pan, zoom and slice position")}
-              ${this.renderLockButton("voi", "VOI: window and level (brightness/contrast)")}
-              ${plan.axes.map((axis) =>
-								this.renderPolicyButton({
-									label: axis.name,
-									policy: axis.policy,
-									glyph: LINK_GLYPHS[axis.policy],
-									title: `${axis.name}: ${axis.policy}${axis.linkable ? "" : " (axis on one side only)"}`,
-									clearTarget: { axis: axis.name },
-									onClick: axis.linkable
-										? () =>
-												this.emit<LinkChangeDetail>("kvader-link-change", {
-													prop: { axis: axis.name },
-													policy: cyclePolicy(axis.policy),
-												})
-										: undefined,
-								}),
-							)}
-              ${this.renderDualTimeSliders()}
-            `
-						: ""
-				}
-      </div>
-    `;
-	}
-
-	/**
-	 * The one link-policy button. Camera and VOI are two-state — 🔒
-	 * locked (`offset`, holding the diff captured when locked, zero by default)
-	 * or 🔓 unlocked (`free`) — while a per-axis button cycles 🔗/↔/⊘. Both
-	 * shapes carry the same right-click: while a diff is being held, clear it
-	 * back to zero. `clearTarget` names what that clears, so an axis button
-	 * clears the axis offset rather than nothing at all.
-	 */
-	private renderPolicyButton(opts: {
-		label: string;
-		policy: LinkPolicy;
-		glyph: string;
-		title: string;
-		clearTarget: ClearDiffDetail;
-		onClick: (() => void) | undefined;
-	}) {
-		const { label, policy, glyph, title, clearTarget, onClick } = opts;
-		return html`
-      <button
-        ?disabled=${!onClick}
-        title=${title}
-        data-link=${label}
-        data-policy=${policy}
-        @click=${() => onClick?.()}
-        @contextmenu=${(e: Event) => {
-					if (policy !== "offset") return;
-					e.preventDefault();
-					this.emit<ClearDiffDetail>("kvader-clear-diff", clearTarget);
-				}}
-      >
-        ${glyph}<span style="margin-left:3px">${label}</span>
-      </button>
-    `;
-	}
-
-	/**
-	 * When both series carry a
-	 * `time` axis, a second slider for the comparison series plus a live
-	 * `timeDiff` readout. The 🔗/↔/⊘ button for the `time` axis (rendered above)
-	 * is the lock: `↔` holds the diff, `⊘` frees the two sliders entirely.
-	 */
-	private renderDualTimeSliders() {
-		const name = this.timeAxisName();
-		if (!name) return "";
-		const primDim = this.meta?.extra.find((d) => d.name === name);
-		const compDim = this.comparisonMeta?.extra.find((d) => d.name === name);
-		if (!primDim || !compDim) return "";
-		const prim = this.selection[name] ?? 0;
-		const comp = this.comparisonSelection[name] ?? 0;
-		const policy = this.links?.axes[name] ?? "linked";
-		return html`
-      <label title="Comparison series time" style="opacity:${policy === "linked" ? 0.5 : 1}">
-        <span>t₂</span>
-        <input
-          type="range"
-          aria-label="Comparison time"
-          min="0"
-          max=${compDim.size - 1}
-          ?disabled=${policy === "linked"}
-          .value=${String(comp)}
-          @input=${(e: Event) =>
-						this.emit<ComparisonSelectionDetail>(
-							"kvader-comparison-selection-change",
-							{ name, value: Number((e.target as HTMLInputElement).value) },
-						)}
-        />
-        <span>${comp + 1} / ${compDim.size}</span>
-      </label>
-      <span title="Comparison minus primary frame">Δt ${comp - prim >= 0 ? "+" : ""}${comp - prim}</span>
-    `;
-	}
-
-	private renderSignalGroup() {
-		const reprs = REPRESENTATIONS;
-		return html`
-      <div class="group" data-group="signal">
-        <select
-          aria-label="Representation"
-          .value=${this.representation}
-          @change=${(e: Event) =>
-						this.emit<Representation>(
-							"kvader-representation-change",
-							(e.target as HTMLSelectElement).value as Representation,
-						)}
-        >
-          ${reprs.map((r) => html`<option value=${r} ?selected=${r === this.representation}>${r}</option>`)}
-        </select>
-      </div>
-    `;
-	}
-
-	/** One axis selector. Shared by the inline row and the overflow popover. */
-	private renderAxisSelector(
-		axis: ReturnType<typeof planDimensions>["selectors"][number],
-	) {
-		const value = this.selection[axis.name] ?? 0;
-		const labelText = axis.labels?.[value]
-			? `${axis.name} ${value} · ${axis.labels[value]}${axis.unit ? ` ${axis.unit}` : ""}`
-			: axis.name;
-		return html`
-      <label title=${labelText} data-axis=${axis.name}>
-        <span>${axis.name}</span>
-        <input
-          type="number"
-          data-axis=${axis.name}
-          aria-label=${labelText}
-          aria-invalid=${this.invalidAxes.has(axis.name) ? "true" : "false"}
-          min="0"
-          max=${axis.size - 1}
-          .value=${String(value)}
-          @change=${(e: Event) => {
-						const input = e.target as HTMLInputElement;
-						const raw = Number(input.value);
-						if (!Number.isInteger(raw) || raw < 0 || raw > axis.size - 1) {
-							this.invalidAxes = new Set(this.invalidAxes).add(axis.name);
-							this.requestUpdate();
-							return;
-						}
-						if (this.invalidAxes.has(axis.name)) {
-							this.invalidAxes = new Set(this.invalidAxes);
-							this.invalidAxes.delete(axis.name);
-						}
-						this.emitSelection(axis.name, raw);
-					}}
-        />
-        <span>/ ${axis.size - 1}</span>
-      </label>
-    `;
-	}
-
-	/** Above this many axis selectors the Dimensions group becomes a popover. */
-	private static readonly DIM_INLINE_LIMIT = 4;
-
-	private renderDimensionsGroup(
-		selectors: ReturnType<typeof planDimensions>["selectors"],
-	) {
-		const overflow = selectors.length > VolumeToolbar.DIM_INLINE_LIMIT;
-		if (!overflow) {
-			return html`
-      <div class="group" data-group="dimensions">
-        ${selectors.map((axis) => this.renderAxisSelector(axis))}
-      </div>
-    `;
-		}
-		const invalid = selectors.some((a) => this.invalidAxes.has(a.name));
-		return html`
-      <div class="group" data-group="dimensions">
-        <details class="dim-popover" data-role="dimensions-popover">
-          <summary
-            aria-label=${`Dimensions (${selectors.length} axes)`}
-            aria-invalid=${invalid ? "true" : "false"}
-            title="Named axes"
-          >
-            ⋯ ${selectors.length} axes
-          </summary>
-          <div class="dim-panel" role="group" aria-label="Named axes">
-            ${selectors.map((axis) => this.renderAxisSelector(axis))}
-          </div>
-        </details>
-      </div>
-    `;
-	}
-
-	private renderPlaybackGroup(
-		player: NonNullable<ReturnType<typeof planDimensions>["player"]>,
-	) {
-		const value = this.selection[player.name] ?? 0;
-		return html`
-      <div class="group" data-group="playback">
-        <button
-          data-role="play"
-          aria-label=${this.playing ? "Pause" : "Play"}
-          aria-keyshortcuts=${OUTPUT_SHORTCUTS.play}
-          aria-pressed=${this.playing}
-          @click=${() =>
-						this.emit<boolean>("kvader-playback-toggle", !this.playing)}
-        >${this.playing ? "⏸" : "▶"}</button>
-        <input
-          type="range"
-          data-role="frame"
-          data-axis=${player.name}
-          aria-label=${`${player.name} index`}
-          min="0"
-          max=${player.size - 1}
-          .value=${String(value)}
-          @input=${(e: Event) => this.emitSelection(player.name, Number((e.target as HTMLInputElement).value))}
-        />
-        <span>${value + 1} / ${player.size}</span>
-        ${this.buffering ? html`<span data-role="buffering" title="Waiting for frames to load">⏳</span>` : ""}
-        <label title="Frames per second">
-          <input
-            type="number"
-            aria-label="Frames per second"
-            min="1"
-            max="60"
-            .value=${String(this.fps)}
+      <div class="section" data-role="animation">
+        <h3>Animation</h3>
+        <label class="field">
+          <span>Moves along</span>
+          <select
+            aria-label="Animation track"
+            data-role="export-kind"
+            .value=${kind}
+            ?disabled=${this.recording}
             @change=${(e: Event) => {
-							const v = Math.max(
-								1,
-								Math.min(
-									60,
-									Number((e.target as HTMLInputElement).value) || 10,
-								),
-							);
-							this.emitFpsChange(v);
+							this.exportTrackKind = read(e) as ExportTrackKind;
+							this.exportRangeStart = undefined;
+							this.exportRangeEnd = undefined;
 						}}
-          />
-          <span>fps</span>
+          >
+            ${this.availableTrackKinds().map(
+							(k) =>
+								html`<option value=${k} ?selected=${kind === k}>${TRACK_LABELS[k]}</option>`,
+						)}
+          </select>
         </label>
-        <select
-          aria-label="Loop mode"
-          .value=${this.loop}
-          @change=${(e: Event) => this.emitLoopChange((e.target as HTMLSelectElement).value as LoopMode)}
+        ${bounds ? this.renderExportRange(bounds) : nothing}
+        <label class="field">
+          <span>Format</span>
+          <select
+            aria-label="Export format"
+            .value=${this.exportFormat}
+            ?disabled=${this.recording}
+            @change=${(e: Event) => {
+							this.exportFormat = read(e) as "apng" | "webm";
+						}}
+          >
+            <option value="apng">APNG</option>
+            <option value="webm">WebM</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          class="action main"
+          data-role="record"
+          ?disabled=${this.recording}
+          @click=${() => this.emitRecord()}
         >
-          <option value="wrap" ?selected=${this.loop === "wrap"}>wrap</option>
-          <option value="pingpong" ?selected=${this.loop === "pingpong"}>ping-pong</option>
-          <option value="once" ?selected=${this.loop === "once"}>once</option>
-        </select>
+          ${this.recording ? `Recording ${Math.round(this.recordProgress)}%` : "Save animation"}
+        </button>
+      </div>
+    `;
+	}
+
+	/** Counts from 1, like every number on screen. */
+	private renderExportRange([first, last]: [number, number]) {
+		const input = (
+			end: "start" | "end",
+			value: number,
+			set: (index: number) => void,
+		) => html`
+      <input
+        type="number"
+        aria-label=${`Export range ${end}`}
+        data-role=${`export-range-${end}`}
+        min=${first + 1}
+        max=${last + 1}
+        .value=${String(value + 1)}
+        ?disabled=${this.recording}
+        @change=${(e: Event) => set(clamp(Number(read(e)) - 1, first, last))}
+      />
+    `;
+		return html`
+      <div class="field" data-role="export-range">
+        <span class="grow">From</span>
+        ${input("start", this.exportRangeStart ?? first, (i) => {
+					this.exportRangeStart = i;
+				})}
+        <span>to</span>
+        ${input("end", this.exportRangeEnd ?? last, (i) => {
+					this.exportRangeEnd = i;
+				})}
       </div>
     `;
 	}

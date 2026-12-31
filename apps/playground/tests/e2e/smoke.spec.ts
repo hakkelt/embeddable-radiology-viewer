@@ -31,6 +31,7 @@ test("save image produces a PNG", async ({ page, browserName }) => {
 	);
 	const viewer = await ViewerHandle.open(page, { volume: "ct" });
 	const download = page.waitForEvent("download", { timeout: 30_000 });
+	await viewer.toolbar.open("export");
 	await viewer.toolbar.role("save-image").click();
 	const file = await download;
 	expect(file.suggestedFilename()).toMatch(/^kvader-\d+\.png$/);

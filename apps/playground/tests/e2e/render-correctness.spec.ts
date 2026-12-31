@@ -162,8 +162,7 @@ test("an extra-axis switch moves the probe onto the right sub-volume", async ({
 		probeValueAt(page, viewer, box.width * 0.5, box.height * 0.5);
 
 	const first = await at();
-	await viewer.toolbar.axisInput("echo").fill("2");
-	await viewer.toolbar.axisInput("echo").dispatchEvent("change");
+	await viewer.toolbar.setAxis("echo", 2);
 	await expect.poll(async () => (await viewer.selection()).echo).toBe(2);
 	const second = await at();
 
@@ -356,14 +355,16 @@ test("an exported frame carries the orientation labels", async ({ page }) => {
 			const v = (window as any).__kvader.viewers[0];
 			const el = v.shadowRoot.querySelector(`[data-edge="${e}"]`);
 			const r = el.getBoundingClientRect();
-			const host = v.getBoundingClientRect();
+			const stage = v.shadowRoot
+				.querySelector(".stage")
+				.getBoundingClientRect();
 			const f = v.getComposedFrame();
-			const k = f.width / host.width;
+			const k = f.width / stage.width;
 			let n = 0;
-			for (let y = (r.top - host.top) * k; y < (r.bottom - host.top) * k; y++)
+			for (let y = (r.top - stage.top) * k; y < (r.bottom - stage.top) * k; y++)
 				for (
-					let x = (r.left - host.left) * k;
-					x < (r.right - host.left) * k;
+					let x = (r.left - stage.left) * k;
+					x < (r.right - stage.left) * k;
 					x++
 				)
 					if (f.data[(Math.floor(y) * f.width + Math.floor(x)) * 4] > 230) n++;

@@ -31,9 +31,10 @@ async function setAxisPolicy(
 	policy: "linked" | "offset" | "free",
 ): Promise<void> {
 	const button = viewer.root.locator(`[data-link="${link}"]`);
+	await viewer.toolbar.open("compare");
 	for (let i = 0; i < 4; i++) {
 		const current = await button.getAttribute("data-policy");
-		if (current === policy) return;
+		if (current === policy) break;
 		await button.click();
 		// The toolbar re-renders asynchronously; without waiting for the attribute
 		// to actually change, the next iteration reads a stale value and cycles
@@ -41,6 +42,7 @@ async function setAxisPolicy(
 		await expect(button).not.toHaveAttribute("data-policy", current ?? "");
 	}
 	await expect(button).toHaveAttribute("data-policy", policy);
+	await viewer.toolbar.close("compare");
 }
 
 /** Toggle the camera/voi lock button until it reads the wanted (two-state) policy. */
@@ -51,13 +53,15 @@ async function setLockPolicy(
 ): Promise<void> {
 	const button = viewer.toolbar.lockButton(label);
 	const wanted = locked ? "offset" : "free";
+	await viewer.toolbar.open("compare");
 	for (let i = 0; i < 3; i++) {
 		const current = await button.getAttribute("data-policy");
-		if (current === wanted) return;
+		if (current === wanted) break;
 		await button.click();
 		await expect(button).not.toHaveAttribute("data-policy", current ?? "");
 	}
 	await expect(button).toHaveAttribute("data-policy", wanted);
+	await viewer.toolbar.close("compare");
 }
 
 /** The on-canvas divider handle for one cell (the toolbar has no divider control). */
@@ -250,8 +254,9 @@ test("a stored camera difference can be cleared", async ({ page }) => {
 	};
 	expect(await diff()).toBeGreaterThan(0.5);
 
-	// Right-click on the `offset` lock is the clear-difference gesture.
-	await viewer.root.locator('[data-link="camera"]').click({ button: "right" });
+	await viewer.toolbar.within("compare", () =>
+		viewer.root.locator('[data-align="camera"]').click(),
+	);
 	await expect.poll(diff).toBeLessThan(0.5);
 });
 
@@ -322,7 +327,7 @@ test("dual time sliders move together under offset and apart under free", async 
 	page,
 }) => {
 	const viewer = await openCompare(page);
-	const t2 = viewer.root.locator('input[aria-label="Comparison time"]');
+	const t2 = viewer.toolbar.role("comparison-frame");
 	await setAxisPolicy(viewer, "time", "offset");
 
 	await t2.fill("3");
@@ -345,11 +350,11 @@ test("comparison off leaves the primary viewer as it was", async ({ page }) => {
 	const viewer = await openCompare(page);
 	await expect(viewer.root.locator('[data-side="b"] canvas')).toHaveCount(3);
 
-	await viewer.toolbar.compareToggle.click();
+	await viewer.toolbar.toggleCompare();
 	await expect(viewer.root.locator('[data-side="b"] canvas')).toHaveCount(0);
 	expect((await viewer.stats("axial")).variance).toBeGreaterThan(1);
 
-	await viewer.toolbar.compareToggle.click();
+	await viewer.toolbar.toggleCompare();
 	await expect(viewer.root.locator('[data-side="b"] canvas')).toHaveCount(3);
 });
 

@@ -56,7 +56,7 @@ test("the preset survives a layout change", async ({ page }) => {
 		volume: "ct",
 		layout: "mpr+3d",
 	});
-	await viewer.toolbar.openPopover("3d-menu");
+	await viewer.toolbar.open("3d");
 	await viewer.toolbar.role("preset").selectOption("MR-Default");
 	const opacity = () =>
 		page.evaluate(() =>
@@ -85,7 +85,7 @@ test("the preset menu changes the transfer function and the picture", async ({
 	await expect
 		.poll(async () => (await viewer.stats("3d")).variance, { timeout: 30_000 })
 		.toBeGreaterThan(1);
-	await viewer.toolbar.openPopover("3d-menu");
+	await viewer.toolbar.open("3d");
 
 	const preset = viewer.toolbar.role("preset");
 	const options = await preset
@@ -111,7 +111,7 @@ test("the opacity handle scales the transfer function", async ({ page }) => {
 		.poll(async () => (await viewer.stats("3d")).variance, { timeout: 30_000 })
 		.toBeGreaterThan(1);
 
-	await viewer.toolbar.openPopover("3d-menu");
+	await viewer.toolbar.open("3d");
 	const before = await viewer.stats("3d");
 	const opacity = viewer.toolbar.role("opacity");
 	// The slider is log-scaled: log10(0.1) = -1 sets the opacity scale to 0.1.
@@ -201,7 +201,7 @@ test("the opacity transfer graph round-trips its control points", async ({
 		.poll(async () => (await viewer.stats("3d")).variance, { timeout: 30_000 })
 		.toBeGreaterThan(1);
 
-	await viewer.toolbar.openPopover("3d-menu");
+	await viewer.toolbar.open("3d");
 	await expect(viewer.toolbar.role("opacity-graph")).toHaveCount(1);
 	const points = viewer.root.locator('[data-role="opacity-point"]');
 	// The graph shows the CT preset's actual shape (not a flat placeholder), so

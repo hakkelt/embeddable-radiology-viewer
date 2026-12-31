@@ -134,9 +134,11 @@ end
         repr = "magnitude",
         layout = "single",
         fps = 12,
+        toolbar = Dict("theme" => "stone"),
     )
     @test w.comm === nothing
     @test w.config["layout"] == "single"
+    @test w.config["toolbar"] == Dict("theme" => "stone")
     @test w.config["primary"]["deliversComplex"] == false
     @test w.config["comparison"] === nothing
     st = JSON3.read(w.state)

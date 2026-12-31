@@ -102,3 +102,9 @@ def test_preview_is_replaced_by_the_full_volume_while_the_kernel_lives():
 
 def test_only_a_preview_is_marked_as_one():
     assert view(np.zeros((4, 4, 4), dtype=np.uint8))._config["primary"]["preview"] is False
+
+
+def test_toolbar_options_reach_the_page():
+    look = {"theme": {"base": "stone", "accent": "#ff7ac6"}, "position": "left"}
+    assert view(np.zeros((4, 4, 2)), toolbar=look)._config["toolbar"] == look
+    assert view(np.zeros((4, 4, 2)))._config["toolbar"] is None

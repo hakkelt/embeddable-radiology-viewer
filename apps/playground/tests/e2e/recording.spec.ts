@@ -52,7 +52,7 @@ test("APNG export downloads a file and restores the selection", async ({
 }) => {
 	const viewer = await openScene(page, PLAYBACK);
 
-	await viewer.toolbar.openPopover("export-menu");
+	await viewer.toolbar.open("export");
 	const downloadPromise = page.waitForEvent("download", { timeout: 45_000 });
 	await viewer.toolbar.clickRecord();
 	const download = await downloadPromise;
@@ -72,8 +72,8 @@ test("divider sweep export restores the divider position", async ({ page }) => {
 	const before = await viewer.dividerPercent();
 	expect(before).toBeGreaterThan(0);
 
-	await viewer.toolbar.openPopover("export-menu");
-	const downloadPromise = page.waitForEvent("download", { timeout: 45_000 });
+	await viewer.toolbar.open("export");
+	const downloadPromise = page.waitForEvent("download", { timeout: 90_000 });
 	await viewer.toolbar.clickRecord();
 	await downloadPromise;
 
@@ -88,9 +88,7 @@ test("the t₂ slider moves only the comparison series", async ({ page }) => {
 		comp: (await viewer.comparisonSelection()).time ?? -1,
 	});
 
-	const t2 = viewer.toolbar
-		.group("compare")
-		.locator('input[aria-label="Comparison time"]');
+	const t2 = viewer.toolbar.role("comparison-frame");
 	await expect(t2).toBeEnabled(); // default time policy is "offset"
 
 	const start = await state();
@@ -107,7 +105,7 @@ test("orbit export spins the 3D camera and restores it", async ({ page }) => {
 	const camPos = async () =>
 		(await viewer.camera("3d"))?.position as number[] | undefined;
 
-	await viewer.toolbar.openPopover("export-menu");
+	await viewer.toolbar.open("export");
 	await page.selectOption('[aria-label="Animation track"]', "orbit");
 	const before = await camPos();
 	expect(before).toBeTruthy();

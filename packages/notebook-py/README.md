@@ -30,6 +30,17 @@ lie in the patient and labelled L/R, A/P and S/I; without it there are no labels
 NaN and infinite voxels are left out of the display range. NaN is drawn
 like the lowest value, so as black, and a probe reads it as NaN.
 
+## Look
+
+`toolbar=` sets the colours, icons and placement of the controls:
+
+```python
+view(ct, toolbar={"theme": "stone", "icons": "tabler", "position": "left"})
+view(ct, toolbar={"theme": {"base": "graphite", "accent": "#ff7ac6"}})
+```
+
+The [options](https://hakkelt.github.io/kvader/web#controls) are those of the web viewer.
+
 ## Embed policy (`embed=`)
 
 | value       | behaviour |

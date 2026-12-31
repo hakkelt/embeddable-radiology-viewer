@@ -54,9 +54,13 @@ _side_config(e::EncodedVolume) = Dict{String, Any}(
 
 """
     view(array; dims, spacing, origin, direction, labels, unit, select, repr,
-         layout="mpr", fps=10, compare=nothing, split=50, links=nothing, embed="auto")
+         layout="mpr", fps=10, compare=nothing, split=50, links=nothing, embed="auto",
+         toolbar=nothing)
 
 Render `array` in a Jupyter notebook and return the widget.
+
+`toolbar` sets the colours, icons and placement of the controls, for example
+`toolbar=Dict("theme" => "stone", "position" => "left")`.
 """
 function view(
         array::AbstractArray;
@@ -74,6 +78,7 @@ function view(
         split::Integer = 50,
         links::Union{Nothing, Dict} = nothing,
         embed::Union{Bool, String} = "auto",
+        toolbar::Union{Nothing, AbstractDict} = nothing,
     )
 
     dims = String[string(d) for d in dims]
@@ -83,7 +88,7 @@ function view(
     mk = (; dims, spacing, origin, direction, labels, unit)
     primary = encode(array; embed = embed, mk...)
 
-    config = Dict{String, Any}("primary" => _side_config(primary), "comparison" => nothing, "layout" => layout)
+    config = Dict{String, Any}("primary" => _side_config(primary), "comparison" => nothing, "layout" => layout, "toolbar" => toolbar)
     sides = Dict{String, Tuple{EncodedVolume, Vector{String}}}("primary" => (primary, dims))
 
     if compare !== nothing

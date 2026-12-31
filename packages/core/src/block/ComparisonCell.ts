@@ -84,7 +84,7 @@ export class ComparisonCell {
 
 		const divider = document.createElement("div");
 		divider.style.cssText =
-			"position:absolute;top:0;bottom:0;width:3px;margin-left:-1.5px;background:rgba(255,255,255,0.7);cursor:col-resize;z-index:20;touch-action:none;";
+			"position:absolute;top:0;bottom:0;width:3px;margin-left:-1.5px;background:rgba(255,255,255,0.7);cursor:col-resize;z-index:6;touch-action:none;";
 		divider.setAttribute("role", "separator");
 		divider.setAttribute("aria-orientation", "vertical");
 		divider.setAttribute("aria-label", "Comparison divider");

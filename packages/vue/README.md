@@ -17,6 +17,6 @@ import { KvaderViewer } from "@kvader/vue";
 </template>
 ```
 
-Props map to the element's imperative methods. `expose({ element })` gives the raw element via a
+Props map to the element's imperative methods; `:toolbar` takes the options of `configureToolbar`. `expose({ element })` gives the raw element via a
 template ref. Templating `<kvader-viewer>` directly still needs
 `compilerOptions.isCustomElement` in your build; this component does not.

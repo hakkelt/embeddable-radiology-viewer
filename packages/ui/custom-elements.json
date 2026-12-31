@@ -89,6 +89,30 @@
         },
         {
           "kind": "js",
+          "name": "IconName",
+          "declaration": {
+            "name": "IconName",
+            "module": "./toolbar/icons.js"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "IconSet",
+          "declaration": {
+            "name": "IconSet",
+            "module": "./toolbar/icons.js"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "IconSetName",
+          "declaration": {
+            "name": "IconSetName",
+            "module": "./toolbar/icons.js"
+          }
+        },
+        {
+          "kind": "js",
           "name": "*",
           "declaration": {
             "name": "*",
@@ -391,6 +415,41 @@
               "description": "Every control carries a single-key shortcut. Bound while the\nviewer (or anything in its shadow tree) holds focus, so two viewers on one\npage never both react and a key never fires while the host is typing\nelsewhere. A shortcut is ignored when focus is in a text field."
             },
             {
+              "kind": "field",
+              "name": "activeCellId",
+              "type": {
+                "text": "string | null"
+              },
+              "privacy": "private",
+              "default": "null",
+              "description": "The slice view that the arrow keys move: the one last pressed."
+            },
+            {
+              "kind": "method",
+              "name": "stepWithArrows",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "event",
+                  "type": {
+                    "text": "KeyboardEvent"
+                  }
+                },
+                {
+                  "name": "target",
+                  "type": {
+                    "text": "HTMLElement | undefined"
+                  }
+                }
+              ],
+              "description": "Up and down move one slice, except in the bar and its menus."
+            },
+            {
               "kind": "method",
               "name": "warnClosedHostRoot",
               "privacy": "private",
@@ -435,7 +494,7 @@
                   }
                 }
               ],
-              "description": "Host-facing toolbar surface (`toolbar: {...}`): where the bar\nfloats, whether it rests at reduced opacity, which groups are permitted,\nand any extra buttons the host adds. Each field is independent — passing\n`{ groups }` alone leaves position and auto-hide untouched."
+              "description": "Change how the controls look and which ones there are. Each option is\nindependent: one that is not given stays as it is."
             },
             {
               "kind": "method",
@@ -503,7 +562,17 @@
                   "text": "void"
                 }
               },
-              "description": "Push the single-layout slice index/count to the toolbar (\"single\" slice field)."
+              "description": "Tell the toolbar what the images show: the slice of each view, and the window."
+            },
+            {
+              "kind": "method",
+              "name": "refreshSlices",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              }
             },
             {
               "kind": "method",
@@ -1390,7 +1459,7 @@
             {
               "kind": "field",
               "name": "textContent",
-              "default": "` :host { display: block; position: relative; width: 100%; height: 100%; min-height: 200px; } /* Keeps the orientation labels clear of the toolbar. */ .stage { position: absolute; inset: 0; --kvader-label-bottom: 52px; } .stage:has(~ volume-toolbar[position='top']) { --kvader-label-top: 52px; --kvader-label-bottom: 6px; } `"
+              "default": "` :host { display: block; position: relative; width: 100%; height: 100%; min-height: 200px; } /* The toolbar places its parts into the same grid, around the stage. */ .frame { position: absolute; inset: 0; display: grid; background: #000; grid: \"bar bar\" auto \"side stage\" minmax(0, 1fr) \"strip strip\" auto / auto minmax(0, 1fr); } /* Keeps the orientation labels clear of a floating bar. */ .stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; } .stage:has(~ volume-toolbar[position='floating']) { --kvader-label-bottom: 70px; } .stage.no-text [data-edge] { display: none; } `"
             },
             {
               "kind": "field",
@@ -1398,11 +1467,15 @@
               "type": {
                 "text": "string"
               },
-              "default": "\"stage\""
+              "default": "\"frame\""
             },
             {
               "kind": "field",
-              "name": "onSliceIndexChange"
+              "name": "onSliceChange"
+            },
+            {
+              "kind": "field",
+              "name": "onVoiChange"
             },
             {
               "kind": "field",
@@ -1430,12 +1503,6 @@
           "attributes": [
             {
               "name": "layout"
-            },
-            {
-              "name": "toolbar-position"
-            },
-            {
-              "name": "toolbar-auto-hide"
             }
           ],
           "superclass": {
@@ -1488,7 +1555,7 @@
         },
         {
           "kind": "class",
-          "description": "The floating toolbar. Its groups follow the data: Signal (representation)\nis hidden when the volume is real, Dimensions is generated from\n`meta.extra`, and Playback is armed by a `time` axis.\n\n`extra: []` — the common, zero-config case — renders none of Signal,\nDimensions or Playback: no empty containers, no disabled controls. See\n`./axisControls.ts` for the decision logic and its unit tests.",
+          "description": "The controls around the images: the bar, the sliders of the extra dimensions\nbelow, and the slice sliders and values on top of the images. What is shown\nfollows the data: no representation menu for a real volume, no player without\na `time` axis, no empty or disabled groups.",
           "name": "VolumeToolbar",
           "members": [
             {
@@ -1543,21 +1610,19 @@
             },
             {
               "kind": "field",
-              "name": "sliceIndex",
+              "name": "slices",
               "type": {
-                "text": "number"
+                "text": "SliceView[]"
               },
-              "default": "0",
-              "attribute": "sliceIndex"
+              "default": "[]"
             },
             {
               "kind": "field",
-              "name": "sliceCount",
+              "name": "voi",
               "type": {
-                "text": "number"
+                "text": "VOIRange | undefined"
               },
-              "default": "1",
-              "attribute": "sliceCount"
+              "description": "The window of the primary side."
             },
             {
               "kind": "field",
@@ -1645,18 +1710,43 @@
                 "text": "Selection"
               },
               "default": "{}",
-              "description": "Comparison-side selection, for the dual time sliders under a split."
+              "description": "Comparison-side selection, for the second slider of an axis under a split."
             },
             {
               "kind": "field",
               "name": "position",
               "type": {
-                "text": "\"top\" | \"bottom\""
+                "text": "ToolbarPosition"
               },
-              "default": "\"bottom\"",
-              "description": "`'top'` or `'bottom'` — where the bar floats. Reflected for the CSS.",
+              "default": "\"top\"",
               "attribute": "position",
               "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "theme",
+              "type": {
+                "text": "ToolbarThemeName | ToolbarTheme"
+              },
+              "default": "\"auto\""
+            },
+            {
+              "kind": "field",
+              "name": "shape",
+              "type": {
+                "text": "ToolbarShape"
+              },
+              "default": "\"rounded\"",
+              "attribute": "shape",
+              "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "icons",
+              "type": {
+                "text": "IconSetName | IconSet"
+              },
+              "default": "\"lucide\""
             },
             {
               "kind": "field",
@@ -1665,9 +1755,18 @@
                 "text": "boolean"
               },
               "default": "false",
-              "description": "Resting reduced-opacity state until the pointer or focus enters. Reflected for the CSS.",
+              "description": "A floating bar fades until the pointer or the focus enters it.",
               "attribute": "auto-hide",
               "reflects": true
+            },
+            {
+              "kind": "field",
+              "name": "imageText",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "true",
+              "description": "Window values, slice numbers and orientation letters on the images."
             },
             {
               "kind": "field",
@@ -1730,7 +1829,7 @@
                 "text": "PrimaryToolId"
               },
               "default": "\"wwwc\"",
-              "description": "Which tool owns the primary mouse button — one radio set across two groups."
+              "description": "Which tool owns the primary mouse button."
             },
             {
               "kind": "field",
@@ -1802,12 +1901,49 @@
             },
             {
               "kind": "field",
-              "name": "invalidAxes",
+              "name": "fit",
               "type": {
-                "text": "Set<string>"
+                "text": "number"
               },
-              "default": "new Set()",
-              "description": "Axis names whose Dimensions input currently holds a rejected value. An\nout-of-range index is not silently clamped — the control reports it via\n`aria-invalid` and the selection is left untouched until the user fixes\nthe input."
+              "privacy": "private"
+            },
+            {
+              "kind": "field",
+              "name": "openMenu",
+              "type": {
+                "text": "MenuId | null"
+              },
+              "privacy": "private",
+              "default": "null"
+            },
+            {
+              "kind": "field",
+              "name": "sizeObserver",
+              "type": {
+                "text": "ResizeObserver | null"
+              },
+              "privacy": "private",
+              "default": "null"
+            },
+            {
+              "kind": "method",
+              "name": "applyTheme",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              }
+            },
+            {
+              "kind": "method",
+              "name": "barButtons",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "HTMLButtonElement[]"
+                }
+              }
             },
             {
               "kind": "method",
@@ -1968,50 +2104,588 @@
             },
             {
               "kind": "method",
-              "name": "renderBindingsGroup",
+              "name": "renderBar",
               "privacy": "private",
-              "description": "Single button + popover: doubles as a legend (title lists the current mapping) and a reassignment menu."
+              "parameters": [
+                {
+                  "name": "meta",
+                  "type": {
+                    "text": "VolumeMeta"
+                  }
+                }
+              ]
             },
             {
               "kind": "method",
-              "name": "renderSliceGroup",
+              "name": "renderOptionalMenus",
               "privacy": "private",
-              "description": "Single-layout slice index — an input field alongside the extra-dimension selectors."
+              "parameters": [
+                {
+                  "name": "show",
+                  "type": {
+                    "text": "(\n\t\t\tname: ToolbarGroupName,\n\t\t\tapplies: boolean,\n\t\t\tdraw: () => unknown,\n\t\t) => unknown"
+                  }
+                }
+              ]
             },
             {
               "kind": "method",
-              "name": "renderLayoutGroup",
+              "name": "icon",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "name",
+                  "type": {
+                    "text": "IconName"
+                  }
+                },
+                {
+                  "name": "size",
+                  "optional": true,
+                  "type": {
+                    "text": "number"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "renderMenu",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "menu",
+                  "type": {
+                    "text": "{\n\t\tid: MenuId;\n\t\ticon?: IconName;\n\t\tsymbol?: string;\n\t\tlabel: string;\n\t\t/** Shown beside the icon while there is room. */\n\t\ttext?: string;\n\t\tpressed?: boolean;\n\t\titems?: MenuItem[];\n\t\tcontent?: unknown;\n\t}"
+                  }
+                }
+              ],
+              "description": "A button that opens a panel: a list of `items` (an ARIA menu) or any other\n`content` (a dialog). The browser's popover does the rest: it is drawn\nabove everything, and closes on Escape or a click elsewhere."
+            },
+            {
+              "kind": "method",
+              "name": "renderItem",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "item",
+                  "type": {
+                    "text": "MenuItem"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field",
+              "name": "closeMenu",
+              "privacy": "private",
+              "readonly": true
+            },
+            {
+              "kind": "method",
+              "name": "returnFocus",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "panel",
+                  "type": {
+                    "text": "HTMLElement"
+                  }
+                }
+              ],
+              "description": "The focus goes back to the button, not lost with the closing panel."
+            },
+            {
+              "kind": "field",
+              "name": "placeOpenPanel",
+              "privacy": "private",
+              "readonly": true
+            },
+            {
+              "kind": "method",
+              "name": "placePanel",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "panel",
+                  "type": {
+                    "text": "HTMLElement"
+                  }
+                }
+              ],
+              "description": "Beside its button, on the side with room, and never outside the window."
+            },
+            {
+              "kind": "method",
+              "name": "moveFocus",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "buttons",
+                  "type": {
+                    "text": "HTMLElement[]"
+                  }
+                },
+                {
+                  "name": "e",
+                  "type": {
+                    "text": "KeyboardEvent"
+                  }
+                }
+              ],
+              "description": "Move the focus along `buttons` with the arrow keys, Home and End."
+            },
+            {
+              "kind": "method",
+              "name": "onBarKeydown",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "e",
+                  "type": {
+                    "text": "KeyboardEvent"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "onMenuKeydown",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "e",
+                  "type": {
+                    "text": "KeyboardEvent"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "renderLayoutMenu",
               "privacy": "private"
             },
             {
               "kind": "method",
-              "name": "renderToolButton",
+              "name": "toolItem",
               "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "MenuItem"
+                }
+              },
               "parameters": [
                 {
                   "name": "id",
                   "type": {
                     "text": "PrimaryToolId"
                   }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "renderManipulation",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderButton",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "button",
+                  "type": {
+                    "text": "{\n\t\ticon: IconName;\n\t\tlabel: string;\n\t\tkey?: string;\n\t\ttool?: PrimaryToolId;\n\t\trole?: string;\n\t\tpressed?: boolean;\n\t\tpick: () => void;\n\t}"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "field",
+              "name": "lastMeasure",
+              "type": {
+                "text": "PrimaryToolId"
+              },
+              "privacy": "private",
+              "default": "MEASURE_TOOL_IDS[0]",
+              "description": "The measuring tool used last, which the button keeps showing."
+            },
+            {
+              "kind": "method",
+              "name": "renderMeasureMenu",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderSignalMenu",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderReset",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderExtra",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "className",
+                  "default": "\"button wide\""
+                }
+              ],
+              "description": "Host-supplied buttons (`toolbar.extra`): a viewer embedded in a\nlarger product extends the one control surface rather than rebuilding it."
+            },
+            {
+              "kind": "method",
+              "name": "hasMore",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "roomy",
+                  "type": {
+                    "text": "boolean"
+                  }
+                }
+              ],
+              "description": "A host that asks for a few groups only gets no menu that belongs to none of them."
+            },
+            {
+              "kind": "method",
+              "name": "renderMoreMenu",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "roomy",
+                  "type": {
+                    "text": "boolean"
+                  }
+                }
+              ],
+              "description": "Settings that are rarely touched, and whatever did not fit on the bar."
+            },
+            {
+              "kind": "method",
+              "name": "renderShortcuts",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderPlaybackSection",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderBindingsSection",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderCompareSection",
+              "privacy": "private"
+            },
+            {
+              "kind": "method",
+              "name": "renderLock",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "prop",
+                  "type": {
+                    "text": "\"camera\" | \"voi\""
+                  }
                 },
                 {
-                  "name": "glyph",
+                  "name": "label",
+                  "type": {
+                    "text": "string"
+                  }
+                },
+                {
+                  "name": "hint",
                   "type": {
                     "text": "string"
                   }
                 }
               ],
-              "description": "Exclusive: one active primary-button tool across Manipulation *and* Measure."
+              "description": "Camera and window are linked or not. A link keeps the difference there was\nwhen it was made, and \"Align\" removes that difference."
             },
             {
               "kind": "method",
-              "name": "renderManipulationGroup",
+              "name": "renderTrack",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "track",
+                  "type": {
+                    "text": "{\n\t\tlabel: string;\n\t\trole: string;\n\t\tindex: number;\n\t\tcount: number;\n\t\t/** What the position stands for, such as \"20 ms\". */\n\t\tnamed?: string;\n\t\tpick: (index: number) => void;\n\t}"
+                  }
+                }
+              ],
+              "description": "A slim track with a flat handle that carries the position, counted from 1."
+            },
+            {
+              "kind": "method",
+              "name": "renderSlice",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "slice",
+                  "type": {
+                    "text": "SliceView"
+                  }
+                },
+                {
+                  "name": "first",
+                  "type": {
+                    "text": "boolean"
+                  }
+                }
+              ],
+              "description": "Names the slice of one view, with buttons for whoever has no mouse wheel."
+            },
+            {
+              "kind": "method",
+              "name": "renderStep",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "slice",
+                  "type": {
+                    "text": "SliceView"
+                  }
+                },
+                {
+                  "name": "by",
+                  "type": {
+                    "text": "1 | -1"
+                  }
+                }
+              ],
+              "description": "Down is the next slice, as it is for the mouse wheel and the arrow keys."
+            },
+            {
+              "kind": "method",
+              "name": "stepSlice",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "cellId",
+                  "type": {
+                    "text": "string"
+                  }
+                },
+                {
+                  "name": "by",
+                  "type": {
+                    "text": "number"
+                  }
+                }
+              ],
+              "description": "Move one view by a number of slices, stopping at the ends."
+            },
+            {
+              "kind": "method",
+              "name": "holdStep",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "cellId",
+                  "type": {
+                    "text": "string"
+                  }
+                },
+                {
+                  "name": "by",
+                  "type": {
+                    "text": "number"
+                  }
+                }
+              ],
+              "description": "Step once, and keep stepping while the button is held down."
+            },
+            {
+              "kind": "method",
+              "name": "renderWindow",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "{ lower, upper }",
+                  "type": {
+                    "text": "VOIRange"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "renderStrip",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "meta",
+                  "type": {
+                    "text": "VolumeMeta"
+                  }
+                }
+              ],
+              "description": "Time, along the lower edge of the images."
+            },
+            {
+              "kind": "method",
+              "name": "renderPlayButton",
               "privacy": "private"
             },
             {
               "kind": "method",
-              "name": "renderMeasureGroup",
-              "privacy": "private"
+              "name": "renderAxes",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "axes",
+                  "type": {
+                    "text": "AxisSelectorSpec[]"
+                  }
+                }
+              ],
+              "description": "Every other dimension: a number field on the bar, or in a menu when there are too many."
+            },
+            {
+              "kind": "method",
+              "name": "renderAxisField",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "field",
+                  "type": {
+                    "text": "{\n\t\taxis: AxisSelectorSpec;\n\t\tlabel: string;\n\t\tindex: number;\n\t\tcomparison?: boolean;\n\t\tpick: (index: number) => void;\n\t}"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "renderNumber",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "field",
+                  "type": {
+                    "text": "{\n\t\tlabel: string;\n\t\trole: string;\n\t\taxis?: string;\n\t\tindex: number;\n\t\tcount: number;\n\t\tpick: (index: number) => void;\n\t}"
+                  }
+                }
+              ],
+              "description": "Counts from 1. A number out of range is marked, and gone when the field loses the focus."
+            },
+            {
+              "kind": "method",
+              "name": "axisLinks",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "AxisLinkRow[]"
+                }
+              },
+              "description": "How each axis of the two volumes is linked; empty without a comparison."
+            },
+            {
+              "kind": "method",
+              "name": "comparisonAxis",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "AxisSelectorSpec | undefined"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "link",
+                  "type": {
+                    "text": "AxisLinkRow | undefined"
+                  }
+                }
+              ],
+              "description": "The axis of the second volume, unless it only repeats the first."
+            },
+            {
+              "kind": "method",
+              "name": "renderAxisLink",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "link",
+                  "type": {
+                    "text": "AxisLinkRow"
+                  }
+                }
+              ],
+              "description": "One axis in the Compare panel: how B follows A, and where B stands."
+            },
+            {
+              "kind": "method",
+              "name": "emitComparison",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "name",
+                  "type": {
+                    "text": "string"
+                  }
+                },
+                {
+                  "name": "value",
+                  "type": {
+                    "text": "number"
+                  }
+                }
+              ]
             },
             {
               "kind": "field",
@@ -2023,7 +2697,7 @@
               "static": true,
               "readonly": true,
               "default": "-2",
-              "description": "log10-scaled position for the alpha slider: p in [-2, log10(2)] maps to opacity in [0.01, 2]."
+              "description": "log10-scaled position for the opacity slider: p in [-2, log10(2)] maps to opacity in [0.01, 2]."
             },
             {
               "kind": "field",
@@ -2034,12 +2708,12 @@
             },
             {
               "kind": "method",
-              "name": "render3dGroup",
+              "name": "render3dSection",
               "privacy": "private"
             },
             {
               "kind": "field",
-              "name": "draggingPointIndex",
+              "name": "draggedPoint",
               "type": {
                 "text": "number | null"
               },
@@ -2048,29 +2722,45 @@
             },
             {
               "kind": "method",
-              "name": "renderOpacityGraph",
+              "name": "movePoint",
               "privacy": "private",
-              "description": "The draggable opacity transfer *graph*. A small SVG whose\ncontrol points map to `opacityCurve3d`; dragging one emits\n`kvader-opacity-curve-change` with the whole point list. Endpoints keep their\nx (0 and 1); interior points move freely and stay x-sorted."
-            },
-            {
-              "kind": "method",
-              "name": "renderOutputGroup",
-              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
               "parameters": [
                 {
-                  "name": "showExport",
+                  "name": "i",
                   "type": {
-                    "text": "boolean"
+                    "text": "number"
+                  }
+                },
+                {
+                  "name": "x",
+                  "type": {
+                    "text": "number"
+                  }
+                },
+                {
+                  "name": "y",
+                  "type": {
+                    "text": "number"
                   }
                 }
               ],
-              "description": "Output: reset view, save image, save animation. Always\npresent; the animation half degrades to a disabled control when the\ncurrent volume and layout offer no track to sweep."
+              "description": "Move one point of the opacity graph. The ends keep their x, and points never pass each other."
             },
             {
               "kind": "method",
-              "name": "renderExtraGroup",
+              "name": "renderOpacityGraph",
               "privacy": "private",
-              "description": "Host-supplied buttons (`toolbar.extra`): a viewer embedded in a\nlarger product extends the one control surface rather than rebuilding it.\nA click emits `kvader-extra-action` carrying the button id; the element routes\nit back to the host's callback."
+              "description": "Opacity over intensity: drag the points, or move them with the arrow keys."
+            },
+            {
+              "kind": "method",
+              "name": "renderExportMenu",
+              "privacy": "private"
             },
             {
               "kind": "method",
@@ -2089,114 +2779,36 @@
                   }
                 }
               ],
-              "description": "The full range for the current export track kind, for the range inputs' bounds and reset."
-            },
-            {
-              "kind": "method",
-              "name": "renderExportControls",
-              "privacy": "private",
-              "description": "One button opening a popover for export configuration: the\nmenu's content changes with the selected track kind — a static/orbit/\nsplit sweep has no \"which frames\" range, so no range inputs are shown."
-            },
-            {
-              "kind": "method",
-              "name": "renderLockButton",
-              "privacy": "private",
-              "parameters": [
-                {
-                  "name": "prop",
-                  "type": {
-                    "text": "\"camera\" | \"voi\""
-                  }
-                },
-                {
-                  "name": "what",
-                  "type": {
-                    "text": "string"
-                  }
-                }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "renderCompareGroup",
-              "privacy": "private"
-            },
-            {
-              "kind": "method",
-              "name": "renderPolicyButton",
-              "privacy": "private",
-              "parameters": [
-                {
-                  "name": "opts",
-                  "type": {
-                    "text": "{\n\t\tlabel: string;\n\t\tpolicy: LinkPolicy;\n\t\tglyph: string;\n\t\ttitle: string;\n\t\tclearTarget: ClearDiffDetail;\n\t\tonClick: (() => void) | undefined;\n\t}"
-                  }
-                }
-              ],
-              "description": "The one link-policy button. Camera and VOI are two-state — 🔒\nlocked (`offset`, holding the diff captured when locked, zero by default)\nor 🔓 unlocked (`free`) — while a per-axis button cycles 🔗/↔/⊘. Both\nshapes carry the same right-click: while a diff is being held, clear it\nback to zero. `clearTarget` names what that clears, so an axis button\nclears the axis offset rather than nothing at all."
-            },
-            {
-              "kind": "method",
-              "name": "renderDualTimeSliders",
-              "privacy": "private",
-              "description": "When both series carry a\n`time` axis, a second slider for the comparison series plus a live\n`timeDiff` readout. The 🔗/↔/⊘ button for the `time` axis (rendered above)\nis the lock: `↔` holds the diff, `⊘` frees the two sliders entirely."
-            },
-            {
-              "kind": "method",
-              "name": "renderSignalGroup",
-              "privacy": "private"
-            },
-            {
-              "kind": "method",
-              "name": "renderAxisSelector",
-              "privacy": "private",
-              "parameters": [
-                {
-                  "name": "axis",
-                  "type": {
-                    "text": "ReturnType<typeof planDimensions>[\"selectors\"][number]"
-                  }
-                }
-              ],
-              "description": "One axis selector. Shared by the inline row and the overflow popover."
+              "description": "The full range for the current export track kind; null when it has no frames to choose from."
             },
             {
               "kind": "field",
-              "name": "DIM_INLINE_LIMIT",
+              "name": "sliceCount",
               "type": {
                 "text": "number"
               },
               "privacy": "private",
-              "static": true,
-              "readonly": true,
-              "default": "4",
-              "description": "Above this many axis selectors the Dimensions group becomes a popover."
+              "description": "Slices in the first view, which is the one a slice animation counts by.",
+              "readonly": true
             },
             {
               "kind": "method",
-              "name": "renderDimensionsGroup",
-              "privacy": "private",
-              "parameters": [
-                {
-                  "name": "selectors",
-                  "type": {
-                    "text": "ReturnType<typeof planDimensions>[\"selectors\"]"
-                  }
-                }
-              ]
+              "name": "renderAnimationSection",
+              "privacy": "private"
             },
             {
               "kind": "method",
-              "name": "renderPlaybackGroup",
+              "name": "renderExportRange",
               "privacy": "private",
               "parameters": [
                 {
-                  "name": "player",
+                  "name": "[first, last]",
                   "type": {
-                    "text": "NonNullable<ReturnType<typeof planDimensions>[\"player\"]>"
+                    "text": "[number, number]"
                   }
                 }
-              ]
+              ],
+              "description": "Counts from 1, like every number on screen."
             }
           ],
           "events": [
@@ -2224,22 +2836,6 @@
               "default": "false",
               "description": "Set by the element during playback when the shown frame's slices are not yet resident.",
               "fieldName": "buffering"
-            },
-            {
-              "name": "sliceIndex",
-              "type": {
-                "text": "number"
-              },
-              "default": "0",
-              "fieldName": "sliceIndex"
-            },
-            {
-              "name": "sliceCount",
-              "type": {
-                "text": "number"
-              },
-              "default": "1",
-              "fieldName": "sliceCount"
             },
             {
               "name": "fps",
@@ -2285,11 +2881,18 @@
             {
               "name": "position",
               "type": {
-                "text": "\"top\" | \"bottom\""
+                "text": "ToolbarPosition"
               },
-              "default": "\"bottom\"",
-              "description": "`'top'` or `'bottom'` — where the bar floats. Reflected for the CSS.",
+              "default": "\"top\"",
               "fieldName": "position"
+            },
+            {
+              "name": "shape",
+              "type": {
+                "text": "ToolbarShape"
+              },
+              "default": "\"rounded\"",
+              "fieldName": "shape"
             },
             {
               "name": "auto-hide",
@@ -2297,7 +2900,7 @@
                 "text": "boolean"
               },
               "default": "false",
-              "description": "Resting reduced-opacity state until the pointer or focus enters. Reflected for the CSS.",
+              "description": "A floating bar fades until the pointer or the focus enters it.",
               "fieldName": "autoHide"
             },
             {
@@ -2536,6 +3139,44 @@
     },
     {
       "kind": "javascript-module",
+      "path": "src/toolbar/icons.ts",
+      "declarations": [
+        {
+          "kind": "function",
+          "name": "icon",
+          "parameters": [
+            {
+              "name": "chosen",
+              "type": {
+                "text": "IconSetName | IconSet"
+              }
+            },
+            {
+              "name": "name",
+              "type": {
+                "text": "IconName"
+              }
+            },
+            {
+              "name": "size",
+              "default": "18"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "icon",
+          "declaration": {
+            "name": "icon",
+            "module": "src/toolbar/icons.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
       "path": "src/toolbar/mouseBindingsControls.ts",
       "declarations": [
         {
@@ -2566,7 +3207,7 @@
         {
           "kind": "variable",
           "name": "BINDABLE_TOOLS",
-          "default": "Object.keys(BINDABLE_TOOL_LABELS)"
+          "default": "Object.keys( BINDABLE_TOOL_LABELS, )"
         },
         {
           "kind": "function",
@@ -2661,6 +3302,14 @@
         },
         {
           "kind": "js",
+          "name": "BINDABLE_TOOLS",
+          "declaration": {
+            "name": "BINDABLE_TOOLS",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
           "name": "toInputMap",
           "declaration": {
             "name": "toInputMap",
@@ -2680,14 +3329,6 @@
           "name": "assignInput",
           "declaration": {
             "name": "assignInput",
-            "module": "src/toolbar/mouseBindingsControls.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "BINDABLE_TOOLS",
-          "declaration": {
-            "name": "BINDABLE_TOOLS",
             "module": "src/toolbar/mouseBindingsControls.ts"
           }
         }
@@ -2739,6 +3380,28 @@
           "declaration": {
             "name": "loadOrDefaultMouseBindings",
             "module": "src/toolbar/mouseBindingsStorage.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/toolbar/styles.ts",
+      "declarations": [
+        {
+          "kind": "variable",
+          "name": "toolbarStyles",
+          "default": "css` :host { display: contents; --bar: var(--kvader-bar, light-dark(#f5f6f8, #1c1f24)); --panel: var(--kvader-panel, light-dark(#ffffff, #262a31)); --line: var(--kvader-line, light-dark(#d3d7dd, #343a43)); --text: var(--kvader-text, light-dark(#1d2126, #e8eaed)); --dim: var(--kvader-text-dim, light-dark(#5a636e, #a3abb6)); --accent: var(--kvader-accent, light-dark(#0b63ce, #5aa9ff)); --on-accent: var(--kvader-on-accent, light-dark(#ffffff, #08111c)); --size: 34px; --radius: 6px; --panel-radius: 8px; color: var(--text); font: 13px/1.45 system-ui, sans-serif; } :host([theme='light']) { color-scheme: light; } :host([theme='graphite']), :host([theme='teal']), :host([theme='stone']) { color-scheme: dark; } :host([theme='teal']) { --bar: var(--kvader-bar, #0e2029); --panel: var(--kvader-panel, #16303c); --line: var(--kvader-line, #25404c); --text: var(--kvader-text, #e3eef1); --dim: var(--kvader-text-dim, #93abb4); --accent: var(--kvader-accent, #41c9b8); --on-accent: var(--kvader-on-accent, #04201c); } :host([theme='stone']) { --bar: var(--kvader-bar, #2a2723); --panel: var(--kvader-panel, #37332d); --line: var(--kvader-line, #474139); --text: var(--kvader-text, #f0ebe3); --dim: var(--kvader-text-dim, #b5ab9d); --accent: var(--kvader-accent, #e3b04b); --on-accent: var(--kvader-on-accent, #241a05); } :host([shape='square']) { --radius: 2px; --panel-radius: 3px; } :host([shape='round']) { --radius: 22px; --panel-radius: 14px; } @media (pointer: coarse) { :host { --size: 44px; } } /* ── The bar ── */ .bar { grid-area: bar; z-index: 10; display: flex; align-items: center; gap: 3px; min-width: 0; box-sizing: border-box; padding: 5px 6px; background: var(--bar); border-bottom: 1px solid var(--line); white-space: nowrap; } :host([position='left']) .bar { grid-area: side; flex-direction: column; min-height: 0; border-bottom: 0; border-right: 1px solid var(--line); } :host([position='floating']) .bar { grid-area: stage; position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); border: 1px solid var(--line); border-radius: calc(var(--radius) + 6px); transition: opacity 120ms ease; } /* Out of the way until the pointer or the keyboard focus enters. */ :host([position='floating'][auto-hide]) .bar:not(:hover, :focus-within) { opacity: 0.32; } .group { display: flex; flex-direction: inherit; align-items: center; gap: 3px; } .spacer { flex: 1; } :host([position='floating']) .spacer { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--line); } button, select, input { font: inherit; } .button { display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 6px; box-sizing: border-box; min-width: var(--size); height: var(--size); padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); cursor: pointer; } .button.wide { padding: 0 9px; } .button:hover, .button[data-open] { background: var(--line); } .button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); } .button:disabled { opacity: 0.45; cursor: default; } /* The mathematical sign of a representation, in place of an icon. */ .symbol { min-width: 18px; text-align: center; font-weight: 600; } svg { flex: none; } /* ── Menus and panels: in the top layer, so nothing can clip them ── */ .panel { position: fixed; inset: auto; margin: 0; box-sizing: border-box; min-width: 200px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--panel); color: var(--text); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); white-space: nowrap; } .item { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: max(32px, calc(var(--size) - 2px)); padding: 0 10px; border: 0; border-radius: calc(var(--panel-radius) - 2px); background: transparent; color: var(--text); text-align: left; cursor: pointer; } .item:hover, .item:focus-visible { background: var(--line); } .item .name { flex: 1; } .item .symbol { min-width: 40px; text-align: left; } .item .mark { display: flex; width: 16px; color: var(--accent); } kbd { font: inherit; color: var(--dim); text-transform: uppercase; } .section { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; } .section + .section, .item + .section, .section + .item { border-top: 1px solid var(--line); } h3 { margin: 0; font: inherit; font-weight: 600; } .field { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 28px; } .field.start { justify-content: flex-start; gap: 8px; } .field .grow { flex: 1; } .panel select, .panel input[type='number'], .action { box-sizing: border-box; min-height: 28px; padding: 2px 6px; border: 1px solid var(--dim); border-radius: min(var(--radius), 8px); background: var(--bar); color: var(--text); } .panel input[type='number'] { width: 5em; } .action { padding: 2px 12px; cursor: pointer; } .action.main { border-color: var(--accent); background: var(--accent); color: var(--on-accent); } .action:disabled { opacity: 0.6; cursor: default; } input[type='range'], input[type='checkbox'] { accent-color: var(--accent); } input[type='checkbox'] { width: 16px; height: 16px; margin: 0; } dl { display: grid; grid-template-columns: auto auto; gap: 4px 20px; margin: 6px 0 0; } dd { margin: 0; text-align: right; } summary { min-height: 24px; cursor: pointer; } /* ── Number fields of the extra dimensions ── */ .axis { padding: 0 6px; } .number { display: flex; align-items: center; height: 26px; padding-right: 6px; border: 1px solid var(--dim); border-radius: min(var(--radius), 8px); background: var(--panel); font-variant-numeric: tabular-nums; } .number:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; } .number:has([aria-invalid]) { outline: 2px solid light-dark(#c62828, #ff8a80); } .number input[type='number'] { width: 3.2em; min-height: 24px; padding: 0 4px; border: 0; outline: 0; background: transparent; color: var(--text); text-align: right; } .bar > .group .axis { gap: 6px; } .number .of { color: var(--dim); } /* ── Time: a slim track with a flat, numbered handle ── */ .track { --thumb: 36px; position: relative; height: 24px; min-width: 0; } .track::before { content: ''; position: absolute; inset: 9px 0; border-radius: min(var(--radius), 3px); background: var(--line); } .track input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; outline: 0; cursor: pointer; } /* The number needs an element of its own; the real thumb lies under it. */ .track input::-webkit-slider-thumb { appearance: none; width: var(--thumb); height: 20px; background: transparent; } .track input::-moz-range-thumb { width: var(--thumb); height: 20px; border: 0; background: transparent; } .track .handle { position: absolute; top: 3px; left: calc(var(--at) * (100% - var(--thumb))); width: var(--thumb); height: 18px; border-radius: min(var(--radius), 9px); background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; } .track input:focus-visible + .handle { outline: 2px solid var(--text); outline-offset: 1px; } .strip { grid-area: strip; display: flex; align-items: center; gap: 8px; min-width: 0; box-sizing: border-box; padding: 3px 12px 3px 6px; background: var(--bar); border-top: 1px solid var(--line); white-space: nowrap; } .tracks { flex: 1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; } .value { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; } .buffering { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: turn 0.9s linear infinite; } @keyframes turn { to { transform: rotate(1turn); } } /* ── On the image, which is dark in every theme ── */ .over { grid-area: stage; position: absolute; z-index: 7; container-type: size; pointer-events: none; --edge: 6px; color: #f2f4f6; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px #000, 0 1px 2px #000; white-space: nowrap; } :host([position='floating']) .over { --edge: calc(var(--size) + 32px); } .window { position: absolute; left: 8px; bottom: calc(var(--edge) + 4px); } .slice { position: absolute; right: 6px; bottom: var(--edge); display: flex; align-items: center; gap: 4px; } .step { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.45); border-radius: min(var(--radius), 12px); background: rgba(0, 0, 0, 0.45); color: inherit; cursor: pointer; pointer-events: auto; touch-action: none; } .step:hover { background: rgba(90, 90, 90, 0.75); } .step:focus-visible { outline-color: #fff; } .step[aria-disabled='true'] { opacity: 0.45; cursor: default; } .step.up svg { transform: rotate(180deg); } @media (pointer: coarse) { .step { width: 36px; height: 36px; } } /* Too narrow for both: which slice it is matters more. */ @container (max-width: 280px) { .window { display: none; } } .graph circle { fill: var(--accent); cursor: pointer; } :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } .button:focus-visible { outline-offset: 1px; } @media (prefers-reduced-motion: reduce) { :host([position='floating']) .bar { transition: none; } .buffering { animation: none; } } `",
+          "description": "The toolbar draws its parts straight into the viewer's grid (`display:\ncontents`): `bar` beside or over the images, `strip` below them.\n\nEvery colour can be overridden from the page with a `--kvader-*` property."
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "toolbarStyles",
+          "declaration": {
+            "name": "toolbarStyles",
+            "module": "src/toolbar/styles.ts"
           }
         }
       ]
