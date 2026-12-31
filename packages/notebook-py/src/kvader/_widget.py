@@ -48,7 +48,7 @@ class KvaderViewer(anywidget.AnyWidget):
         reply_id = content.get("_id")
 
         if op == "getMeta":
-            self.send({"_id": reply_id, "meta": encoded.meta})
+            self.send({"_id": reply_id, "meta": encoded.full_meta})
             return
 
         data = slab_bytes(
@@ -65,6 +65,7 @@ def _side_config(encoded: EncodedVolume) -> dict:
     return {
         "meta": encoded.meta,
         "deliversComplex": encoded.delivers_complex,
+        "preview": encoded.preview_of is not None,
         "embed": (
             None
             if encoded.base64 is None

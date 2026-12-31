@@ -22,6 +22,8 @@ export type FixtureName =
 	| "ct-minimal"
 	| "stride"
 	| "stride-nd"
+	| "stride-oblique"
+	| "dyn-rescaled"
 	| "dyn"
 	| "dyn-long"
 	| "cplx"
@@ -387,6 +389,26 @@ function dupTime(): Fixture {
 	};
 }
 
+/** `stride`, turned 30° about z: tells a matrix from its transpose. */
+function strideOblique(): Fixture {
+	const f = stride();
+	return { ...f, meta: { ...f.meta, direction: ctOblique().meta.direction } };
+}
+
+/** An extra axis and a rescale together: the two take different paths. */
+function dynRescaled(): Fixture {
+	const f = dynamic(2);
+	return {
+		...f,
+		meta: {
+			...f.meta,
+			slope: 0.5,
+			intercept: -200,
+			valueRanges: { magnitude: { lower: -200, upper: 600 } },
+		},
+	};
+}
+
 const BUILDERS: Record<FixtureName, () => Fixture> = {
 	ct,
 	"ct-aniso": ctAniso,
@@ -394,6 +416,8 @@ const BUILDERS: Record<FixtureName, () => Fixture> = {
 	"ct-minimal": ctMinimal,
 	stride,
 	"stride-nd": strideNd,
+	"stride-oblique": strideOblique,
+	"dyn-rescaled": dynRescaled,
 	dyn: () => dynamic(8),
 	"dyn-long": () => dynamic(64),
 	cplx,

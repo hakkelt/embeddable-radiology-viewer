@@ -26,6 +26,8 @@ import type { KvaderViewerElement } from "./kvader-viewer-element";
  * - `embed` present  -> the bytes rode along in the notebook JSON as a
  *   base64 gzip blob; decode into an `InlineSource`. This is what survives
  *   `nbconvert` to a single HTML with the kernel dead.
+ * - `embed` with `preview` -> the same, but only a coarse copy rode along. It is
+ *   shown at once and replaced by the full volume if a kernel answers.
  * - `embed` null     -> `KernelSource` over the ipywidgets comm; slabs are
  *   fetched lazily and the viewer stops working when the kernel dies.
  */
@@ -38,6 +40,8 @@ interface EmbedPayload {
 interface SideConfig {
 	meta: VolumeMeta;
 	embed: EmbedPayload | null;
+	/** `embed` is a downsampled copy; the kernel has the full volume. */
+	preview?: boolean;
 	deliversComplex: boolean;
 }
 
@@ -86,7 +90,7 @@ class KernelSourceForTarget extends KernelSource {
 	constructor(
 		comm: KernelComm,
 		deliversComplex: boolean,
-		meta: VolumeMeta,
+		meta: VolumeMeta | undefined,
 		private readonly target: string,
 	) {
 		super(
@@ -210,6 +214,28 @@ async function render({
 	// Apply an author-provided starting state (deep link / `select=` / `repr=`).
 	const initial = model.get("_state");
 	if (typeof initial === "string" && initial.length > 0) onRemoteState();
+
+	// ─── Previews: swap in the full volume, if a kernel is there to send it ──
+	const upgrade = async (
+		side: SideConfig | null,
+		target: "primary" | "comparison",
+	) => {
+		if (!side?.preview) return;
+		const full = new KernelSourceForTarget(
+			comm,
+			side.deliversComplex,
+			undefined, // the kernel describes the full volume when asked
+			target,
+		);
+		try {
+			await full.getMeta(); // never answered in an exported page
+			await viewer.upgradeSource(full, target);
+		} catch (err) {
+			console.warn("kvader: showing the preview only", err);
+		}
+	};
+	void upgrade(config.primary, "primary");
+	void upgrade(config.comparison, "comparison");
 
 	const onRecording = (e: Event) => {
 		const { format, blob } = (e as CustomEvent).detail as {

@@ -68,6 +68,14 @@
           "name": "*",
           "declaration": {
             "name": "*",
+            "module": "src/viewerProps"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "*",
+          "declaration": {
+            "name": "*",
             "module": "src/toolbar/axisControls"
           }
         },
@@ -103,7 +111,7 @@
       "declarations": [
         {
           "kind": "class",
-          "description": "`<kvader-viewer>` — the implementation, not a wrapper. The React/Vue/Angular\npackages generate or hand-write thin adapters around this\nelement; nothing about them is duplicated here.\n\nRenders inside an open shadow root (cornerstone's mouse\ninteraction works unchanged there). Two instances on one page never\ncollide: each owns its own `Block`, which owns its own cornerstone\n`RenderingEngine` — the fix for structural change 1.\n\nPhase 2 adds comparison: `setComparisonSource` brings up a second volume in\na divider split, with per-property link policies driven from the toolbar.",
+          "description": "`<kvader-viewer>` — the implementation, not a wrapper. The React/Vue/Angular\npackages generate or hand-write thin adapters around this\nelement; nothing about them is duplicated here.\n\nRenders inside an open shadow root (cornerstone's mouse\ninteraction works unchanged there). Two instances on one page never\ncollide: each owns its own `Block`, which owns its own `Renderer`.\n\n`setComparisonSource` brings up a second volume in\na divider split, with per-property link policies driven from the toolbar.",
           "name": "KvaderViewerElement",
           "members": [
             {
@@ -156,6 +164,36 @@
               },
               "privacy": "private",
               "default": "null"
+            },
+            {
+              "kind": "field",
+              "name": "source",
+              "type": {
+                "text": "VolumeSource | null"
+              },
+              "privacy": "private",
+              "default": "null",
+              "description": "The volume to show, kept so that (re)connecting the element can load it."
+            },
+            {
+              "kind": "field",
+              "name": "sourceGen",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0",
+              "description": "Bumped per `setSource`, so a superseded load bails instead of replacing a newer one."
+            },
+            {
+              "kind": "field",
+              "name": "representationGen",
+              "type": {
+                "text": "number"
+              },
+              "privacy": "private",
+              "default": "0",
+              "description": "The same guard for representation switches."
             },
             {
               "kind": "field",
@@ -282,11 +320,11 @@
               "kind": "field",
               "name": "history",
               "type": {
-                "text": "ViewerState[]"
+                "text": "string[]"
               },
               "privacy": "private",
               "default": "[]",
-              "description": "A ring of view snapshots. Every coalesced `emitState` that produces a\nstate different from the current entry pushes onto it, discarding any\nredo tail. `undo()`/`redo()` walk the pointer and re-apply; capture is\nsuppressed while they do so."
+              "description": "Undo/redo snapshots, held as JSON text. `ViewerState` is JSON by\ndefinition (it is the StateCodec input), and storing the serialized form\nis both the identity check and the defensive copy — a drag records once\nper animation frame, so serializing the same state three times per entry\n(compare, clone, and again on replay) was the bulk of the cost."
             },
             {
               "kind": "field",
@@ -379,7 +417,7 @@
                   }
                 }
               ],
-              "description": "Restrict the Layout menu. One entry hides the menu entirely (\"hidden when only one layout is permitted\")."
+              "description": "Restrict the Layout menu. One entry hides the menu entirely (* \"hidden when only one layout is permitted\")."
             },
             {
               "kind": "method",
@@ -433,7 +471,7 @@
                   }
                 }
               ],
-              "description": "A layout change rebuilds every cell, so the volume, tool groups, VOI and\ncomparison have to be re-established on the new viewports — otherwise\nswitching from `single` to `mpr+3d` yields three empty panes."
+              "description": "A layout change rebuilds every cell. The block puts its own volumes and\nwindow back (`restoreVolumes`); what is left here is what only the element\nknows — tool groups, and bringing the comparison split back up."
             },
             {
               "kind": "field",
@@ -465,7 +503,7 @@
                   "text": "void"
                 }
               },
-              "description": "Push the single-layout slice index/count to the toolbar (the \"single\" slice field)."
+              "description": "Push the single-layout slice index/count to the toolbar (\"single\" slice field)."
             },
             {
               "kind": "method",
@@ -721,7 +759,79 @@
                   }
                 }
               ],
-              "description": "The one entry point: hand the element a VolumeSource and it renders."
+              "description": "The one entry point: hand the element a VolumeSource and it renders. When\ncalls overlap the latest one wins; a superseded call resolves without effect.\n\nBefore the element is in the document there is nothing to draw on: the call\nonly records the source and resolves, and the volume loads on connection."
+            },
+            {
+              "kind": "method",
+              "name": "loadSource",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "Promise<void>"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "source",
+                  "type": {
+                    "text": "VolumeSource"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "upgradeSource",
+              "return": {
+                "type": {
+                  "text": "Promise<void>"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "source",
+                  "type": {
+                    "text": "VolumeSource"
+                  }
+                },
+                {
+                  "name": "side",
+                  "default": "\"primary\"",
+                  "type": {
+                    "text": "Side"
+                  }
+                }
+              ],
+              "description": "Replace one side's source by a better copy of the same volume, such as the\nfull-resolution one behind a preview. The old copy stays on screen until\nthe new one is ready, and for good if loading fails; the view does not\nchange. Without effect if another source is set in the meantime."
+            },
+            {
+              "kind": "method",
+              "name": "sharpen",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "Promise<void>"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "side",
+                  "type": {
+                    "text": "Side"
+                  }
+                },
+                {
+                  "name": "controller",
+                  "type": {
+                    "text": "VolumeController"
+                  }
+                },
+                {
+                  "name": "oldRange",
+                  "default": "controller.voiRange"
+                }
+              ],
+              "description": "Show a sharper copy of what `side` shows, keeping camera, slice and window."
             },
             {
               "kind": "method",
@@ -910,24 +1020,6 @@
             },
             {
               "kind": "method",
-              "name": "onDriverFrame",
-              "privacy": "private",
-              "return": {
-                "type": {
-                  "text": "void"
-                }
-              },
-              "parameters": [
-                {
-                  "name": "frame",
-                  "type": {
-                    "text": "number"
-                  }
-                }
-              ]
-            },
-            {
-              "kind": "method",
               "name": "buildAxisTrack",
               "privacy": "private",
               "return": {
@@ -999,6 +1091,26 @@
                 }
               ],
               "description": "Drag of the comparison-side time slider under a split (dual time sliders)."
+            },
+            {
+              "kind": "method",
+              "name": "composeFrame",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "FrameComposer | null"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "overlay",
+                  "optional": true,
+                  "type": {
+                    "text": "string"
+                  }
+                }
+              ],
+              "description": "One composed still of what is on screen, at device-pixel resolution: the\nshared body of `saveImage` (which encodes it) and `getComposedFrame` (which\nhands back the pixels). `null` before a volume is set. `overlay` overrides\nthe configured burn-in text."
             },
             {
               "kind": "method",
@@ -1206,7 +1318,7 @@
             {
               "kind": "field",
               "name": "textContent",
-              "default": "` :host { display: block; position: relative; width: 100%; height: 100%; min-height: 200px; } .stage { position: absolute; inset: 0; } `"
+              "default": "` :host { display: block; position: relative; width: 100%; height: 100%; min-height: 200px; } /* Keeps the orientation labels clear of the toolbar. */ .stage { position: absolute; inset: 0; --kvader-label-bottom: 52px; } .stage:has(~ volume-toolbar[position='top']) { --kvader-label-top: 52px; --kvader-label-bottom: 6px; } `"
             },
             {
               "kind": "field",
@@ -1222,7 +1334,7 @@
             },
             {
               "kind": "field",
-              "name": "onFrame"
+              "name": "onDividerChange"
             },
             {
               "kind": "field",
@@ -1282,6 +1394,46 @@
     },
     {
       "kind": "javascript-module",
+      "path": "src/viewerProps.ts",
+      "declarations": [
+        {
+          "kind": "function",
+          "name": "applyViewerProps",
+          "return": {
+            "type": {
+              "text": "void"
+            }
+          },
+          "parameters": [
+            {
+              "name": "el",
+              "type": {
+                "text": "KvaderViewerElement"
+              }
+            },
+            {
+              "name": "props",
+              "type": {
+                "text": "ViewerProps"
+              }
+            }
+          ],
+          "description": "Apply a set of viewer props to the element. An absent key is left alone, so\nthis serves both a full first-mount application and a single-prop update.\n`comparisonSource: null` is the one meaningful null — it clears the split —\nwhich is why presence, not truthiness, decides whether it is acted on."
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "applyViewerProps",
+          "declaration": {
+            "name": "applyViewerProps",
+            "module": "src/viewerProps.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
       "path": "src/widget.ts",
       "declarations": [],
       "exports": [
@@ -1291,40 +1443,32 @@
           "declaration": {
             "module": "src/widget.ts"
           }
-        },
-        {
-          "kind": "js",
-          "name": "InlineSource",
-          "declaration": {
-            "name": "InlineSource",
-            "module": "src/widget.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "inlineSourceFromTyped",
-          "declaration": {
-            "name": "inlineSourceFromTyped",
-            "module": "src/widget.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "KernelSource",
-          "declaration": {
-            "name": "KernelSource",
-            "module": "src/widget.ts"
-          }
         }
       ]
     },
     {
       "kind": "javascript-module",
-      "path": "src/shims/registerComputeWorker.ts",
+      "path": "src/shims/unused.ts",
       "declarations": [
         {
           "kind": "function",
-          "name": "registerComputeWorker"
+          "name": "registerComputeWorker",
+          "return": {
+            "type": {
+              "text": "never"
+            }
+          },
+          "description": "`@cornerstonejs/tools` compute worker."
+        },
+        {
+          "kind": "function",
+          "name": "create",
+          "return": {
+            "type": {
+              "text": "never"
+            }
+          },
+          "description": "`xmlbuilder2`."
         }
       ],
       "exports": [
@@ -1333,382 +1477,15 @@
           "name": "registerComputeWorker",
           "declaration": {
             "name": "registerComputeWorker",
-            "module": "src/shims/registerComputeWorker.ts"
-          }
-        }
-      ]
-    },
-    {
-      "kind": "javascript-module",
-      "path": "src/toolbar/axisControls.ts",
-      "declarations": [
-        {
-          "kind": "function",
-          "name": "planDimensions",
-          "return": {
-            "type": {
-              "text": "DimensionsPlan"
-            }
-          },
-          "parameters": [
-            {
-              "name": "meta",
-              "type": {
-                "text": "Pick<VolumeMeta, \"extra\">"
-              }
-            }
-          ],
-          "description": "Pure decision logic behind the toolbar's generated Dimensions group — kept\nseparate from rendering so the zero-config regression (no dims -> no\ncontrols) is a plain unit test, not a DOM test.\n\n`time`, matched case-insensitively, is the one reserved name: the first\nsuch axis (declaration order) arms the Playback group instead of getting a\nplain selector. Every other axis — including a second `time`-named one,\nwhich is documented behaviour, not a silent choice — gets a compact\nnumber-input selector."
-        },
-        {
-          "kind": "function",
-          "name": "isZeroConfig",
-          "return": {
-            "type": {
-              "text": "boolean"
-            }
-          },
-          "parameters": [
-            {
-              "name": "meta",
-              "type": {
-                "text": "Pick<VolumeMeta, \"extra\">"
-              }
-            }
-          ]
-        }
-      ],
-      "exports": [
-        {
-          "kind": "js",
-          "name": "planDimensions",
-          "declaration": {
-            "name": "planDimensions",
-            "module": "src/toolbar/axisControls.ts"
+            "module": "src/shims/unused.ts"
           }
         },
         {
           "kind": "js",
-          "name": "isZeroConfig",
+          "name": "create",
           "declaration": {
-            "name": "isZeroConfig",
-            "module": "src/toolbar/axisControls.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "isTimeAxis",
-          "declaration": {
-            "name": "isTimeAxis",
-            "module": "src/toolbar/axisControls.ts"
-          }
-        }
-      ]
-    },
-    {
-      "kind": "javascript-module",
-      "path": "src/toolbar/compareControls.ts",
-      "declarations": [
-        {
-          "kind": "function",
-          "name": "cyclePolicy",
-          "return": {
-            "type": {
-              "text": "LinkPolicy"
-            }
-          },
-          "parameters": [
-            {
-              "name": "current",
-              "type": {
-                "text": "LinkPolicy"
-              }
-            }
-          ],
-          "description": "Next policy in the linked -> offset -> free -> linked cycle."
-        },
-        {
-          "kind": "function",
-          "name": "toggleLockPolicy",
-          "return": {
-            "type": {
-              "text": "LinkPolicy"
-            }
-          },
-          "parameters": [
-            {
-              "name": "current",
-              "type": {
-                "text": "LinkPolicy"
-              }
-            }
-          ],
-          "description": "Camera/voi lock toggle: two operational states, `free` (unlocked —\nindependent) <-> `offset` (locked — maintains the diff captured at the\nmoment of locking, zero by default). A `linked` value restored from older\nsaved state collapses to `offset` on the first toggle."
-        },
-        {
-          "kind": "function",
-          "name": "planCompare",
-          "return": {
-            "type": {
-              "text": "ComparePlan"
-            }
-          },
-          "parameters": [
-            {
-              "name": "primary",
-              "type": {
-                "text": "Pick<VolumeMeta, \"extra\">"
-              }
-            },
-            {
-              "name": "comparison",
-              "type": {
-                "text": "Pick<VolumeMeta, \"extra\">"
-              }
-            },
-            {
-              "name": "links",
-              "type": {
-                "text": "Links"
-              }
-            }
-          ],
-          "description": "One row per extra axis across both volumes, in primary-then-comparison declared order."
-        }
-      ],
-      "exports": [
-        {
-          "kind": "js",
-          "name": "cyclePolicy",
-          "declaration": {
-            "name": "cyclePolicy",
-            "module": "src/toolbar/compareControls.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "toggleLockPolicy",
-          "declaration": {
-            "name": "toggleLockPolicy",
-            "module": "src/toolbar/compareControls.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "planCompare",
-          "declaration": {
-            "name": "planCompare",
-            "module": "src/toolbar/compareControls.ts"
-          }
-        }
-      ]
-    },
-    {
-      "kind": "javascript-module",
-      "path": "src/toolbar/mouseBindingsControls.ts",
-      "declarations": [
-        {
-          "kind": "variable",
-          "name": "MOUSE_INPUT_LABELS",
-          "type": {
-            "text": "Record<MouseInput, string>"
-          },
-          "default": "{ left: \"Left button\", middle: \"Middle button\", right: \"Right button\", wheel: \"Scroll wheel\", }"
-        },
-        {
-          "kind": "variable",
-          "name": "BINDABLE_TOOL_LABELS",
-          "type": {
-            "text": "Record<BindableTool, string>"
-          },
-          "default": "{ WindowLevel: \"Window/level\", Pan: \"Pan\", Zoom: \"Zoom\", StackScroll: \"Slice scroll\", }"
-        },
-        {
-          "kind": "variable",
-          "name": "BINDABLE_TOOLS",
-          "default": "Object.keys(BINDABLE_TOOL_LABELS)"
-        },
-        {
-          "kind": "function",
-          "name": "toInputMap",
-          "return": {
-            "type": {
-              "text": "Record<MouseInput, BindableTool>"
-            }
-          },
-          "parameters": [
-            {
-              "name": "bindings",
-              "type": {
-                "text": "MouseToolBinding[]"
-              }
-            }
-          ],
-          "description": "`bindings` as a bijection input -> tool, defaulting anything missing."
-        },
-        {
-          "kind": "function",
-          "name": "toBindingList",
-          "return": {
-            "type": {
-              "text": "MouseToolBinding[]"
-            }
-          },
-          "parameters": [
-            {
-              "name": "map",
-              "type": {
-                "text": "Record<MouseInput, BindableTool>"
-              }
-            }
-          ]
-        },
-        {
-          "kind": "function",
-          "name": "assignInput",
-          "return": {
-            "type": {
-              "text": "Record<MouseInput, BindableTool>"
-            }
-          },
-          "parameters": [
-            {
-              "name": "current",
-              "type": {
-                "text": "Record<MouseInput, BindableTool>"
-              }
-            },
-            {
-              "name": "input",
-              "type": {
-                "text": "MouseInput"
-              }
-            },
-            {
-              "name": "toolName",
-              "type": {
-                "text": "BindableTool"
-              }
-            }
-          ],
-          "description": "Reassign `toolName` onto `input`, keeping the mapping a bijection: whatever\ninput previously held `toolName` takes over the input that used to drive\n`toolName`'s new home (a plain swap). No-op if `input` already drove\n`toolName`."
-        }
-      ],
-      "exports": [
-        {
-          "kind": "js",
-          "name": "MOUSE_INPUT_LABELS",
-          "declaration": {
-            "name": "MOUSE_INPUT_LABELS",
-            "module": "src/toolbar/mouseBindingsControls.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "BINDABLE_TOOL_LABELS",
-          "declaration": {
-            "name": "BINDABLE_TOOL_LABELS",
-            "module": "src/toolbar/mouseBindingsControls.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "toInputMap",
-          "declaration": {
-            "name": "toInputMap",
-            "module": "src/toolbar/mouseBindingsControls.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "toBindingList",
-          "declaration": {
-            "name": "toBindingList",
-            "module": "src/toolbar/mouseBindingsControls.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "assignInput",
-          "declaration": {
-            "name": "assignInput",
-            "module": "src/toolbar/mouseBindingsControls.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "BINDABLE_TOOLS",
-          "declaration": {
-            "name": "BINDABLE_TOOLS",
-            "module": "src/toolbar/mouseBindingsControls.ts"
-          }
-        }
-      ]
-    },
-    {
-      "kind": "javascript-module",
-      "path": "src/toolbar/mouseBindingsStorage.ts",
-      "declarations": [
-        {
-          "kind": "function",
-          "name": "loadMouseBindings",
-          "return": {
-            "type": {
-              "text": "MouseToolBinding[] | undefined"
-            }
-          },
-          "description": "Read the persisted mouse-button bindings, if any. Malformed entries are\ndropped rather than discarding the whole array; if the result isn't a\ncomplete bijection over the 4 tools/4 inputs, the defaults are used\ninstead — a partial mapping is worse than no mapping."
-        },
-        {
-          "kind": "function",
-          "name": "saveMouseBindings",
-          "return": {
-            "type": {
-              "text": "void"
-            }
-          },
-          "parameters": [
-            {
-              "name": "bindings",
-              "type": {
-                "text": "MouseToolBinding[]"
-              }
-            }
-          ]
-        },
-        {
-          "kind": "function",
-          "name": "loadOrDefaultMouseBindings",
-          "return": {
-            "type": {
-              "text": "MouseToolBinding[]"
-            }
-          }
-        }
-      ],
-      "exports": [
-        {
-          "kind": "js",
-          "name": "loadMouseBindings",
-          "declaration": {
-            "name": "loadMouseBindings",
-            "module": "src/toolbar/mouseBindingsStorage.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "saveMouseBindings",
-          "declaration": {
-            "name": "saveMouseBindings",
-            "module": "src/toolbar/mouseBindingsStorage.ts"
-          }
-        },
-        {
-          "kind": "js",
-          "name": "loadOrDefaultMouseBindings",
-          "declaration": {
-            "name": "loadOrDefaultMouseBindings",
-            "module": "src/toolbar/mouseBindingsStorage.ts"
+            "name": "create",
+            "module": "src/shims/unused.ts"
           }
         }
       ]
@@ -1737,7 +1514,7 @@
         },
         {
           "kind": "class",
-          "description": "The floating toolbar: Tools (host provides the buttons via slots in a\nlater pass; phase 1 focuses on the data-driven groups) · Signal\n(representation, hidden when the volume is real) · Dimensions (generated\nfrom `meta.extra`) · Playback (armed by a `time` axis). Compare and Export\nare phase 2/3 and stay out of this element until then.\n\n`extra: []` — the common, zero-config case — renders none of Signal,\nDimensions or Playback: no empty containers, no disabled controls. See\n`./axisControls.ts` for the decision logic and its unit tests.",
+          "description": "The floating toolbar. Its groups follow the data: Signal (representation)\nis hidden when the volume is real, Dimensions is generated from\n`meta.extra`, and Playback is armed by a `time` axis.\n\n`extra: []` — the common, zero-config case — renders none of Signal,\nDimensions or Playback: no empty containers, no disabled controls. See\n`./axisControls.ts` for the decision logic and its unit tests.",
           "name": "VolumeToolbar",
           "members": [
             {
@@ -1961,7 +1738,7 @@
               "type": {
                 "text": "LayoutPreset[]"
               },
-              "default": "[ \"single\", \"mpr\", \"mpr+3d\", ]",
+              "default": "[...LAYOUT_PRESETS]",
               "description": "Layout presets the host permits. One entry hides the Layout menu entirely."
             },
             {
@@ -2080,17 +1857,8 @@
                     "text": "T"
                   }
                 }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "emitCompareToggle",
-              "privacy": "private",
-              "return": {
-                "type": {
-                  "text": "void"
-                }
-              }
+              ],
+              "description": "Every control on the bar reports through this one dispatcher: same\n`bubbles`/`composed` shape for all of them, so a control's handler is the\nevent name plus its detail and nothing else. The three properties the bar\nowns locally (bindings, fps, loop) write themselves before emitting — that\necho is the only reason a control needs more than a bare `emit`."
             },
             {
               "kind": "method",
@@ -2109,112 +1877,6 @@
                   }
                 }
               ]
-            },
-            {
-              "kind": "method",
-              "name": "emitSliceChange",
-              "privacy": "private",
-              "return": {
-                "type": {
-                  "text": "void"
-                }
-              },
-              "parameters": [
-                {
-                  "name": "index",
-                  "type": {
-                    "text": "number"
-                  }
-                }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "emitLinkChange",
-              "privacy": "private",
-              "return": {
-                "type": {
-                  "text": "void"
-                }
-              },
-              "parameters": [
-                {
-                  "name": "detail",
-                  "type": {
-                    "text": "LinkChangeDetail"
-                  }
-                }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "emitClearDiff",
-              "privacy": "private",
-              "return": {
-                "type": {
-                  "text": "void"
-                }
-              },
-              "parameters": [
-                {
-                  "name": "detail",
-                  "type": {
-                    "text": "ClearDiffDetail"
-                  }
-                }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "emitSelectionChange",
-              "privacy": "private",
-              "return": {
-                "type": {
-                  "text": "void"
-                }
-              },
-              "parameters": [
-                {
-                  "name": "name",
-                  "type": {
-                    "text": "string"
-                  }
-                },
-                {
-                  "name": "value",
-                  "type": {
-                    "text": "number"
-                  }
-                }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "emitRepresentationChange",
-              "privacy": "private",
-              "return": {
-                "type": {
-                  "text": "void"
-                }
-              },
-              "parameters": [
-                {
-                  "name": "repr",
-                  "type": {
-                    "text": "Representation"
-                  }
-                }
-              ]
-            },
-            {
-              "kind": "method",
-              "name": "emitPlaybackToggle",
-              "privacy": "private",
-              "return": {
-                "type": {
-                  "text": "void"
-                }
-              }
             },
             {
               "kind": "method",
@@ -2254,7 +1916,7 @@
             },
             {
               "kind": "method",
-              "name": "emitComparisonSelectionChange",
+              "name": "emitSelection",
               "privacy": "private",
               "return": {
                 "type": {
@@ -2274,7 +1936,8 @@
                     "text": "number"
                   }
                 }
-              ]
+              ],
+              "description": "One axis index changed: the event carries the whole selection, not a delta."
             },
             {
               "kind": "method",
@@ -2467,66 +2130,23 @@
             },
             {
               "kind": "method",
-              "name": "renderLockButton",
+              "name": "renderPolicyButton",
               "privacy": "private",
               "parameters": [
                 {
-                  "name": "label",
+                  "name": "opts",
                   "type": {
-                    "text": "\"camera\" | \"voi\""
-                  }
-                },
-                {
-                  "name": "policy",
-                  "type": {
-                    "text": "LinkPolicy"
-                  }
-                },
-                {
-                  "name": "description",
-                  "type": {
-                    "text": "string"
-                  }
-                },
-                {
-                  "name": "onClick",
-                  "type": {
-                    "text": "() => void"
+                    "text": "{\n\t\tlabel: string;\n\t\tpolicy: LinkPolicy;\n\t\tglyph: string;\n\t\ttitle: string;\n\t\tclearTarget: ClearDiffDetail;\n\t\tonClick: (() => void) | undefined;\n\t}"
                   }
                 }
               ],
-              "description": "Two-state lock button for camera/voi: 🔒 locked (`offset` —\nmaintains the diff captured when locked, zero by default) or 🔓 unlocked\n(`free` — independent). `description` is the richer tooltip explaining\nwhat the property covers; right-click while locked clears the diff back\nto zero, same as the per-axis link buttons."
+              "description": "The one link-policy button. Camera and VOI are two-state — 🔒\nlocked (`offset`, holding the diff captured when locked, zero by default)\nor 🔓 unlocked (`free`) — while a per-axis button cycles 🔗/↔/⊘. Both\nshapes carry the same right-click: while a diff is being held, clear it\nback to zero. `clearTarget` names what that clears, so an axis button\nclears the axis offset rather than nothing at all."
             },
             {
               "kind": "method",
               "name": "renderDualTimeSliders",
               "privacy": "private",
-              "description": "The `dataClient2 FrameSelector` parity control: when both series carry a\n`time` axis, a second slider for the comparison series plus a live\n`timeDiff` readout. The 🔗/↔/⊘ button for the `time` axis (rendered above)\nis the lock: `↔` holds the diff, `⊘` frees the two sliders entirely."
-            },
-            {
-              "kind": "method",
-              "name": "renderLinkButton",
-              "privacy": "private",
-              "parameters": [
-                {
-                  "name": "label",
-                  "type": {
-                    "text": "string"
-                  }
-                },
-                {
-                  "name": "policy",
-                  "type": {
-                    "text": "LinkPolicy"
-                  }
-                },
-                {
-                  "name": "onClick",
-                  "type": {
-                    "text": "(() => void) | undefined"
-                  }
-                }
-              ]
+              "description": "When both series carry a\n`time` axis, a second slider for the comparison series plus a live\n`timeDiff` readout. The 🔗/↔/⊘ button for the `time` axis (rendered above)\nis the lock: `↔` holds the diff, `⊘` frees the two sliders entirely."
             },
             {
               "kind": "method",
@@ -2589,78 +2209,6 @@
           "events": [
             {
               "name": "type",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-compare-toggle",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-binding-change",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-slice-change",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-link-change",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-clear-diff",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-selection-change",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-representation-change",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-playback-toggle",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-fps-change",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-loop-change",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-comparison-selection-change",
-              "type": {
-                "text": "CustomEvent"
-              }
-            },
-            {
-              "name": "kvader-record",
               "type": {
                 "text": "CustomEvent"
               }
@@ -2824,6 +2372,398 @@
           "declaration": {
             "name": "VolumeToolbar",
             "module": "src/toolbar/Toolbar.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/toolbar/axisControls.ts",
+      "declarations": [
+        {
+          "kind": "function",
+          "name": "planDimensions",
+          "return": {
+            "type": {
+              "text": "DimensionsPlan"
+            }
+          },
+          "parameters": [
+            {
+              "name": "meta",
+              "type": {
+                "text": "Pick<VolumeMeta, \"extra\">"
+              }
+            }
+          ],
+          "description": "Pure decision logic behind the toolbar's generated Dimensions group — kept\nseparate from rendering so the zero-config regression (no dims -> no\ncontrols) is a plain unit test, not a DOM test.\n\n`time`, matched case-insensitively, is the one reserved name: the first\nsuch axis (declaration order) arms the Playback group instead of getting a\nplain selector. Every other axis — including a second `time`-named one,\nwhich is documented behaviour, not a silent choice — gets a compact\nnumber-input selector."
+        },
+        {
+          "kind": "function",
+          "name": "isZeroConfig",
+          "return": {
+            "type": {
+              "text": "boolean"
+            }
+          },
+          "parameters": [
+            {
+              "name": "meta",
+              "type": {
+                "text": "Pick<VolumeMeta, \"extra\">"
+              }
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "planDimensions",
+          "declaration": {
+            "name": "planDimensions",
+            "module": "src/toolbar/axisControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "isZeroConfig",
+          "declaration": {
+            "name": "isZeroConfig",
+            "module": "src/toolbar/axisControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "isTimeAxis",
+          "declaration": {
+            "name": "isTimeAxis",
+            "module": "src/toolbar/axisControls.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/toolbar/compareControls.ts",
+      "declarations": [
+        {
+          "kind": "function",
+          "name": "cyclePolicy",
+          "return": {
+            "type": {
+              "text": "LinkPolicy"
+            }
+          },
+          "parameters": [
+            {
+              "name": "current",
+              "type": {
+                "text": "LinkPolicy"
+              }
+            }
+          ],
+          "description": "Next policy in the linked -> offset -> free -> linked cycle."
+        },
+        {
+          "kind": "function",
+          "name": "toggleLockPolicy",
+          "return": {
+            "type": {
+              "text": "LinkPolicy"
+            }
+          },
+          "parameters": [
+            {
+              "name": "current",
+              "type": {
+                "text": "LinkPolicy"
+              }
+            }
+          ],
+          "description": "Camera/voi lock toggle: two operational states, `free` (unlocked —\nindependent) <-> `offset` (locked — maintains the diff captured at the\nmoment of locking, zero by default). A `linked` value restored from older\nsaved state collapses to `offset` on the first toggle."
+        },
+        {
+          "kind": "function",
+          "name": "planCompare",
+          "return": {
+            "type": {
+              "text": "ComparePlan"
+            }
+          },
+          "parameters": [
+            {
+              "name": "primary",
+              "type": {
+                "text": "Pick<VolumeMeta, \"extra\">"
+              }
+            },
+            {
+              "name": "comparison",
+              "type": {
+                "text": "Pick<VolumeMeta, \"extra\">"
+              }
+            },
+            {
+              "name": "links",
+              "type": {
+                "text": "Links"
+              }
+            }
+          ],
+          "description": "One row per extra axis across both volumes, in primary-then-comparison declared order."
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "cyclePolicy",
+          "declaration": {
+            "name": "cyclePolicy",
+            "module": "src/toolbar/compareControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "toggleLockPolicy",
+          "declaration": {
+            "name": "toggleLockPolicy",
+            "module": "src/toolbar/compareControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "planCompare",
+          "declaration": {
+            "name": "planCompare",
+            "module": "src/toolbar/compareControls.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/toolbar/mouseBindingsControls.ts",
+      "declarations": [
+        {
+          "kind": "variable",
+          "name": "MOUSE_INPUTS",
+          "type": {
+            "text": "MouseInput[]"
+          },
+          "default": "[\"left\", \"middle\", \"right\", \"wheel\"]",
+          "description": "The 4 mouse inputs a tool can be bound to — the one list, shared with the persistence layer."
+        },
+        {
+          "kind": "variable",
+          "name": "MOUSE_INPUT_LABELS",
+          "type": {
+            "text": "Record<MouseInput, string>"
+          },
+          "default": "{ left: \"Left button\", middle: \"Middle button\", right: \"Right button\", wheel: \"Scroll wheel\", }"
+        },
+        {
+          "kind": "variable",
+          "name": "BINDABLE_TOOL_LABELS",
+          "type": {
+            "text": "Record<BindableTool, string>"
+          },
+          "default": "{ WindowLevel: \"Window/level\", Pan: \"Pan\", Zoom: \"Zoom\", StackScroll: \"Slice scroll\", }"
+        },
+        {
+          "kind": "variable",
+          "name": "BINDABLE_TOOLS",
+          "default": "Object.keys(BINDABLE_TOOL_LABELS)"
+        },
+        {
+          "kind": "function",
+          "name": "toInputMap",
+          "return": {
+            "type": {
+              "text": "Record<MouseInput, BindableTool>"
+            }
+          },
+          "parameters": [
+            {
+              "name": "bindings",
+              "type": {
+                "text": "MouseToolBinding[]"
+              }
+            }
+          ],
+          "description": "`bindings` as a bijection input -> tool, defaulting anything missing."
+        },
+        {
+          "kind": "function",
+          "name": "toBindingList",
+          "return": {
+            "type": {
+              "text": "MouseToolBinding[]"
+            }
+          },
+          "parameters": [
+            {
+              "name": "map",
+              "type": {
+                "text": "Record<MouseInput, BindableTool>"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "function",
+          "name": "assignInput",
+          "return": {
+            "type": {
+              "text": "Record<MouseInput, BindableTool>"
+            }
+          },
+          "parameters": [
+            {
+              "name": "current",
+              "type": {
+                "text": "Record<MouseInput, BindableTool>"
+              }
+            },
+            {
+              "name": "input",
+              "type": {
+                "text": "MouseInput"
+              }
+            },
+            {
+              "name": "toolName",
+              "type": {
+                "text": "BindableTool"
+              }
+            }
+          ],
+          "description": "Reassign `toolName` onto `input`, keeping the mapping a bijection: whatever\ninput previously held `toolName` takes over the input that used to drive\n`toolName`'s new home (a plain swap). No-op if `input` already drove\n`toolName`."
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "MOUSE_INPUTS",
+          "declaration": {
+            "name": "MOUSE_INPUTS",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "MOUSE_INPUT_LABELS",
+          "declaration": {
+            "name": "MOUSE_INPUT_LABELS",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "BINDABLE_TOOL_LABELS",
+          "declaration": {
+            "name": "BINDABLE_TOOL_LABELS",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "toInputMap",
+          "declaration": {
+            "name": "toInputMap",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "toBindingList",
+          "declaration": {
+            "name": "toBindingList",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "assignInput",
+          "declaration": {
+            "name": "assignInput",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "BINDABLE_TOOLS",
+          "declaration": {
+            "name": "BINDABLE_TOOLS",
+            "module": "src/toolbar/mouseBindingsControls.ts"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "src/toolbar/mouseBindingsStorage.ts",
+      "declarations": [
+        {
+          "kind": "function",
+          "name": "loadMouseBindings",
+          "return": {
+            "type": {
+              "text": "MouseToolBinding[] | undefined"
+            }
+          },
+          "description": "Read the persisted mouse-button bindings, if any. Malformed entries are\ndropped rather than discarding the whole array; if the result isn't a\ncomplete bijection over the 4 tools/4 inputs, the defaults are used\ninstead — a partial mapping is worse than no mapping."
+        },
+        {
+          "kind": "function",
+          "name": "saveMouseBindings",
+          "return": {
+            "type": {
+              "text": "void"
+            }
+          },
+          "parameters": [
+            {
+              "name": "bindings",
+              "type": {
+                "text": "MouseToolBinding[]"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "function",
+          "name": "loadOrDefaultMouseBindings",
+          "return": {
+            "type": {
+              "text": "MouseToolBinding[]"
+            }
+          }
+        }
+      ],
+      "exports": [
+        {
+          "kind": "js",
+          "name": "loadMouseBindings",
+          "declaration": {
+            "name": "loadMouseBindings",
+            "module": "src/toolbar/mouseBindingsStorage.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "saveMouseBindings",
+          "declaration": {
+            "name": "saveMouseBindings",
+            "module": "src/toolbar/mouseBindingsStorage.ts"
+          }
+        },
+        {
+          "kind": "js",
+          "name": "loadOrDefaultMouseBindings",
+          "declaration": {
+            "name": "loadOrDefaultMouseBindings",
+            "module": "src/toolbar/mouseBindingsStorage.ts"
           }
         }
       ]

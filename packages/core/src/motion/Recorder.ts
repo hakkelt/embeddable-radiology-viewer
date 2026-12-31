@@ -28,6 +28,8 @@ export interface CanvasLayer {
 	dh: number;
 	/** Optional clip rect in the composed frame (the comparison side of a divider). */
 	clip?: { x: number; y: number; w: number; h: number };
+	/** Text drawn over every layer, centred on a point of the composed frame. */
+	labels?: { text: string; x: number; y: number; px: number }[];
 }
 
 export class FrameComposer {
@@ -84,7 +86,23 @@ export class FrameComposer {
 			}
 			ctx.restore();
 		}
+		for (const l of layers) for (const t of l.labels ?? []) this.drawLabel(t);
 		if (overlay?.trim()) this.drawOverlay(overlay.trim());
+		ctx.restore();
+	}
+
+	private drawLabel(t: NonNullable<CanvasLayer["labels"]>[number]): void {
+		const { ctx } = this;
+		ctx.save();
+		ctx.font = `600 ${t.px}px system-ui, sans-serif`;
+		ctx.textAlign = "center";
+		ctx.textBaseline = "middle";
+		ctx.lineJoin = "round";
+		ctx.lineWidth = t.px / 4;
+		ctx.strokeStyle = "#000";
+		ctx.strokeText(t.text, t.x, t.y);
+		ctx.fillStyle = "#fff";
+		ctx.fillText(t.text, t.x, t.y);
 		ctx.restore();
 	}
 

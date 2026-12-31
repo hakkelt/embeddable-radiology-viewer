@@ -49,7 +49,9 @@ A feature that serves none of these needs a strong reason to be here.
 | Representation when comparing | Always the same on both sides. |
 | Comparison | Two volumes, split by a divider in each viewport. Camera and window can be locked together. |
 | Transports | Inline, HTTP and live kernel behind one `VolumeSource` interface. Only inline survives export. |
-| Notebook embedding | Inline below 10 MB encoded. Above that it stays in the kernel, with a warning. |
+| Notebook embedding | Inline below 10 MB encoded. Above that it stays in the kernel, with a warning. A preview is a coarse copy that a live kernel replaces with the full volume. |
+| Orientation | Slices are labelled L/R, A/P, S/I only when the volume has a direction matrix. A guessed label is worse than none. |
+| Phase | Drawn with a cyclic colormap, because -π and π are the same phase. Everything else is grey. |
 | Annotations | Readable and writable by the host page, never stored. |
 | Viewports | At most four per viewer: three planes and 3D. |
 | Rendering | cornerstone3D 5. Move to 6 when it has a stable release; it replaces the viewport API. |
@@ -63,18 +65,12 @@ Published: the Python package, and the `core`, `ui`, `react` and `vue` npm packa
 
 Must be done first:
 
-- Orientation labels (L/R, A/P, S/I) when the volume says how it is oriented. Without them a flipped image
-  looks correct.
-- A cyclic colormap for phase. A grey ramp draws an edge at ±π that is not in the data.
-- `slope` and `intercept` applied to volumes without extra axes, as they already are for the others.
-- `embed="preview"` loading full resolution while the kernel is alive.
 - A check in VS Code notebooks and in one real GPU browser.
 
 Next:
 
 - The Julia package, once a live IJulia session has been tested. The code exists.
 - uint16 quantization of inlined data, which halves the size of real-valued exports.
-- Gathering the calls to cornerstone's viewport API in one module, ahead of cornerstone 6.
 - Wrappers that can be imported during server-side rendering.
 
 Later, if someone asks:
@@ -86,7 +82,7 @@ Later, if someone asks:
 ## Risks
 
 - **cornerstone 6** removes the viewport classes this is built on. Until it is stable the exposure is kept
-  small by the module mentioned above.
+  small: one folder, `packages/core/src/render`, holds every call to it.
 - **Overlap with arrayview.** It moves quickly. If it gains an embeddable component and exports that need no
   server, this package should be reconsidered.
 - **Large exports.** The viewer itself costs about 1.2 MB per view; the data dominates beyond that. Base64 adds

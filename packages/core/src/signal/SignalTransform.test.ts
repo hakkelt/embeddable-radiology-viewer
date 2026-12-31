@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dequantizeComplex, project, quantizeComplex } from "./SignalTransform";
+import { dequantizeComplex, project, quantizeComplex, rescale } from "./SignalTransform";
 
 describe("SignalTransform.project", () => {
 	const samples = new Float32Array([3, 4, -1, 0, 0, -2]); // 3 complex samples
@@ -51,5 +51,18 @@ describe("quantizeComplex / dequantizeComplex", () => {
 		const { data, scale } = quantizeComplex(new Float32Array(4));
 		expect(scale).toBe(1);
 		expect(Array.from(data)).toEqual([0, 0, 0, 0]);
+	});
+});
+
+describe("rescale", () => {
+	it("applies slope and intercept", () => {
+		const out = rescale(new Int16Array([0, 100, 1024]), 2, -1024);
+		expect(Array.from(out)).toEqual([-1024, -824, 1024]);
+	});
+
+	it("copies nothing when there is nothing to apply", () => {
+		const samples = new Int16Array([1, 2]);
+		expect(rescale(samples)).toBe(samples);
+		expect(rescale(samples, 0, 0)).toBe(samples); // a slope of 0 is "not set"
 	});
 });

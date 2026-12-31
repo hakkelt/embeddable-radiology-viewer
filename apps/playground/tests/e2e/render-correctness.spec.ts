@@ -260,3 +260,120 @@ test("a 2× device pixel ratio renders at 2× backing store", async ({
 		await context.close();
 	}
 });
+
+const annotationPoint = (page: Page): Promise<number[]> =>
+	page.evaluate(
+		() =>
+			// biome-ignore lint/suspicious/noExplicitAny: annotation shape is cornerstone's
+			(window as any).__kvader.viewers[0].getAnnotations()[0].data.handles
+				.points[0],
+	);
+
+for (const [volume, expected] of [
+	["ct-aniso", 1400 - 1024], // one 3D volume
+	["dyn-rescaled", 1400 * 0.5 - 200], // with an extra axis
+] as const) {
+	test(`slope and intercept are applied to ${volume}`, async ({ page }) => {
+		const viewer = await ViewerHandle.open(page, { volume, layout: "single" });
+		const box = (await viewer.canvas("axial").boundingBox())!;
+		const value = await probeValueAt(
+			page,
+			viewer,
+			box.width / 2,
+			box.height / 2,
+		);
+		// The fixture adds a small ramp to the 1400 at its core.
+		expect(Math.abs(value - expected)).toBeLessThan(60);
+	});
+}
+
+test("a rotated volume turns the way its direction matrix says", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "stride-oblique",
+		layout: "single",
+	});
+	const box = (await viewer.canvas("axial").boundingBox())!;
+	const value = await probeValueAt(
+		page,
+		viewer,
+		box.width * 0.5,
+		box.height * 0.36,
+	);
+	const p = await annotationPoint(page);
+	const d = await page.evaluate(
+		// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
+		() => (window as any).__kvader.viewers[0].currentController.meta.direction,
+	);
+	// world = D * ijk, so ijk = transpose(D) * world (unit spacing, zero origin).
+	const [x, y, z] = [0, 1, 2].map((axis) =>
+		Math.round(p[0] * d[axis] + p[1] * d[3 + axis] + p[2] * d[6 + axis]),
+	);
+	expect(value).toBe(x + 100 * y + 1000 * z);
+});
+
+test("slices are labelled only when the volume says how it is oriented", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct-oblique",
+		layout: "mpr",
+	});
+	const labels = (cell: "axial" | "coronal" | "sagittal") =>
+		viewer
+			.cell(cell)
+			.locator("[data-edge]")
+			.evaluateAll((els) =>
+				Object.fromEntries(
+					els.map((el) => [(el as HTMLElement).dataset.edge, el.textContent]),
+				),
+			);
+	expect(await labels("axial")).toEqual({
+		top: "A",
+		right: "L",
+		bottom: "P",
+		left: "R",
+	});
+	expect(await labels("coronal")).toEqual({
+		top: "S",
+		right: "L",
+		bottom: "I",
+		left: "R",
+	});
+	expect(await labels("sagittal")).toMatchObject({ top: "S", bottom: "I" });
+
+	await page.evaluate(() => {
+		// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
+		(window as any).__kvader.viewers[0].setLayout("single");
+	});
+	await expect.poll(() => labels("axial")).toMatchObject({ right: "L" });
+
+	const plain = await ViewerHandle.open(page, { volume: "ct" });
+	await expect(plain.root.locator("[data-edge]")).toHaveCount(0);
+});
+
+test("an exported frame carries the orientation labels", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct-oblique",
+		layout: "single",
+	});
+	const brightAt = (edge: string) =>
+		page.evaluate((e) => {
+			// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
+			const v = (window as any).__kvader.viewers[0];
+			const el = v.shadowRoot.querySelector(`[data-edge="${e}"]`);
+			const r = el.getBoundingClientRect();
+			const host = v.getBoundingClientRect();
+			const f = v.getComposedFrame();
+			const k = f.width / host.width;
+			let n = 0;
+			for (let y = (r.top - host.top) * k; y < (r.bottom - host.top) * k; y++)
+				for (let x = (r.left - host.left) * k; x < (r.right - host.left) * k; x++)
+					if (f.data[(Math.floor(y) * f.width + Math.floor(x)) * 4] > 230) n++;
+			return n;
+		}, edge);
+	await expect(viewer.root.locator('[data-edge="left"]')).toHaveText("R");
+	expect(await brightAt("left")).toBeGreaterThan(5);
+	expect(await brightAt("top")).toBeGreaterThan(5);
+});

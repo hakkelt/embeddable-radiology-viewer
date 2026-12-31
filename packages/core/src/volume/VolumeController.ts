@@ -5,8 +5,11 @@ import {
 	selectionFromGroupIndex,
 } from "../model/group";
 import {
+	type Colormap,
+	isComplexDtype,
 	type Representation,
 	type Selection,
+	type ShownVolume,
 	type VolumeMeta,
 } from "../model/types";
 import {
@@ -17,6 +20,7 @@ import {
 	type Samples,
 } from "../render/volumes";
 import { ProjectionWorkerPool } from "../signal/ProjectionWorkerPool";
+import { rescale } from "../signal/SignalTransform";
 import type { GetSlabRequest, VolumeSource } from "../source/VolumeSource";
 
 const DEFAULT_REPR: Representation = "magnitude";
@@ -90,9 +94,16 @@ export class VolumeController {
 		this.isDynamic = meta.extra.length > 0;
 	}
 
-	static async create(source: VolumeSource): Promise<VolumeController> {
+	/** `view` starts on another representation or position than the default one. */
+	static async create(
+		source: VolumeSource,
+		view: { representation?: Representation; selection?: Selection } = {},
+	): Promise<VolumeController> {
 		const meta = await source.getMeta();
 		const controller = new VolumeController(source, meta);
+		controller.currentRepr = view.representation ?? DEFAULT_REPR;
+		if (view.selection)
+			controller.currentGroup = groupIndexFromSelection(meta, view.selection);
 		if (meta.extra.length === 0) {
 			await controller.buildStaticVolume(controller.currentRepr);
 		} else {
@@ -145,17 +156,35 @@ export class VolumeController {
 		return this.meta.valueRanges[this.currentRepr] ?? { lower: 0, upper: 1600 };
 	}
 
+	/** What to hand to `Block.setVolume` for the current representation. */
+	get shown(): ShownVolume {
+		return {
+			volumeId: this.activeVolumeId,
+			voiRange: this.voiRange,
+			colormap: this.colormap,
+			oriented: this.meta.direction !== undefined,
+		};
+	}
+
+	private get colormap(): Colormap {
+		return this.currentRepr === "phase" && isComplexDtype(this.meta.dtype)
+			? "cyclic"
+			: "gray";
+	}
+
 	// ─── Shared: project (worker pool) + cache a group's z slab ────────────
 
 	/**
 	 * Ask the source for samples and turn them into what is displayed. Complex
-	 * samples are projected, off the main thread above the pool's sync threshold.
+	 * samples are projected (real ones get their slope and intercept), off the main thread above the pool's sync threshold.
 	 */
 	private async fetchSamples(
 		req: GetSlabRequest & { repr: Representation },
 	): Promise<Samples> {
 		const raw = (await this.source.getSlab(req)) as Samples;
-		if (!this.source.deliversComplex) return raw;
+		if (!isComplexDtype(this.meta.dtype))
+			return rescale(raw, this.meta.slope, this.meta.intercept);
+		if (!this.source.deliversComplex) return raw; // projected by the source
 		// `raw` may be a subarray view onto a source-owned buffer; the pool copies
 		// before it transfers, so nothing here ever detaches it.
 		return this.projectionPool.project(raw as Float32Array, req.repr);
@@ -204,7 +233,7 @@ export class VolumeController {
 	 * Fired when a coarse-first static volume has been replaced by its
 	 * full-resolution build. The host re-points its viewport at the new id.
 	 */
-	onVolumeRefined: ((volumeId: string) => void) | null = null;
+	onVolumeRefined: (() => void) | null = null;
 
 	/** The coarse pyramid level to paint first, or 0 for "go straight to full res". */
 	private coarseLevel(): number {
@@ -214,7 +243,12 @@ export class VolumeController {
 
 	private async buildStaticVolume(repr: Representation): Promise<string> {
 		const cached = this.volumeIds.get(repr);
-		if (cached) return cached;
+		if (cached) {
+			// Still the coarse one: its refinement is running, or failed.
+			const level0Id = this.staticVolumeId(repr);
+			if (cached !== level0Id) void this.refineStaticVolume(repr, level0Id);
+			return cached;
+		}
 		const pending = this.pendingStatic.get(repr);
 		if (pending) return pending;
 		const build = this.loadStaticVolume(repr).finally(() =>
@@ -224,9 +258,13 @@ export class VolumeController {
 		return build;
 	}
 
+	private staticVolumeId(repr: Representation): string {
+		return `${this.instanceId}__static__${repr}`;
+	}
+
 	private async loadStaticVolume(repr: Representation): Promise<string> {
 		const coarse = this.coarseLevel();
-		const level0Id = `${this.instanceId}__static__${repr}`;
+		const level0Id = this.staticVolumeId(repr);
 
 		if (coarse > 0) {
 			// Progressive: paint a decimated level immediately, then
@@ -254,10 +292,16 @@ export class VolumeController {
 		return level0Id;
 	}
 
+	/** Coarse volumes that were replaced. Freed on teardown: they may still be on screen. */
+	private readonly staleIds: string[] = [];
+	private readonly refining = new Set<Representation>();
+
 	private async refineStaticVolume(
 		repr: Representation,
 		level0Id: string,
 	): Promise<void> {
+		if (this.refining.has(repr)) return;
+		this.refining.add(repr);
 		try {
 			const samples = await this.fetchSamples({
 				sel: {},
@@ -265,14 +309,16 @@ export class VolumeController {
 				priority: 1,
 				level: 0,
 			});
-			// A representation switch (or teardown) may have moved on while the
-			// full-resolution slab was in flight.
-			if (this.destroyed || this.currentRepr !== repr) return;
+			if (this.destroyed) return;
+			const coarseId = this.volumeIds.get(repr);
 			createStaticVolume(level0Id, this.meta, samples, 0);
 			this.volumeIds.set(repr, level0Id);
-			this.onVolumeRefined?.(level0Id);
+			if (this.currentRepr === repr) this.onVolumeRefined?.();
+			if (coarseId) this.staleIds.push(coarseId);
 		} catch {
 			// The coarse level stays on screen; a failed refine is not fatal.
+		} finally {
+			this.refining.delete(repr);
 		}
 	}
 
@@ -392,11 +438,9 @@ export class VolumeController {
 
 	/** Rebuilds under a new id; caller must re-set the returned id on every viewport showing this volume. */
 	async setRepresentation(repr: Representation): Promise<string> {
-		if (!this.source.deliversComplex) {
-			this.currentRepr = repr;
-			return this.activeVolumeIdFallback();
-		}
 		this.currentRepr = repr;
+		// Real data has one representation, whatever it is called.
+		if (!isComplexDtype(this.meta.dtype)) return this.activeVolumeIdFallback();
 		return this.isDynamic
 			? this.buildDynamicVolume(repr)
 			: this.buildStaticVolume(repr);
@@ -413,7 +457,8 @@ export class VolumeController {
 		this.prefetcher.destroy();
 		this.projectionPool.destroy();
 		this.slabCache.clear();
-		for (const id of this.volumeIds.values()) removeVolume(id);
+		for (const id of [...this.volumeIds.values(), ...this.staleIds])
+			removeVolume(id);
 		this.dynamicVolume = null;
 		this.volumeIds.clear();
 	}

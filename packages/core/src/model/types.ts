@@ -65,6 +65,18 @@ export const REPRESENTATIONS: Representation[] = [
 	"logMagnitude",
 ];
 
+/** Phase wraps around, so it gets a map whose two ends are the same colour. */
+export type Colormap = "gray" | "cyclic";
+
+/** A loaded volume and how it is displayed. */
+export interface ShownVolume {
+	volumeId: string;
+	voiRange?: VOIRange;
+	colormap?: Colormap;
+	/** The volume says how it lies in the patient, so its slices get L/R, A/P, S/I labels. */
+	oriented?: boolean;
+}
+
 export function isComplexDtype(dtype: Dtype): boolean {
 	return dtype === "complex64" || dtype === "complex128";
 }
@@ -76,16 +88,24 @@ export interface VolumeMeta {
 	spacing: Point3;
 	/** LPS, default [0, 0, 0] */
 	origin?: Point3;
-	/** 9-element direction cosine matrix, row-major, default identity */
+	/**
+	 * 9-element direction cosine matrix, row-major, default identity. Its columns
+	 * are the LPS directions of the x, y and z axes, as in ITK and SimpleITK's
+	 * `GetDirection()`. Giving it also turns the orientation labels on.
+	 */
 	direction?: number[];
 
 	/** [] for a plain 3D volume. Order is index order — see layout order below. */
 	extra: ExtraDim[];
 
 	dtype: Dtype;
+	/**
+	 * Displayed value = stored value * slope + intercept. Real data only. As in
+	 * NIfTI, a slope of 0 means "not set".
+	 */
 	slope?: number;
 	intercept?: number;
-	/** Keyed by representation: phase is fixed (-pi, pi], magnitude is not. */
+	/** In displayed units, i.e. after slope and intercept. Keyed by representation: phase is fixed (-pi, pi], magnitude is not. */
 	valueRanges: Partial<Record<Representation, VOIRange>>;
 }
 

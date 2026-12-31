@@ -134,6 +134,26 @@ test("an extra-axis switch over HTTP asks for the named index", async ({
 	expect(urls.some((u) => u.includes("sel.echo=3"))).toBe(true);
 });
 
+test("a source that projects for us is asked again on a switch", async ({
+	page,
+}) => {
+	const urls: string[] = [];
+	page.on("request", (r) => urls.push(r.url()));
+	const viewer = await ViewerHandle.open(page, {
+		volume: "cplx",
+		layout: "single",
+		transport: "http",
+		remote: "raw",
+		projects: "1",
+	});
+	const before = (await viewer.stats("axial")).hash;
+	await viewer.toolbar.representationSelect.selectOption("real");
+	await expect
+		.poll(async () => (await viewer.stats("axial")).hash)
+		.not.toBe(before);
+	expect(urls.some((u) => u.includes("repr=real"))).toBe(true);
+});
+
 test("two viewers against one backend do not clobber each other", async ({
 	page,
 }) => {
