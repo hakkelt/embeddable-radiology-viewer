@@ -48,7 +48,7 @@ class KvaderViewer(anywidget.AnyWidget):
         reply_id = content.get("_id")
 
         if op == "getMeta":
-            self.send({"_id": reply_id, "meta": encoded.full_meta})
+            self.send({"_id": reply_id, "meta": encoded.raw_meta})
             return
 
         data = slab_bytes(
@@ -65,7 +65,7 @@ def _side_config(encoded: EncodedVolume) -> dict:
     return {
         "meta": encoded.meta,
         "deliversComplex": encoded.delivers_complex,
-        "preview": encoded.preview_of is not None,
+        "preview": encoded.preview,
         "embed": (
             None
             if encoded.base64 is None
@@ -115,6 +115,7 @@ def view(
     split: int = 50,
     links: dict | None = None,
     embed: bool | str = "auto",
+    exact: bool = False,
 ) -> KvaderViewer:
     """Render `array` in a Jupyter notebook.
 
@@ -122,6 +123,9 @@ def view(
     `array.ndim - 3` or the call fails rather than guessing. `"time"` is the one
     reserved name and arms the player. Arrays are taken in the axis order given
     — nothing is transposed, reduced, or combined.
+
+    Inlined real values may be rounded to 1/65534 of their range to halve the
+    file; `exact=True` keeps every bit.
     """
     array = np.asarray(array)
     dims = list(dims) if dims is not None else []
@@ -138,7 +142,7 @@ def view(
         labels=labels,
         unit=unit,
     )
-    primary = encode(array, embed=embed, **meta_kwargs)
+    primary = encode(array, embed=embed, exact=exact, **meta_kwargs)
 
     config: dict[str, Any] = {
         "primary": _side_config(primary),
@@ -151,7 +155,7 @@ def view(
     if comparison_present:
         cmp_arr = np.asarray(compare)
         cmp_dims = dims if cmp_arr.ndim - 3 == len(dims) else []
-        cmp = encode(cmp_arr, embed=embed, **{**meta_kwargs, "dims": cmp_dims})
+        cmp = encode(cmp_arr, embed=embed, exact=exact, **{**meta_kwargs, "dims": cmp_dims})
         config["comparison"] = _side_config(cmp)
         sides["comparison"] = (cmp, cmp_dims)
 
