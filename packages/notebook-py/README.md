@@ -1,11 +1,11 @@
-# volview
+# kvader
 
 Embeddable N-dimensional volume viewer for Jupyter notebooks. An
-[anywidget](https://anywidget.dev) frontend over `@volview/ui`.
+[anywidget](https://anywidget.dev) frontend over `@kvader/ui`.
 
 ```python
 import numpy as np
-from volview import view
+from kvader import view
 
 # plain 3D — no dims argument, nothing extra rendered
 view(ct, spacing=(1, 1, 1), layout="mpr+3d")
@@ -23,14 +23,28 @@ are taken in the axis order given — nothing is transposed, reduced, or
 combined. Coil combination, repetition averaging and projection along an axis
 are the caller's job in NumPy.
 
+`direction` is the 3×3 direction cosine matrix, flattened row by row, in LPS
+coordinates (SimpleITK's `GetDirection()`). With it, slices are placed as they
+lie in the patient and labelled L/R, A/P and S/I; without it there are no labels.
+
+NaN and infinite voxels are left out of the display range. NaN is drawn
+like the lowest value, so as black, and a probe reads it as NaN.
+
 ## Embed policy (`embed=`)
 
 | value       | behaviour |
 |-------------|-----------|
-| `"auto"`    | inline when the gzip-encoded payload is < 10 MB, else kernel-only |
+| `"auto"`    | inline when the gzip-encoded payload is < 10 MB, else kernel-only with a warning |
 | `True`      | always inline; warns with the measured encoded size when > 10 MB |
 | `False`     | kernel-only — slabs fetched lazily while the kernel is alive |
-| `"preview"` | inline a 2×-downsampled volume, stream full resolution from the kernel |
+| `"preview"` | inline a 2×-downsampled volume; a live kernel replaces it with the full one, an export keeps the preview |
+
+Inlined `float32`, `float64`, `int32` and `int64` samples are packed to `uint16`,
+which roughly halves noisy data. Whole numbers are packed only when nothing is lost.
+Other values are rounded to 1/65534 of the volume's range, so a probe can differ
+from the array in the fifth digit of that range. A volume where that would be too
+coarse (one very bright pixel, for example) or that holds NaN is left as it is.
+Pass `exact=True` to never round. The kernel always serves the array itself.
 
 Inlined data rides in the notebook JSON, so an `nbconvert`-ed HTML stays
 interactive with the kernel dead. Complex multi-coil data embeds the raw
@@ -39,15 +53,15 @@ every axis position survive export.
 
 ## Development
 
-The frontend is one file, `src/volview/static/widget.js`, built from
+The frontend is one file, `src/kvader/static/widget.js`, built from
 `packages/ui`:
 
 ```bash
-pnpm --filter @volview/ui build:widget
+pnpm --filter @kvader/ui build:widget
 ```
 
 `pip install .` / `hatch build` run that automatically (see `hatch_build.py`);
-set `VOLVIEW_SKIP_JS_BUILD=1` to skip it when iterating on Python only.
+set `KVADER_SKIP_JS_BUILD=1` to skip it when iterating on Python only.
 
 ```bash
 uv run --extra dev pytest

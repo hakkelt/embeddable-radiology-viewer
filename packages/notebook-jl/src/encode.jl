@@ -65,22 +65,29 @@ function _flatten(A::AbstractArray, is_complex::Bool, wire::Type)::Vector{UInt8}
     return reinterpret(UInt8, vec(convert(Array{wire}, A))) |> collect
 end
 
-function _value_ranges(A::AbstractArray, is_complex::Bool)
-    if is_complex
-        mag = abs.(A)
-        lo, hi = Float64(minimum(mag)), Float64(maximum(mag))
-        logmag = log1p.(mag)
-        return Dict(
-            "magnitude" => Dict("lower" => lo, "upper" => hi > lo ? hi : lo + 1.0),
-            "phase" => Dict("lower" => -Float64(pi), "upper" => Float64(pi)),
-            "real" => Dict("lower" => Float64(minimum(real(A))), "upper" => Float64(maximum(real(A)))),
-            "imaginary" => Dict("lower" => Float64(minimum(imag(A))), "upper" => Float64(maximum(imag(A)))),
-            "logMagnitude" => Dict("lower" => Float64(minimum(logmag)), "upper" => Float64(maximum(logmag))),
-        )
+# Smallest and largest value, as a window that can be displayed. NaN and infinity
+# are skipped: one masked voxel must not cost the rest of the volume its window.
+function _finite_range(values)
+    lo, hi = Inf, -Inf
+    for v in values
+        isfinite(v) || continue
+        lo = min(lo, Float64(v))
+        hi = max(hi, Float64(v))
     end
-    lo, hi = Float64(minimum(A)), Float64(maximum(A))
-    hi <= lo && (hi = lo + 1.0)
-    return Dict("magnitude" => Dict("lower" => lo, "upper" => hi))
+    lo > hi && return Dict("lower" => 0.0, "upper" => 1.0)
+    return Dict("lower" => lo, "upper" => hi > lo ? hi : lo + 1.0)
+end
+
+function _value_ranges(A::AbstractArray, is_complex::Bool)
+    is_complex || return Dict("magnitude" => _finite_range(A))
+    mag = abs.(A)
+    return Dict(
+        "magnitude" => _finite_range(mag),
+        "phase" => Dict("lower" => -Float64(pi), "upper" => Float64(pi)),
+        "real" => _finite_range(real(A)),
+        "imaginary" => _finite_range(imag(A)),
+        "logMagnitude" => _finite_range(log1p.(mag)),
+    )
 end
 
 function build_meta(A::AbstractArray;
@@ -122,15 +129,21 @@ function build_meta(A::AbstractArray;
     return meta, is_complex
 end
 
+function _warn_not_embedded(nbytes, kind)
+    @warn "volume not embedded: $(round(nbytes / 1e6; digits=1)) MB ($kind) is over the automatic limit. " *
+          "It is served from the kernel and will be missing from an exported notebook. Pass embed=true to " *
+          "include it anyway, embed=\"preview\" to include a downsampled copy, or embed=false to silence this."
+end
+
 """
     encode(A; embed="auto", dims=String[], kwargs...) -> EncodedVolume
 
 `embed` is `"auto"` | `true` | `false` | `"preview"`.
 """
 function encode(A::AbstractArray; embed::Union{Bool,String}="auto",
-    dims::Vector{String}=String[], kwargs...)
+    dims::Vector{String}=String[], spacing=(1.0, 1.0, 1.0), kwargs...)
 
-    meta, is_complex = build_meta(A; dims=dims, kwargs...)
+    meta, is_complex = build_meta(A; dims=dims, spacing=spacing, kwargs...)
     wire, _, stem, delivers_complex = _wire_eltype(A)
     per = is_complex ? 8 : sizeof(wire)
     raw_nbytes = length(A) * per
@@ -145,7 +158,8 @@ function encode(A::AbstractArray; embed::Union{Bool,String}="auto",
         step = ntuple(_ -> 2, 3)
         idx = (ntuple(i -> 1:step[i]:size(A, i), 3)..., ntuple(i -> Colon(), ndims(A) - 3)...)
         small = A[idx...]
-        pmeta, pcomplex = build_meta(small; dims=dims, kwargs...)
+        # Half the voxels at twice the spacing: the volume keeps its physical size.
+        pmeta, pcomplex = build_meta(small; dims=dims, spacing=2 .* Tuple(spacing), kwargs...)
         pwire, _, _, _ = _wire_eltype(small)
         blob = transcode(GzipCompressor, _flatten(small, pcomplex, pwire))
         return EncodedVolume(pmeta, "gzip-$stem", base64encode(blob), delivers_complex, A, dims)
@@ -153,11 +167,13 @@ function encode(A::AbstractArray; embed::Union{Bool,String}="auto",
 
     # embed == "auto" or true
     if embed == "auto" && raw_nbytes > EMBED_AUTO_RAW_CEILING
+        _warn_not_embedded(raw_nbytes, "uncompressed")
         return kernel_only()
     end
 
     blob = transcode(GzipCompressor, _flatten(A, is_complex, wire))
     if embed == "auto" && length(blob) > EMBED_WARN_BYTES
+        _warn_not_embedded(length(blob), "gzip-encoded")
         return kernel_only()
     end
     if embed === true && length(blob) > EMBED_WARN_BYTES

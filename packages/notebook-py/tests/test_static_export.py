@@ -1,9 +1,9 @@
-"""Phase-5 acceptance test: a notebook exported to a single HTML file stays
+"""A notebook exported to a single HTML file stays
 interactive with the kernel dead.
 
 Runs a notebook with nbclient, converts it to standalone HTML with nbconvert,
 opens that file over `file://` in headless Chromium (no server, no kernel), and
-asserts the `<volume-viewer>` element mounted and its canvas actually painted.
+asserts the `<kvader-viewer>` element mounted and its canvas actually painted.
 
 Skips itself (rather than failing) when the optional toolchain is absent — the
 frontend bundle, nbconvert, or a Playwright browser — so `pytest` stays green
@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 
 HERE = pathlib.Path(__file__).parent
-BUNDLE = HERE.parent / "src" / "volview" / "static" / "widget.js"
+BUNDLE = HERE.parent / "src" / "kvader" / "static" / "widget.js"
 
 nbformat = pytest.importorskip("nbformat")
 NbClient = pytest.importorskip("nbclient").NotebookClient
@@ -31,7 +31,7 @@ sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
 pytestmark = pytest.mark.skipif(
     not BUNDLE.exists(),
-    reason="frontend bundle missing — run: pnpm --filter @volview/ui build:widget",
+    reason="frontend bundle missing — run: pnpm --filter @kvader/ui build:widget",
 )
 
 
@@ -54,7 +54,7 @@ def _notebook():
                 f"""
                 import base64, io
                 import numpy as np
-                from volview import view
+                from kvader import view
                 vol = np.load(io.BytesIO(base64.b64decode("{_volume_b64()}")))
                 view(vol, spacing=(1, 1, 1), layout="single", embed=True)
                 """
@@ -90,10 +90,10 @@ def test_exported_html_is_interactive_without_a_kernel(tmp_path):
         page.goto(out.as_uri(), wait_until="load", timeout=120_000)
 
         # The widget must mount from the embedded state with no kernel behind it.
-        page.wait_for_selector("volume-viewer", timeout=120_000)
+        page.wait_for_selector("kvader-viewer", timeout=120_000)
         mounted = page.wait_for_function(
             """() => {
-              const v = document.querySelector('volume-viewer');
+              const v = document.querySelector('kvader-viewer');
               const c = v && v.shadowRoot && v.shadowRoot.querySelector('canvas');
               return !!c && c.width > 0 && c.height > 0;
             }""",

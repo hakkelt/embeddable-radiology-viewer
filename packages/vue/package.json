@@ -1,7 +1,7 @@
 {
-  "name": "@volview/vue",
+  "name": "@kvader/vue",
   "version": "0.0.0",
-  "description": "Vue wrapper for the <volume-viewer> custom element.",
+  "description": "Vue wrapper for the <kvader-viewer> custom element.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -20,7 +20,7 @@
     "vue": ">=3.4"
   },
   "dependencies": {
-    "@volview/ui": "workspace:*"
+    "@kvader/ui": "workspace:*"
   },
   "devDependencies": {
     "typescript": "catalog:",

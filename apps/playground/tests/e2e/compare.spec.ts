@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §8 — comparison. Two volumes in one divider split. Camera and VOI each
+ * Comparison. Two volumes in one divider split. Camera and VOI each
  * carry a two-state lock (`offset` = locked, maintaining whatever diff was
  * captured when locked, zero by default; `free` = unlocked, independent). A
  * per-axis link (time, echo, ...) stays three-state (`linked`/`offset`/
@@ -121,7 +121,7 @@ test("the divider clamps and is keyboard-operable", async ({ page }) => {
 	await expect(handle).toHaveAttribute("aria-valuemin", "5");
 	await expect(handle).toHaveAttribute("aria-valuemax", "95");
 	await page.evaluate(() => {
-		const block = (window as any).__volview.viewers[0].block;
+		const block = (window as any).__kvader.viewers[0].block;
 		const cellId = block
 			.getCells()
 			.find((c: { viewportType: string }) => c.viewportType === "axial").cellId;
@@ -271,7 +271,7 @@ test("representation has no lock control and stays synced across the split", asy
 		.poll(() =>
 			page.evaluate(
 				(i) =>
-					(window as any).__volview.viewers[i].currentComparisonController
+					(window as any).__kvader.viewers[i].currentComparisonController
 						?.representation,
 				viewer.index,
 			),
@@ -303,7 +303,7 @@ test("an axis present on only one side is shown, free and disabled", async ({
 	page,
 }) => {
 	// `dyn` has `time`; `cplx-nd` has `echo` and `channel`. Neither side's
-	// exclusive axis may be silently hidden — spec §8 says show it, disabled,
+	// exclusive axis may be silently hidden: show it, disabled,
 	// with a title that explains why.
 	const viewer = await ViewerHandle.open(page, {
 		volume: "dyn",

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §6 — nothing above the `VolumeSource` interface knows which transport is
+ * Nothing above the `VolumeSource` interface knows which transport is
  * in use. The same assertions run three times: inline data, a kernel comm, and
  * the HTTP backend. If one transport needs a special case anywhere above the
  * source, one of these three fails.

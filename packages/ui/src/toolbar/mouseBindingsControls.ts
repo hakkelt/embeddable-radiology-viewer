@@ -2,7 +2,7 @@ import {
 	DEFAULT_MOUSE_BINDINGS,
 	type MouseInput,
 	type MouseToolBinding,
-} from "@volview/core";
+} from "@kvader/core";
 
 /** The 4 manipulation tools a mouse input can actually be assigned to (TrackballRotate is 3D-only and not user-bindable). */
 export type BindableTool = "WindowLevel" | "Pan" | "Zoom" | "StackScroll";

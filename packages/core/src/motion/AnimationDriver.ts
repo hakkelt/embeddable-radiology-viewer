@@ -52,7 +52,7 @@ export class AnimationDriver {
 	/** Fired when playback stops for any reason, including a `once` sweep finishing. */
 	onStop: (() => void) | null = null;
 	/**
-	 * Optional residency gate (spec §9 stall-don't-skip). When it returns false
+	 * Optional residency gate (stall-don't-skip). When it returns false
 	 * for the frame the clock wants to show next, the driver holds the current
 	 * frame — it never jumps past an unloaded position — and fires `onStall`.
 	 */

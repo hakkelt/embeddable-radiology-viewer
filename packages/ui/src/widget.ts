@@ -10,14 +10,14 @@ import {
 	type LayoutConfig,
 	type VolumeMeta,
 	type VolumeSource,
-} from "@volview/core";
+} from "@kvader/core";
 import "./index";
-import type { VolumeViewerElement } from "./volume-viewer-element";
+import type { KvaderViewerElement } from "./kvader-viewer-element";
 
 /**
  * anywidget entry point for `packages/notebook-py` (and, unchanged, the Julia
- * binding in phase 7). Built to a single self-contained ESM file by
- * `vite.widget.config.ts` — the `anywidget-bundle` spike proved the host serves
+ * binding). Built to a single self-contained ESM file by
+ * `vite.widget.config.ts` — the notebook host serves
  * the module from a `blob:` URL, so nothing may be resolved relative to
  * `import.meta.url`: no code splitting, no sibling assets, workers inlined
  * (the `ProjectionWorkerPool` worker already is).
@@ -26,6 +26,8 @@ import type { VolumeViewerElement } from "./volume-viewer-element";
  * - `embed` present  -> the bytes rode along in the notebook JSON as a
  *   base64 gzip blob; decode into an `InlineSource`. This is what survives
  *   `nbconvert` to a single HTML with the kernel dead.
+ * - `embed` with `preview` -> the same, but only a coarse copy rode along. It is
+ *   shown at once and replaced by the full volume if a kernel answers.
  * - `embed` null     -> `KernelSource` over the ipywidgets comm; slabs are
  *   fetched lazily and the viewer stops working when the kernel dies.
  */
@@ -38,6 +40,8 @@ interface EmbedPayload {
 interface SideConfig {
 	meta: VolumeMeta;
 	embed: EmbedPayload | null;
+	/** `embed` is a downsampled copy; the kernel has the full volume. */
+	preview?: boolean;
 	deliversComplex: boolean;
 }
 
@@ -86,7 +90,7 @@ class KernelSourceForTarget extends KernelSource {
 	constructor(
 		comm: KernelComm,
 		deliversComplex: boolean,
-		meta: VolumeMeta,
+		meta: VolumeMeta | undefined,
 		private readonly target: string,
 	) {
 		super(
@@ -158,7 +162,7 @@ async function render({
 }): Promise<() => void> {
 	const config = model.get("_config") as WidgetConfig;
 
-	const viewer = document.createElement("volume-viewer") as VolumeViewerElement;
+	const viewer = document.createElement("kvader-viewer") as KvaderViewerElement;
 	viewer.style.cssText = "display:block;width:100%;height:480px";
 	el.appendChild(viewer);
 
@@ -194,7 +198,7 @@ async function render({
 		// Coalesce a burst of interaction events into one traitlet write.
 		if (flushHandle === null) flushHandle = setTimeout(flushState, 80);
 	};
-	viewer.addEventListener("vv-state-change", onState);
+	viewer.addEventListener("kvader-state-change", onState);
 
 	const onRemoteState = () => {
 		const raw = model.get("_state");
@@ -211,6 +215,28 @@ async function render({
 	const initial = model.get("_state");
 	if (typeof initial === "string" && initial.length > 0) onRemoteState();
 
+	// ─── Previews: swap in the full volume, if a kernel is there to send it ──
+	const upgrade = async (
+		side: SideConfig | null,
+		target: "primary" | "comparison",
+	) => {
+		if (!side?.preview) return;
+		const full = new KernelSourceForTarget(
+			comm,
+			side.deliversComplex,
+			undefined, // the kernel describes the full volume when asked
+			target,
+		);
+		try {
+			await full.getMeta(); // never answered in an exported page
+			await viewer.upgradeSource(full, target);
+		} catch (err) {
+			console.warn("kvader: showing the preview only", err);
+		}
+	};
+	void upgrade(config.primary, "primary");
+	void upgrade(config.comparison, "comparison");
+
 	const onRecording = (e: Event) => {
 		const { format, blob } = (e as CustomEvent).detail as {
 			format: string;
@@ -220,12 +246,12 @@ async function render({
 			model.send({ _event: "recording", format }, undefined, [buf]);
 		});
 	};
-	viewer.addEventListener("vv-recording-complete", onRecording);
+	viewer.addEventListener("kvader-recording-complete", onRecording);
 
 	return () => {
 		if (flushHandle !== null) clearTimeout(flushHandle);
-		viewer.removeEventListener("vv-state-change", onState);
-		viewer.removeEventListener("vv-recording-complete", onRecording);
+		viewer.removeEventListener("kvader-state-change", onState);
+		viewer.removeEventListener("kvader-recording-complete", onRecording);
 		model.off("change:_state", onRemoteState);
 		disposeComm();
 		viewer.remove();
@@ -233,6 +259,3 @@ async function render({
 }
 
 export default { render };
-
-/** Re-exported so a host can build sources directly if it bypasses `_config`. */
-export { InlineSource, inlineSourceFromTyped, KernelSource };

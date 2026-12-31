@@ -1,6 +1,6 @@
-import "@volview/ui";
-import { inlineSourceFromTyped } from "@volview/core";
-import type { VolumeViewerElement } from "@volview/ui";
+import "@kvader/ui";
+import { inlineSourceFromTyped } from "@kvader/core";
+import type { KvaderViewerElement } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel } from "../../src/lib/showcase";
 import { scalarVolume } from "../../src/lib/synthetic";
@@ -12,7 +12,7 @@ import { fixture, fixtureSource } from "../../src/lib/volumes";
  * the burn-in overlay toggle, 3D presets and the opacity scalar / transfer
  * graph (all in the toolbar 3D group once a `mpr+3d` layout is up).
  *
- * `phase3.spec.ts` drives this page: it reads `window.__viewer`,
+ * `recording.spec.ts` drives this page: it reads `window.__viewer`,
  * `window.__PHASE3_READY__` and `window.__LAST_RECORDING__`, one URL per scene.
  */
 
@@ -31,7 +31,7 @@ const params = new URLSearchParams(location.search);
 const scene = (params.get("scene") ?? "playback") as Scene;
 const active: Scene = scene in SCENES ? scene : "playback";
 
-const viewer = document.getElementById("viewer") as VolumeViewerElement;
+const viewer = document.getElementById("viewer") as KvaderViewerElement;
 (window as unknown as Record<string, unknown>).__viewer = viewer;
 
 const panel = mountPanel({
@@ -56,7 +56,7 @@ panel.addCheckbox("burn-in overlay on export", burnIn, (checked) => {
 	panel.log(`configureExport({ burnIn: ${checked} })`);
 });
 
-viewer.addEventListener("vv-recording-complete", (e) => {
+viewer.addEventListener("kvader-recording-complete", (e) => {
 	const { format, blob } = (e as CustomEvent<{ format: string; blob: Blob }>)
 		.detail;
 	panel.log(`recording complete (${format}, ${blob.size} bytes) — downloaded`);

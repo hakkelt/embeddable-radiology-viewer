@@ -4,7 +4,7 @@ import { defineConfig, devices } from "@playwright/test";
 /**
  * End-to-end checks for behaviour the unit suites cannot reach — anything that
  * needs a real WebGL context, `requestAnimationFrame`, and a live cornerstone
- * render loop. The plan is docs/TEST_PLAN_E2E.md; §1.2 defines these projects.
+ * render loop.
  *
  * Runs the playground's own Vite dev server on a dedicated port so it never
  * collides with a hand-started `pnpm dev` on 5180.
@@ -91,7 +91,7 @@ export default defineConfig({
 			// The FastAPI reference backend, from its own uv virtualenv — the
 			// subject of `http-backend.spec.ts` and one third of
 			// `transport-parity.spec.ts`.
-			command: `${BACKEND_PYTHON} -m uvicorn volview_server.demo:app --host 127.0.0.1 --port ${BACKEND_PORT}`,
+			command: `${BACKEND_PYTHON} -m uvicorn kvader_server.demo:app --host 127.0.0.1 --port ${BACKEND_PORT}`,
 			url: `http://127.0.0.1:${BACKEND_PORT}/v1/volumes`,
 			cwd: "../../packages/server",
 			reuseExistingServer: true,

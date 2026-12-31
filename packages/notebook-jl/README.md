@@ -1,7 +1,7 @@
-# VolView.jl
+# Kvader.jl
 
 IJulia binding for the embeddable N-dimensional volume viewer. Reuses the
-phase-5 JavaScript bundle **unchanged** — this package is only the kernel side:
+JavaScript bundle **unchanged** — this package is only the kernel side:
 NumPy-free array encoding, an ipywidgets/anywidget comm shim, and a lazy slab
 server.
 
@@ -18,23 +18,23 @@ notebooks are unverified.
 ```julia
 using Pkg
 Pkg.develop(path="packages/notebook-jl")
-Pkg.build("VolView")   # vendors the JS bundle if it has been built
+Pkg.build("Kvader")   # vendors the JS bundle if it has been built
 ```
 
 The bundle comes from `packages/ui`:
 
 ```bash
-pnpm --filter @volview/ui build:widget
+pnpm --filter @kvader/ui build:widget
 ```
 
-`Pkg.build` copies it into `assets/widget.js`. If it is not built, `VolView`
-reads it straight from `packages/notebook-py/src/volview/static/widget.js`;
-`ENV["VOLVIEW_WIDGET_JS"]` overrides both.
+`Pkg.build` copies it into `assets/widget.js`. If it is not built, `Kvader`
+reads it straight from `packages/notebook-py/src/kvader/static/widget.js`;
+`ENV["KVADER_WIDGET_JS"]` overrides both.
 
 ## Use
 
 ```julia
-using VolView
+using Kvader
 
 view(ct; spacing=(1, 1, 1), layout="mpr+3d")            # plain 3D, no extra axes
 view(series; dims=["time"], fps=10)                      # arms the player
@@ -50,14 +50,13 @@ view(pre;   compare=post, split=50, links=Dict("voi" => "offset"))
 - Arrays are taken in the axis order given — the first three axes are `x, y, z`.
   Nothing is transposed, reduced, or combined; combine coils / average
   repetitions / project along an axis in Julia and pass the result.
-- `Base` also exports `view`; `using VolView` makes the name ambiguous, so call
-  `VolView.view(...)` or `import VolView: view` explicitly.
+- `Base` also exports `view`; `using Kvader` makes the name ambiguous, so call
+  `Kvader.view(...)` or `import Kvader: view` explicitly.
 
 ### Embed policy
 
 `embed="auto"` (default) inlines a volume under ~10 MB gzip-encoded (and never
 one whose decoded size tops 256 MB); `true` always inlines, with a warning
 quoting the measured size; `false` streams every slab from the kernel;
-`"preview"` inlines a 2×-downsampled copy and streams full resolution while the
-kernel is alive. An inlined volume keeps working after `nbconvert` with no
+`"preview"` inlines a 2×-downsampled copy; full resolution is not shown. An inlined volume keeps working after `nbconvert` with no
 kernel.

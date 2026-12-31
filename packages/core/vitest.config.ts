@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 
 /**
- * Two projects, per the implementation plan's Tooling section:
+ * Two projects:
  * - unit: node environment, pure logic (SignalTransform, Prefetcher, VolumeCache, selectionKey).
  * - browser: real Chromium via Playwright provider, for anything touching cornerstone/WebGL.
  * jsdom is not used anywhere — it has no WebGL and no real canvas.

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from volview_server import ArrayVolume, VolumeStore, create_app
+from kvader_server import ArrayVolume, VolumeStore, create_app
 
 
 @pytest.fixture
@@ -59,7 +59,7 @@ def test_malformed_z_is_400_not_500(client):
 
 
 def test_head_does_not_build_the_slab(client, monkeypatch):
-    import volview_server.volume as vol_mod
+    import kvader_server.volume as vol_mod
 
     def boom(*a, **k):
         raise AssertionError("HEAD built the slab bytes")
@@ -145,3 +145,17 @@ def test_head_reports_content_length_without_body(client):
 def test_missing_volume_is_404(client):
     assert client.get("/v1/volumes/nope").status_code == 404
     assert client.get("/v1/volumes/nope/slab").status_code == 404
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.complex64])
+def test_a_masked_volume_is_served_with_a_finite_range(dtype):
+    vol = np.linspace(1, 5, 64).reshape((4, 4, 4)).astype(dtype)
+    vol[1, 1, 1] = np.nan
+    vol[2, 2, 2] = np.inf
+    store = VolumeStore()
+    store.add("t2", ArrayVolume(vol, dims=[]))
+    res = TestClient(create_app(store)).get("/v1/volumes/t2")
+    assert res.status_code == 200
+    ranges = res.json()["valueRanges"]
+    assert ranges["magnitude"] == {"lower": 1.0, "upper": 5.0}
+    assert all(np.isfinite([r["lower"], r["upper"]]).all() for r in ranges.values())

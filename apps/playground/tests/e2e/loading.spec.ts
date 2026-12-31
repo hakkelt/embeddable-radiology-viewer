@@ -3,7 +3,7 @@ import { probes } from "../support/probes";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §6 and §13, risks 3 and 5 — what arrives first, what is abandoned, and
+ * What arrives first, what is abandoned, and
  * what the cache keeps. Driven by the controllable source
  * (`?transport=slow&delay=…`), which logs every request with its Prefetcher
  * tier and marks the ones that get aborted.
@@ -23,6 +23,9 @@ test("the displayed slab is requested first and paints before the rest", async (
 	const log = await probes.requestLog(page);
 	expect(log.length).toBeGreaterThan(0);
 	expect(log[0].tier).toBe(1);
+	// The whole displayed frame (32 slices) goes out before any other.
+	expect(log.slice(0, 32).every((r) => r.id.includes("time=0|"))).toBe(true);
+	expect(log[32].id).not.toContain("time=0|");
 	// Nothing beyond the on-screen slab may be requested before it lands.
 	const firstTierTwo = log.find((r) => r.tier > 1);
 	if (firstTierTwo) expect(firstTierTwo.t).toBeGreaterThanOrEqual(log[0].t);
@@ -60,7 +63,7 @@ test("a fast scrub abandons prefetches but never the displayed slab", async ({
 test("moving within a loaded volume issues no new requests", async ({
 	page,
 }) => {
-	// The `lazy-priority` spike's finding: changing the *slice* reuses the
+	// Changing the *slice* reuses the
 	// loader; only a new selection costs traffic.
 	const viewer = await ViewerHandle.open(page, {
 		volume: "ct",
@@ -96,7 +99,7 @@ test("the slab cache stays inside its budget and keeps what is shown", async ({
 
 	const budget = await page.evaluate(() => {
 		// biome-ignore lint/suspicious/noExplicitAny: controller reach-in
-		const controller = (window as any).__volview.viewers[0].currentController;
+		const controller = (window as any).__kvader.viewers[0].currentController;
 		return controller.slabCacheBudgetBytes ?? null;
 	});
 
@@ -121,8 +124,13 @@ test("a repeated representation switch is a cache hit", async ({ page }) => {
 		delay: "10",
 	});
 
+	const magnitude = (await viewer.stats("axial")).hash;
 	await viewer.toolbar.representationSelect.selectOption("phase");
 	await expect.poll(() => viewer.representation()).toBe("phase");
+	// The name changes at once; wait for phase to have loaded and been drawn.
+	await expect
+		.poll(async () => (await viewer.stats("axial")).hash)
+		.not.toBe(magnitude);
 	await viewer.toolbar.representationSelect.selectOption("magnitude");
 	await expect.poll(() => viewer.representation()).toBe("magnitude");
 
@@ -143,16 +151,16 @@ test("removing the element mid-load cancels cleanly", async ({ page }) => {
 	await page.goto(
 		"/examples/fixture/index.html?volume=dyn-long&layout=single&transport=slow&delay=400",
 	);
-	await page.waitForFunction(() => window.__volview !== undefined);
+	await page.waitForFunction(() => window.__kvader !== undefined);
 	await page.waitForTimeout(150); // mid-flight, before the first slab lands
 
 	await page.evaluate(() => {
 		// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
-		(window as any).__volview.viewers[0].remove();
+		(window as any).__kvader.viewers[0].remove();
 	});
 	await page.waitForTimeout(800);
 
-	await expect(page.locator("volume-viewer")).toHaveCount(0);
+	await expect(page.locator("kvader-viewer")).toHaveCount(0);
 	expect(errors).toEqual([]);
 });
 
@@ -188,7 +196,7 @@ test("a coarse level paints before the full-resolution slab", async ({
 				page.evaluate(
 					() =>
 						// biome-ignore lint/suspicious/noExplicitAny: controller reach-in
-						(window as any).__volview.viewers[0].currentController
+						(window as any).__kvader.viewers[0].currentController
 							.activeVolumeId as string,
 				),
 			{ timeout: 20_000 },

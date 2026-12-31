@@ -13,7 +13,7 @@ export default defineConfig({
 				"react",
 				"react-dom",
 				"react/jsx-runtime",
-				/^@volview\//,
+				/^@kvader\//,
 				/^@cornerstonejs\//,
 				"lit",
 				/^lit\//,

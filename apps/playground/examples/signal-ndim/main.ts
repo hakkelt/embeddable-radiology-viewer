@@ -1,6 +1,6 @@
-import "@volview/ui";
-import type { Representation } from "@volview/core";
-import type { VolumeViewerElement } from "@volview/ui";
+import "@kvader/ui";
+import type { Representation } from "@kvader/core";
+import type { KvaderViewerElement } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel, toolbarGroups } from "../../src/lib/showcase";
 import {
@@ -20,7 +20,7 @@ import {
  * plain selector.
  */
 
-const viewer = document.getElementById("viewer") as VolumeViewerElement;
+const viewer = document.getElementById("viewer") as KvaderViewerElement;
 const panel = mountPanel({
 	title: "signal & dimensions",
 	intro: "complex representations + generated axis controls",

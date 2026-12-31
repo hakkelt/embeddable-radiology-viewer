@@ -9,7 +9,7 @@ export default defineConfig({
       fileName: () => 'index.js',
     },
     rollupOptions: {
-      external: [/^@cornerstonejs\//, /^@volview\//, 'lit', /^lit\//],
+      external: [/^@cornerstonejs\//, /^@kvader\//, 'lit', /^lit\//],
     },
     outDir: 'dist',
     emptyOutDir: false,

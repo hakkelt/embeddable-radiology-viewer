@@ -1,5 +1,5 @@
 <meta charset="utf-8" />
-<title>volview showcase — transports</title>
+<title>kvader showcase — transports</title>
 <style>
   html, body { margin: 0; height: 100%; background: #111; }
   #grid {
@@ -7,7 +7,7 @@
     display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px;
   }
   #grid > div { position: relative; min-width: 0; min-height: 0; background: #000; }
-  #grid volume-viewer { position: absolute; inset: 0; }
+  #grid kvader-viewer { position: absolute; inset: 0; }
   #grid .tag {
     position: absolute; top: 4px; left: 4px; z-index: 5;
     color: #6ee787; font: 11px ui-monospace, monospace;
@@ -15,9 +15,9 @@
   }
 </style>
 <div id="grid">
-  <div><span class="tag">inline</span><volume-viewer id="inline"></volume-viewer></div>
-  <div><span class="tag">kernel (KernelSource)</span><volume-viewer id="kernel"></volume-viewer></div>
-  <div><span class="tag">http (HttpSource)</span><volume-viewer id="http"></volume-viewer></div>
-  <div><span class="tag">slow (ControllableSource)</span><volume-viewer id="slow"></volume-viewer></div>
+  <div><span class="tag">inline</span><kvader-viewer id="inline"></kvader-viewer></div>
+  <div><span class="tag">kernel (KernelSource)</span><kvader-viewer id="kernel"></kvader-viewer></div>
+  <div><span class="tag">http (HttpSource)</span><kvader-viewer id="http"></kvader-viewer></div>
+  <div><span class="tag">slow (ControllableSource)</span><kvader-viewer id="slow"></kvader-viewer></div>
 </div>
 <script type="module" src="./main.ts"></script>

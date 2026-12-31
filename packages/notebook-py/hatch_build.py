@@ -1,12 +1,12 @@
 """Build the single-file JS bundle before packaging.
 
 The frontend lives in `packages/ui` (a pnpm workspace). `vite.widget.config.ts`
-emits exactly one file, `src/volview/static/widget.js`, per the `anywidget-bundle`
-spike's single-file requirement. This hook runs that build so `pip install .`
+emits exactly one file, `src/kvader/static/widget.js`, because the
+notebook host cannot serve sibling files. This hook runs that build so `pip install .`
 and `hatch build` produce a working wheel without a separate manual step.
 
-If pnpm is unavailable but the bundle is already present (the common case in
-CI, where JS is built first), the hook is a no-op.
+An existing bundle is used as it is when pnpm is unavailable, or when
+KVADER_SKIP_JS_BUILD=1 (CI, where the bundle is built first).
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pathlib import Path
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
 HERE = Path(__file__).parent
-BUNDLE = HERE / "src" / "volview" / "static" / "widget.js"
+BUNDLE = HERE / "src" / "kvader" / "static" / "widget.js"
 UI_PACKAGE = (HERE / ".." / "ui").resolve()
 
 
@@ -34,10 +34,10 @@ class WidgetBundleHook(BuildHookInterface):
                 return
             raise RuntimeError(
                 "pnpm not found and no prebuilt bundle at "
-                f"{BUNDLE}. Build it with: pnpm --filter @volview/ui build:widget"
+                f"{BUNDLE}. Build it with: pnpm --filter @kvader/ui build:widget"
             )
         subprocess.run(
-            [pnpm, "--filter", "@volview/ui", "build:widget"],
+            [pnpm, "--filter", "@kvader/ui", "build:widget"],
             cwd=UI_PACKAGE.parent.parent,
             check=True,
         )
@@ -49,4 +49,4 @@ class WidgetBundleHook(BuildHookInterface):
         # An env override for iterative work / offline CI.
         import os
 
-        return os.environ.get("VOLVIEW_SKIP_JS_BUILD") == "1"
+        return os.environ.get("KVADER_SKIP_JS_BUILD") == "1"

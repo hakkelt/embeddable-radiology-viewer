@@ -15,7 +15,7 @@ export type RealTypedArray =
 	| Uint16Array
 	| Float32Array;
 
-/** Raw typed array or base64 blob already in the page — the only kind phase 1 implements. */
+/** Raw typed array or base64 blob already in the page. */
 export type InlineData =
 	| { kind: "typed"; data: RealTypedArray | Float32Array }
 	| { kind: "base64"; base64: string; encoding: InlineEncoding };

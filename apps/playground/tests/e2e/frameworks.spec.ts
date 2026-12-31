@@ -9,11 +9,11 @@ declare global {
 }
 
 /**
- * Spec §11, phase 4 — the framework wrappers in a real app. Each target has a
+ * The framework wrappers in a real app. Each target has a
  * minimal Vite-served page under `apps/playground/examples/framework-<name>/`
  * that mounts the adapter and exposes `window.__fw`.
  *
- * §15.5 (wrapper types match the manifest) is a build-time check and lives in
+ * That wrapper types match the manifest is a build-time check and lives in
  * the packages' own typecheck, not here.
  */
 test.describe.configure({ mode: "serial" });
@@ -28,7 +28,7 @@ const rendered = async (
 	index = 0,
 ): Promise<number> => {
 	const canvas = page
-		.locator("#root volume-viewer")
+		.locator("#root kvader-viewer")
 		.nth(index)
 		.locator("canvas")
 		.first();
@@ -90,7 +90,7 @@ test("Vue: isCustomElement compilation and reactive updates", async ({
 	await page.goto("/examples/framework-vue/index.html");
 	await page.waitForFunction(() => window.__fw !== undefined);
 
-	// Two `<volume-viewer>`: one templated raw (needs `compilerOptions.
+	// Two `<kvader-viewer>`: one templated raw (needs `compilerOptions.
 	// isCustomElement`), one via the adapter component. Both paint.
 	await expect.poll(() => rendered(page, 0)).toBeGreaterThan(1);
 	await expect.poll(() => rendered(page, 1)).toBeGreaterThan(1);
@@ -115,14 +115,14 @@ test("Vue: isCustomElement compilation and reactive updates", async ({
 });
 
 test.fixme("Angular: property binding, events and change detection", async () => {
-	// `@volview/angular` ships the standalone component, but Angular 19's
+	// `@kvader/angular` ships the standalone component, but Angular 19's
 	// compiler-cli hard-refuses TypeScript >= 5.9 (the repo is on 5.9.3), so the
 	// Vite Angular plugin cannot build an example app here. Needs either an
 	// Angular that supports TS 5.9 or a pinned older TS for the playground.
 });
 
 test.fixme("SSR: each app renders on the server and hydrates client-only", async () => {
-	// The adapters (`@volview/{react,vue,angular}`) run `import "@volview/ui"` at
+	// The adapters (`@kvader/{react,vue,angular}`) run `import "@kvader/ui"` at
 	// module load, which calls `customElements.define` — that throws under Node.
 	// SSR-safety needs the element registration deferred to first mount.
 });

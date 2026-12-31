@@ -9,7 +9,7 @@ export default defineConfig({
 			fileName: () => "index.js",
 		},
 		rollupOptions: {
-			external: ["vue", /^@volview\//, /^@cornerstonejs\//, "lit", /^lit\//],
+			external: ["vue", /^@kvader\//, /^@cornerstonejs\//, "lit", /^lit\//],
 		},
 		outDir: "dist",
 		emptyOutDir: false,

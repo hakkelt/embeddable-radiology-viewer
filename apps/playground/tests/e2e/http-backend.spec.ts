@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §7 and phase 6 — the reference FastAPI backend, started as a second
+ * The reference FastAPI backend, started as a second
  * `webServer`. Half of these talk to the wire directly (the contract) and half
  * drive the viewer against it (the contract as used).
  */
@@ -134,6 +134,26 @@ test("an extra-axis switch over HTTP asks for the named index", async ({
 	expect(urls.some((u) => u.includes("sel.echo=3"))).toBe(true);
 });
 
+test("a source that projects for us is asked again on a switch", async ({
+	page,
+}) => {
+	const urls: string[] = [];
+	page.on("request", (r) => urls.push(r.url()));
+	const viewer = await ViewerHandle.open(page, {
+		volume: "cplx",
+		layout: "single",
+		transport: "http",
+		remote: "raw",
+		projects: "1",
+	});
+	const before = (await viewer.stats("axial")).hash;
+	await viewer.toolbar.representationSelect.selectOption("real");
+	await expect
+		.poll(async () => (await viewer.stats("axial")).hash)
+		.not.toBe(before);
+	expect(urls.some((u) => u.includes("repr=real"))).toBe(true);
+});
+
 test("two viewers against one backend do not clobber each other", async ({
 	page,
 }) => {
@@ -173,7 +193,7 @@ test("a server error surfaces, and a retry then works", async ({ page }) => {
 	await page.evaluate(async () => {
 		// biome-ignore lint/suspicious/noExplicitAny: page factory reach-in
 		const w = window as any;
-		await w.__volview.viewers[0].setSource(w.__volviewMakeSource());
+		await w.__kvader.viewers[0].setSource(w.__kvaderMakeSource());
 	});
 	await expect
 		.poll(async () => (await viewer.stats("axial")).variance, {

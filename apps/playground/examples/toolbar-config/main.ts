@@ -1,25 +1,25 @@
-import "@volview/ui";
+import "@kvader/ui";
 import {
 	OUTPUT_SHORTCUTS,
 	PRIMARY_TOOL_SHORTCUTS,
 	type ToolbarGroupName,
-	type VolumeViewerElement,
-} from "@volview/ui";
+	type KvaderViewerElement,
+} from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel } from "../../src/lib/showcase";
 import { fixtureSource } from "../../src/lib/volumes";
 
 /**
- * Host configuration of the floating toolbar (spec §10 `configureToolbar`):
+ * Host configuration of the floating toolbar (`configureToolbar`):
  * position, auto-hide (rests at reduced opacity), a groups allow-list, and
- * host-supplied `extra` buttons that emit `vv-extra-action`. Single-key
+ * host-supplied `extra` buttons that emit `kvader-extra-action`. Single-key
  * shortcuts fire while the viewer holds focus — the reference is printed below.
  *
  * `cplx-nd` is loaded so every optional group (Signal, Dimensions, Playback…)
  * is present to be filtered.
  */
 
-const viewer = document.getElementById("viewer") as VolumeViewerElement;
+const viewer = document.getElementById("viewer") as KvaderViewerElement;
 const panel = mountPanel({
 	title: "toolbar config",
 	intro: "position · auto-hide · groups allow-list · extra buttons",
@@ -72,8 +72,8 @@ panel.addButton("add extra button", () => {
 	viewer.configureToolbar({ extra: buttons });
 	panel.log(`configureToolbar({ extra: ${extraCount} button(s) })`);
 });
-viewer.addEventListener("vv-extra-action", (e) => {
-	panel.log(`vv-extra-action: ${(e as CustomEvent<string>).detail}`);
+viewer.addEventListener("kvader-extra-action", (e) => {
+	panel.log(`kvader-extra-action: ${(e as CustomEvent<string>).detail}`);
 });
 
 const shortcuts = [

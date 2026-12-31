@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §1, §5 — the regression that protects the plain-CT case from
+ * The regression that protects the plain-CT case from
  * N-dimensional complexity. A volume with `extra: []` gets Layout,
  * Manipulation, Measure and Output and *nothing else*; every data-driven group
  * is absent from the DOM, not merely hidden.
