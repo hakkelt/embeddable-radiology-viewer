@@ -24,7 +24,9 @@ export const BINDABLE_TOOL_LABELS: Record<BindableTool, string> = {
 	StackScroll: "Slice scroll",
 };
 
-const BINDABLE_TOOLS = Object.keys(BINDABLE_TOOL_LABELS) as BindableTool[];
+export const BINDABLE_TOOLS = Object.keys(
+	BINDABLE_TOOL_LABELS,
+) as BindableTool[];
 
 /** `bindings` as a bijection input -> tool, defaulting anything missing. */
 export function toInputMap(
@@ -68,5 +70,3 @@ export function assignInput(
 	}
 	return next;
 }
-
-export { BINDABLE_TOOLS };

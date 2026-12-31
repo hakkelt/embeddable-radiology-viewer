@@ -83,6 +83,7 @@ test.beforeAll(async () => {
 			"--allow-root",
 			`--port=${PORT}`,
 			"--ServerApp.port_retries=0",
+			"--LabApp.expose_app_in_browser=True",
 			`--IdentityProvider.token=${TOKEN}`,
 			`--ServerApp.root_dir=${folder}`,
 		],
@@ -128,8 +129,23 @@ async function run(page: Page, ...names: (keyof typeof CELLS)[]) {
 	}
 }
 
-const open = (page: Page) =>
-	page.goto(`http://localhost:${PORT}/lab/tree/live.ipynb?token=${TOKEN}`);
+async function open(page: Page) {
+	await page.goto(
+		`http://localhost:${PORT}/lab/tree/live.ipynb?token=${TOKEN}`,
+	);
+	// JupyterLab drops a cell that is run before the notebook has its kernel.
+	await expect
+		.poll(
+			() =>
+				page.evaluate(() => {
+					const context = (window as any).jupyterapp?.shell.currentWidget
+						?.sessionContext;
+					return context?.isReady && context.session?.kernel?.connectionStatus;
+				}),
+			{ timeout: 60_000 },
+		)
+		.toBe("connected");
+}
 
 /** A fingerprint of the picture; empty while there is none. */
 const picture = (viewer: Locator) =>
@@ -159,7 +175,8 @@ test("the kernel serves slices, and gets the view back", async ({ page }) => {
 	await expect.poll(() => picture(viewer)).not.toBe(first);
 	const later = await picture(viewer);
 
-	await viewer.getByLabel("Representation").selectOption("phase");
+	await viewer.getByRole("button", { name: /^Representation/ }).click();
+	await viewer.getByRole("menuitemradio", { name: "Phase" }).click();
 	await expect.poll(() => picture(viewer)).not.toBe(later);
 
 	await run(page, "readBack");

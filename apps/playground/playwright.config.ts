@@ -66,7 +66,16 @@ export default defineConfig({
 			name: "firefox",
 			testDir: "./tests/e2e",
 			testMatch: SMOKE,
-			use: { ...devices["Desktop Firefox"] },
+			use: {
+				...devices["Desktop Firefox"],
+				// CI machines have no GPU, and Firefox refuses software WebGL by default.
+				launchOptions: {
+					firefoxUserPrefs: {
+						"webgl.forbid-software": false,
+						"webgl.force-enabled": true,
+					},
+				},
+			},
 		},
 		{
 			name: "webkit",

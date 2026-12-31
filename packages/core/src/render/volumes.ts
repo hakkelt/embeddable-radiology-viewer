@@ -114,6 +114,17 @@ export interface DynamicVolume {
 }
 
 /**
+ * cornerstone finds the slice of an image by dividing by the number of groups
+ * instead of the number of slices. It then takes most slices for missing, and
+ * warns of low fidelity.
+ */
+class SeriesVolume extends StreamingDynamicImageVolume {
+	protected override imageIdIndexToFrameIndex(index: number): number {
+		return index % this.dimensions[2];
+	}
+}
+
+/**
  * Volumes with extra axes: one `StreamingDynamicImageVolume` whose
  * `dimensionGroupNumber` (1-based) walks every extra-dim combination, flattened
  * per model/group.ts. cornerstone has no 4D counterpart of `createLocalVolume`,
@@ -252,7 +263,7 @@ export class DynamicVolumeLoader {
 	private createVolume(
 		volumeId: string,
 		imageIdGroups: string[][],
-	): StreamingDynamicImageVolume {
+	): SeriesVolume {
 		const [x, y, z] = this.meta.dims;
 		const dimensions = this.meta.dims as unknown as CsPoint3;
 		const imageIds = imageIdGroups.flat();
@@ -263,7 +274,7 @@ export class DynamicVolumeLoader {
 				dimensionGroupNumber: this.initialGroup + 1,
 				numberOfComponents: 1,
 			});
-		return new StreamingDynamicImageVolume(
+		return new SeriesVolume(
 			{
 				volumeId,
 				metadata: buildMetadata(this.meta),

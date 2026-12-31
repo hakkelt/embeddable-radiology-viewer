@@ -22,16 +22,16 @@ test("every serialized field round-trips through the live element", async ({
 	// Move everything the state carries.
 	await viewer.toolbar.layoutSelect.selectOption("single");
 	await viewer.toolbar.representationSelect.selectOption("phase");
-	const echo = viewer.toolbar.axisInput("echo");
-	await echo.fill("4");
-	await echo.dispatchEvent("change");
+	await viewer.toolbar.setAxis("echo", 4);
 	// The divider is per-cell and has no toolbar control — drive it directly.
 	await page.evaluate(() => {
 		const block = (window as any).__kvader.viewers[0].block;
 		for (const cell of block.getCells())
 			block.setDividerPosition(cell.cellId, 35);
 	});
-	await viewer.toolbar.lockButton("voi").click();
+	await viewer.toolbar.within("compare", () =>
+		viewer.toolbar.lockButton("voi").click(),
+	);
 
 	await expect.poll(() => viewer.representation()).toBe("phase");
 	await expect.poll(async () => (await viewer.selection()).echo).toBe(4);
@@ -82,9 +82,7 @@ test("a state in the URL hash restores on load", async ({ page }) => {
 		layout: "single",
 	});
 	await viewer.toolbar.representationSelect.selectOption("real");
-	const channel = viewer.toolbar.axisInput("channel");
-	await channel.fill("7");
-	await channel.dispatchEvent("change");
+	await viewer.toolbar.setAxis("channel", 7);
 	await expect.poll(async () => (await viewer.selection()).channel).toBe(7);
 
 	const param = await page.evaluate(() => {
@@ -132,12 +130,10 @@ test("undo and redo across ten mutations", async ({ page }) => {
 	const redo = () =>
 		page.evaluate(() => (window as any).__kvader.viewers[0].redo());
 
-	const channel = viewer.toolbar.axisInput("channel");
 	await flush();
 	const states = [await viewer.state()];
 	for (let i = 1; i <= 10; i++) {
-		await channel.fill(String(i));
-		await channel.dispatchEvent("change");
+		await viewer.toolbar.setAxis("channel", i);
 		await expect.poll(async () => (await viewer.selection()).channel).toBe(i);
 		await flush();
 		states.push(await viewer.state());

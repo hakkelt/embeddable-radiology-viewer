@@ -20,6 +20,7 @@ import type {
 	KvaderViewerElement,
 	LayoutConfig,
 	RecordingCompleteDetail,
+	ToolbarOptions,
 	ToolConfig,
 	VolumeSource,
 } from "@kvader/ui";
@@ -47,6 +48,7 @@ export class KvaderViewerComponent implements OnInit, OnChanges, OnDestroy {
 	@Input() comparisonSource: VolumeSource | null = null;
 	@Input() layout?: LayoutConfig;
 	@Input() toolConfig?: ToolConfig | "default";
+	@Input() toolbar?: ToolbarOptions;
 
 	@Output() recordingComplete = new EventEmitter<RecordingCompleteDetail>();
 
@@ -73,6 +75,7 @@ export class KvaderViewerComponent implements OnInit, OnChanges, OnDestroy {
 			applyViewerProps(el, {
 				layout: this.layout,
 				toolConfig: this.toolConfig,
+				toolbar: this.toolbar,
 				source: this.source,
 				comparisonSource: this.comparisonSource,
 			});
@@ -89,6 +92,7 @@ export class KvaderViewerComponent implements OnInit, OnChanges, OnDestroy {
 			applyViewerProps(el, {
 				...(changes.layout ? { layout: this.layout } : {}),
 				...(changes.toolConfig ? { toolConfig: this.toolConfig } : {}),
+				...(changes.toolbar ? { toolbar: this.toolbar } : {}),
 				...(changes.source ? { source: this.source } : {}),
 				...(changes.comparisonSource
 					? { comparisonSource: this.comparisonSource }

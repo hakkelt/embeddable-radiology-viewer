@@ -1,5 +1,8 @@
 import type { LayoutConfig, ToolConfig, VolumeSource } from "@kvader/core";
-import type { KvaderViewerElement } from "./kvader-viewer-element.js";
+import type {
+	KvaderViewerElement,
+	ToolbarOptions,
+} from "./kvader-viewer-element.js";
 
 /**
  * The declarative surface every framework wrapper exposes: the subset of the
@@ -14,6 +17,8 @@ export interface ViewerProps {
 	comparisonSource?: VolumeSource | null;
 	layout?: LayoutConfig;
 	toolConfig?: ToolConfig | "default";
+	/** Colours, icons and placement of the controls; calls `configureToolbar`. */
+	toolbar?: ToolbarOptions;
 }
 
 /**
@@ -28,6 +33,7 @@ export function applyViewerProps(
 ): void {
 	if (props.layout !== undefined) el.setLayout(props.layout);
 	if (props.toolConfig !== undefined) el.setToolConfig(props.toolConfig);
+	if (props.toolbar) el.configureToolbar(props.toolbar);
 	if (props.source) void el.setSource(props.source);
 	if ("comparisonSource" in props) {
 		if (props.comparisonSource)

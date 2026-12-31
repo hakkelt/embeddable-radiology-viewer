@@ -118,6 +118,7 @@ def view(
     links: dict[str, Any] | None = None,
     embed: bool | str = "auto",
     exact: bool = False,
+    toolbar: dict[str, Any] | None = None,
 ) -> KvaderViewer:
     """Render `array` in a Jupyter notebook.
 
@@ -128,6 +129,9 @@ def view(
 
     Inlined real values may be rounded to 1/65534 of their range to halve the
     file; `exact=True` keeps every bit.
+
+    `toolbar` sets the colours, icons and placement of the controls, for example
+    `toolbar={"theme": "stone", "position": "left"}`.
     """
     array = np.asarray(array)
     dims = list(dims) if dims is not None else []
@@ -148,6 +152,7 @@ def view(
         "primary": _side_config(primary),
         "comparison": None,
         "layout": layout,
+        "toolbar": toolbar,
     }
     sides: dict[str, tuple[EncodedVolume, list[str]]] = {"primary": (primary, dims)}
 

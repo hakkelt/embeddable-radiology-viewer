@@ -15,5 +15,5 @@ import { KvaderViewer } from "@kvader/react";
 ```
 
 Props map to the element's imperative methods (`setSource`, `setComparisonSource` /
-`clearComparison`, `setLayout`, `setToolConfig`). Pass a `ref` and read `ref.current.element`
+`clearComparison`, `setLayout`, `setToolConfig`, `configureToolbar` for `toolbar`). Pass a `ref` and read `ref.current.element`
 for anything else the element exposes.

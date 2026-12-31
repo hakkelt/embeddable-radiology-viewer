@@ -8,7 +8,7 @@ import {
 	inlineSourceFromTyped,
 	type VolumeSource,
 } from "@kvader/core";
-import type { KvaderViewerElement } from "@kvader/ui";
+import type { KvaderViewerElement, ToolbarOptions } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { ControllableSource, fixtureKernelSource } from "../../src/lib/sources";
 import {
@@ -117,14 +117,12 @@ function makeViewer(id: string): KvaderViewerElement {
 
 	// Toolbar configuration surface, driven by query params so a spec
 	// varies it without a new page.
-	//   ?toolbarpos=top  ?toolbarautohide=1
+	//   ?toolbarautohide=1
 	//   ?toolbargroups=manipulation,output   (allow-list; others removed)
 	//   ?toolbarextra=1  (adds one host button, shortcut "x", counting clicks)
-	const toolbarPos = params.get("toolbarpos");
 	const toolbarGroups = params.get("toolbargroups");
-	const options: Parameters<KvaderViewerElement["configureToolbar"]>[0] = {};
-	if (toolbarPos === "top" || toolbarPos === "bottom")
-		options.position = toolbarPos;
+	// `?toolbar={"theme":"stone"}` — any other option, as JSON.
+	const options: ToolbarOptions = JSON.parse(params.get("toolbar") ?? "{}");
 	if (params.get("toolbarautohide") === "1") options.autoHide = true;
 	if (toolbarGroups !== null)
 		options.groups = toolbarGroups.split(",").filter(Boolean) as NonNullable<

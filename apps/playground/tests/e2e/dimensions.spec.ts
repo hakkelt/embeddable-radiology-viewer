@@ -31,14 +31,12 @@ test("two extra axes render two selectors in declared order", async ({
 
 test("per-index labels and units reach the control", async ({ page }) => {
 	const viewer = await ViewerHandle.open(page, { volume: "cplx-nd" });
-	const echo = viewer.toolbar.axisInput("echo");
-	await echo.fill("1");
-	await echo.dispatchEvent("change");
+	await viewer.toolbar.setAxis("echo", 1);
 	await expect.poll(async () => (await viewer.selection()).echo).toBe(1);
-	// labels: ["10", …] with unit "ms" → "echo 1 · 20 ms"
+	// labels: ["10", …] with unit "ms"
 	await expect(viewer.toolbar.axisInput("echo")).toHaveAttribute(
 		"aria-label",
-		"echo 1 · 20 ms",
+		"echo index, 20 ms",
 	);
 });
 
@@ -48,20 +46,16 @@ test("the selector moves the index, clamps, and changes the image", async ({
 	const viewer = await ViewerHandle.open(page, { volume: "cplx-nd" });
 	const before = await viewer.stats("axial");
 
-	const channel = viewer.toolbar.axisInput("channel");
-	await channel.fill("3");
-	await channel.dispatchEvent("change");
+	await viewer.toolbar.setAxis("channel", 3);
 	await expect.poll(async () => (await viewer.selection()).channel).toBe(3);
 	await expect
 		.poll(async () => (await viewer.stats("axial")).hash)
 		.not.toBe(before.hash);
 
-	// Bounds: 0 and size-1 hold, nothing wraps.
-	await channel.fill("0");
-	await channel.dispatchEvent("change");
+	// Bounds: the first and the last hold, nothing wraps.
+	await viewer.toolbar.setAxis("channel", 0);
 	await expect.poll(async () => (await viewer.selection()).channel).toBe(0);
-	await channel.fill("31");
-	await channel.dispatchEvent("change");
+	await viewer.toolbar.setAxis("channel", 31);
 	await expect.poll(async () => (await viewer.selection()).channel).toBe(31);
 });
 
@@ -71,9 +65,14 @@ test("an out-of-range index is rejected rather than silently clamped", async ({
 	const viewer = await ViewerHandle.open(page, { volume: "cplx-nd" });
 	const channel = viewer.toolbar.axisInput("channel");
 	await channel.fill("99");
-	await channel.dispatchEvent("change");
+	await channel.press("Enter");
 	expect((await viewer.selection()).channel).toBe(0);
 	await expect(channel).toHaveAttribute("aria-invalid", "true");
+
+	// Leaving the field brings back the number of what is on screen.
+	await channel.blur();
+	await expect(channel).toHaveValue("1");
+	await expect(channel).not.toHaveAttribute("aria-invalid", "true");
 });
 
 test("duplicate reserved names: the first time axis wins", async ({ page }) => {
@@ -127,19 +126,47 @@ test("a dims/extra mismatch fails loudly at the element boundary", async ({
 	await expect(page.locator("#status")).toContainText("error");
 });
 
-test("twelve axes collapse into a popover without pushing the tools off screen", async ({
+test("twelve axes collapse into a menu that leaves the tools on screen", async ({
 	page,
 }) => {
-	// The Dimensions group renders one selector per axis with no overflow
-	// behaviour, so twelve axes push the later groups out of the block. Spec
-	// The popover for many axes is not built yet.
 	const viewer = await ViewerHandle.open(page, { volume: "twelve" });
 	const block = (await viewer.root.boundingBox())!;
-	const manipulation = (await viewer.toolbar
-		.group("manipulation")
-		.boundingBox())!;
-	expect(manipulation.x).toBeGreaterThanOrEqual(block.x);
-	expect(manipulation.x + manipulation.width).toBeLessThanOrEqual(
-		block.x + block.width,
-	);
+	for (const group of ["manipulation", "output"] as const) {
+		const box = (await viewer.toolbar.group(group).boundingBox())!;
+		expect(box.x).toBeGreaterThanOrEqual(block.x);
+		expect(box.x + box.width).toBeLessThanOrEqual(block.x + block.width);
+	}
+	await viewer.toolbar.open("axes");
+	const fields = viewer.toolbar.menu("axes").locator("input[data-axis]");
+	expect(await fields.count()).toBeGreaterThan(10);
+	await fields.last().scrollIntoViewIfNeeded();
+	await expect(fields.last()).toBeInViewport();
+});
+
+test("a time series is not taken for a reduced image", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, { volume: "dyn" });
+	const state = () =>
+		page.evaluate(() => {
+			const { engine } = (window as any).__kvader.viewers[0].block.renderer;
+			const [viewport] = engine.getViewports();
+			return viewport
+				.getFidelityLines()
+				.map((line: any) => line.record.missing as number);
+		});
+	await expect.poll(state).toEqual([0]);
+	// Nor after a step to another frame.
+	await viewer.toolbar.role("frame").fill("5");
+	await expect.poll(async () => (await viewer.selection()).time).toBe(5);
+	await expect.poll(state).toEqual([0]);
+	const label = viewer.cell("axial").locator(".fi-label");
+	await expect(label).toBeHidden();
+
+	// A true warning can be read: cornerstone's red on black.
+	await label.evaluate((el) => {
+		el.textContent = "Low Fidelity";
+		(el.parentElement as HTMLElement).dataset.state = "lossy";
+	});
+	await expect(label).toBeVisible();
+	await expect(label).toHaveCSS("color", "rgb(255, 32, 32)");
+	await expect(label).toHaveCSS("background-color", "rgb(0, 0, 0)");
 });

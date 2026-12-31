@@ -44,6 +44,16 @@ function nodeXRange(nodes: OpacityNode[]): [number, number] {
 
 export type Side = "primary" | "comparison";
 
+/** Where one slice view stands in its stack. */
+export interface SlicePosition {
+	cellId: string;
+	/** `"axial"`, `"coronal"` or `"sagittal"`. */
+	view: ViewportType;
+	/** Counts from 0. */
+	index: number;
+	count: number;
+}
+
 export interface Cell {
 	cellId: string;
 	element: HTMLDivElement;
@@ -126,9 +136,10 @@ export class Block {
 	private background: Point3 = [0, 0, 0];
 	private unsubscribe: (() => void)[] = [];
 	private suppressVoiSync = false;
-	private lastSliceIndex = -1;
-	/** Notified when the first orthographic viewport's slice index changes (scroll, tool, or programmatic). */
-	onSliceIndexChange: ((index: number) => void) | null = null;
+	/** Notified when a slice view moves to another slice, whatever moved it. */
+	onSliceChange: ((slices: SlicePosition[]) => void) | null = null;
+	/** Notified when the window/level of the primary side changes. */
+	onVoiChange: ((range: VOIRange) => void) | null = null;
 
 	// ─── Comparison ──────────────────────────────────────────────
 	private comparisonCells: ComparisonCell[] = [];
@@ -255,7 +266,7 @@ export class Block {
 		this.resizeObserver.observe(this.container);
 
 		this.setupVoiSync();
-		this.setupSliceIndexTracking();
+		this.setupViewTracking();
 		for (const cell of this.cells)
 			this.unsubscribe.push(
 				this.renderer.on(cell.element, "camera", () =>
@@ -294,17 +305,25 @@ export class Block {
 		}
 	}
 
-	/** Fire {@link onSliceIndexChange} whenever the first orthographic viewport's slice changes. */
-	private setupSliceIndexTracking(): void {
-		const cell = this.cells.find((c) => c.viewportType !== "3d");
-		if (!cell || !this.renderer) return;
-		this.lastSliceIndex = -1;
+	/** Report the slices and the window as they change. */
+	private setupViewTracking(): void {
+		const ortho = this.cells.filter((c) => c.viewportType !== "3d");
+		if (!ortho[0] || !this.renderer) return;
+		for (const cell of ortho) {
+			let last = -1;
+			this.unsubscribe.push(
+				this.renderer.on(cell.element, "camera", () => {
+					const index = this.renderer?.sliceIndex(cell.primaryViewportId) ?? 0;
+					if (index === last) return;
+					last = index;
+					this.onSliceChange?.(this.getSlices());
+				}),
+			);
+		}
 		this.unsubscribe.push(
-			this.renderer.on(cell.element, "camera", () => {
-				const index = this.getSliceIndex();
-				if (index === this.lastSliceIndex) return;
-				this.lastSliceIndex = index;
-				this.onSliceIndexChange?.(index);
+			this.renderer.on(ortho[0].element, "voi", () => {
+				const range = this.getPrimaryVoi();
+				if (range) this.onVoiChange?.(range);
 			}),
 		);
 	}
@@ -349,7 +368,7 @@ export class Block {
 		const els =
 			cell.element.parentElement?.querySelectorAll<HTMLElement>("[data-edge]");
 		return Array.from(els ?? [])
-			.filter((el) => el.textContent)
+			.filter((el) => el.textContent && el.offsetParent) // not hidden
 			.map((el) => ({
 				text: el.textContent ?? "",
 				rect: el.getBoundingClientRect(),
@@ -852,10 +871,22 @@ export class Block {
 		return this.renderer?.sliceIndex(this.orthoViewportIds[0]) ?? 0;
 	}
 
-	/** Jump every orthographic viewport to absolute slice `index`. */
-	setSliceIndex(index: number): void {
-		for (const id of this.orthoViewportIds)
-			this.renderer?.setSliceIndex(id, index);
+	/** Jump to slice `index` in one cell, or in every slice view. */
+	setSliceIndex(index: number, cellId?: string): void {
+		for (const cell of this.cells)
+			if (cell.viewportType !== "3d" && (cellId ?? cell.cellId) === cell.cellId)
+				this.renderer?.setSliceIndex(cell.primaryViewportId, index);
+	}
+
+	getSlices(): SlicePosition[] {
+		return this.cells
+			.filter((c) => c.viewportType !== "3d")
+			.map((c) => ({
+				cellId: c.cellId,
+				view: c.viewportType,
+				index: this.renderer?.sliceIndex(c.primaryViewportId) ?? 0,
+				count: this.renderer?.sliceCount(c.primaryViewportId) ?? 1,
+			}));
 	}
 
 	getCells(): Cell[] {

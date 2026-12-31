@@ -38,7 +38,7 @@ cd packages/server && uv run kvader-server --port 8000
 | [`motion-3d/`](motion-3d/) | `?scene=playback\|sweep\|dual-time\|orbit`. Playback (fps / loop / prefetch), divider sweep, dual time sliders, 3D orbit. APNG / frames export, burn-in overlay toggle, 3D presets, opacity scalar + transfer graph. |
 | [`tools-measure/`](tools-measure/) | Primary-button tool radio set (`setPrimaryTool` / `getPrimaryTool`), draw annotations then `getAnnotations()` → `setAnnotations()` round-trip, `clearAnnotations()`, `resetView()`, `saveImage()`. |
 | [`state-history/`](state-history/) | `getState()` / `applyState()`, `undo()` / `redo()` with `canUndo` / `canRedo`, the coalesced `kvader-state-change` event, and a `#state=` deep link (copy button → clipboard; reload restores). |
-| [`toolbar-config/`](toolbar-config/) | `configureToolbar({ position, autoHide, groups, extra })` live, host `extra` buttons emitting `kvader-extra-action`, and the single-key shortcut reference. |
+| [`toolbar-config/`](toolbar-config/) | `configureToolbar` live: theme, icons, shape, position, groups; your own colours and icons, host `extra` buttons emitting `kvader-extra-action`, and the single-key shortcut reference. |
 | [`transports/`](transports/) | `inline` / `kernel` (`KernelSource`) / `http` (`HttpSource`) / `slow` (`ControllableSource`, gated) side by side. Live request count and slab-cache bytes from the test harness probes. `?pyramid=1` requests a coarse level first. `window.__releaseGate()` frees the gated frames. |
 
 ## Framework adapters
@@ -61,7 +61,7 @@ suite's single entry point. Common ones:
 | `transport` | `inline` / `kernel` / `http` / `slow` |
 | `delay`, `concurrency`, `gate` | `ControllableSource` tuning |
 | `pyramid` | `1` — coarse-first HTTP |
-| `toolbarpos`, `toolbarautohide`, `toolbargroups`, `toolbarextra` | toolbar host config |
+| `toolbar` (options as JSON), `toolbarautohide`, `toolbargroups`, `toolbarextra` | toolbar host config |
 | `hostcss` | `1` — hostile host stylesheet |
 | `#state=<param>` | deep-link restore on load |
 
