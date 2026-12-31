@@ -1,44 +1,17 @@
 import { defineConfig } from "vitest/config";
 
 /**
- * Two projects:
- * - unit: node environment, pure logic (SignalTransform, Prefetcher, VolumeCache, selectionKey).
- * - browser: real Chromium via Playwright provider, for anything touching cornerstone/WebGL.
- * jsdom is not used anywhere — it has no WebGL and no real canvas.
+ * Pure logic, in Node. Whatever needs a page, WebGL or the shadow DOM is tested
+ * in a real browser by Playwright; see `apps/playground/tests`.
  */
 export default defineConfig({
 	test: {
+		environment: "node",
+		include: ["src/**/*.test.ts"],
 		coverage: {
-			// Codecov adds this up with the browser tests' report, which knows fewer
-			// lines, because it comes from the bundle. So count statements only, and
-			// leave out files no unit test loads: their lines would stay "missed".
-			experimentalAstAwareRemapping: true,
-			all: false,
-			include: ["src/**/*.ts"],
-			exclude: ["src/**/*.test.ts"],
+			// Codecov adds this up with the browser tests' report. Without `include`,
+			// files no unit test loads are left out: their lines would stay "missed".
 			reporter: ["text-summary", ["lcovonly", { projectRoot: "../.." }]],
 		},
-		projects: [
-			{
-				test: {
-					name: "unit",
-					environment: "node",
-					include: ["src/**/*.test.ts"],
-					exclude: ["src/**/*.browser.test.ts"],
-				},
-			},
-			{
-				test: {
-					name: "browser",
-					include: ["src/**/*.browser.test.ts"],
-					browser: {
-						enabled: true,
-						provider: "playwright",
-						headless: true,
-						instances: [{ browser: "chromium" }],
-					},
-				},
-			},
-		],
 	},
 });

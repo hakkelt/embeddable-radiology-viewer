@@ -4,12 +4,14 @@ import { defineConfig } from "vite";
 export default defineConfig({
 	build: {
 		lib: {
-			entry: resolve(__dirname, "src/index.ts"),
+			entry: resolve(import.meta.dirname, "src/index.ts"),
 			formats: ["es"],
 			fileName: () => "index.js",
 		},
-		rollupOptions: {
+		rolldownOptions: {
 			external: [/^@cornerstonejs\//],
+			// Third-party licences stay with the code they cover.
+			output: { comments: { legal: true } },
 		},
 		outDir: "dist",
 		emptyOutDir: false,
