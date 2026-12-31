@@ -1,6 +1,6 @@
-import "@volview/ui";
-import { HttpSource } from "@volview/core";
-import type { VolumeViewerElement } from "@volview/ui";
+import "@kvader/ui";
+import { HttpSource } from "@kvader/core";
+import type { KvaderViewerElement } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel } from "../../src/lib/showcase";
 import { ControllableSource, fixtureKernelSource } from "../../src/lib/sources";
@@ -29,7 +29,7 @@ const panel = mountPanel({
 	intro: "inline · kernel · http · slow — one VolumeSource interface",
 });
 
-const el = (id: string) => document.getElementById(id) as VolumeViewerElement;
+const el = (id: string) => document.getElementById(id) as KvaderViewerElement;
 const viewers = ["inline", "kernel", "http", "slow"].map(el);
 for (const v of viewers) v.setLayout("single");
 
@@ -65,7 +65,7 @@ const readyHttp = el("http")
 	.catch((err: unknown) => {
 		panel.log(`http: ${String(err)}`);
 		panel.log(
-			"  start it: cd packages/server && uv run volview-server --port 8000",
+			"  start it: cd packages/server && uv run kvader-server --port 8000",
 		);
 	});
 

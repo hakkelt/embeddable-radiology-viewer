@@ -1,12 +1,12 @@
 import * as cornerstone from "@cornerstonejs/core";
-import { VolumeViewer, type VolumeViewerHandle } from "@volview/react";
-import type { VolumeSource } from "@volview/ui";
+import { KvaderViewer, type KvaderViewerHandle } from "@kvader/react";
+import type { VolumeSource } from "@kvader/ui";
 import { StrictMode, useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { type FixtureName, fixtureSource } from "../../src/lib/volumes";
 
 /**
- * §15.2 — the React 19 wrapper in a real app. Everything the spec drives is on
+ * The React 19 wrapper in a real app. Everything the spec drives is on
  * `window.__fw`: swap the object-valued `source` prop, count live rendering
  * engines across a StrictMode double-mount, read the recording-callback count.
  */
@@ -19,7 +19,7 @@ function App() {
 	const [source, setSource] = useState<VolumeSource | null>(() =>
 		fixtureSource("ct"),
 	);
-	const handleRef = useRef<VolumeViewerHandle>(null);
+	const handleRef = useRef<KvaderViewerHandle>(null);
 	setSourceExternal = (s) => setSource(s);
 
 	const onRecordingComplete = useCallback(() => {
@@ -27,7 +27,7 @@ function App() {
 	}, []);
 
 	return (
-		<VolumeViewer
+		<KvaderViewer
 			ref={handleRef}
 			source={source}
 			layout="single"
@@ -52,7 +52,7 @@ window.__fw = {
 	setSource: (name: string) =>
 		setSourceExternal(fixtureSource(name as FixtureName)),
 	element: () =>
-		document.querySelector("#root volume-viewer") as HTMLElement | null,
+		document.querySelector("#root kvader-viewer") as HTMLElement | null,
 	engineCount: () =>
 		(cornerstone.getRenderingEngines?.() ?? []).length as number,
 	get recordingCalls() {

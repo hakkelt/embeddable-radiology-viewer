@@ -1,6 +1,6 @@
 import type { Locator } from "@playwright/test";
-import type { PrimaryToolId } from "@volview/core";
-import type { ToolbarGroupName } from "@volview/ui";
+import type { PrimaryToolId } from "@kvader/core";
+import type { ToolbarGroupName } from "@kvader/ui";
 
 // The group and tool vocabularies are the shipped ones, not a copy: a spec that
 // asks for a group the toolbar no longer renders should fail to compile.
@@ -8,7 +8,7 @@ export type GroupName = ToolbarGroupName;
 export type ToolId = PrimaryToolId;
 
 /**
- * Locators for the toolbar's documented test hooks (§1.3). Nothing here knows
+ * Locators for the toolbar's documented test hooks. Nothing here knows
  * about the toolbar's internal element names: a group is `[data-group=…]`, a
  * tool is `[data-tool=…]`, everything else is `[data-role=…]`, and those three
  * are public API carried in the custom-elements manifest.

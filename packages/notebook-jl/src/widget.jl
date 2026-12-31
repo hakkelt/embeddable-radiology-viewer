@@ -1,5 +1,5 @@
 # IJulia.Comm shim speaking the ipywidgets + anywidget protocol, reusing the
-# phase-5 frontend bundle (`packages/notebook-py/src/volview/static/widget.js`)
+# frontend bundle (`packages/notebook-py/src/kvader/static/widget.js`)
 # unchanged. No AnyWidget.jl exists in the General registry (checked), so this
 # talks the wire protocol directly:
 #
@@ -20,29 +20,29 @@ import IJulia.CommManager: Comm, send_comm, register_comm
 
 const _ANYWIDGET_MODULE_VERSION = "~0.11.*"
 
-"""Locate the single-file frontend bundle. Override with `ENV["VOLVIEW_WIDGET_JS"]`."""
+"""Locate the single-file frontend bundle. Override with `ENV["KVADER_WIDGET_JS"]`."""
 function _bundle_path()
-    haskey(ENV, "VOLVIEW_WIDGET_JS") && return ENV["VOLVIEW_WIDGET_JS"]
+    haskey(ENV, "KVADER_WIDGET_JS") && return ENV["KVADER_WIDGET_JS"]
     here = @__DIR__
     candidates = [
         joinpath(here, "..", "assets", "widget.js"),
-        joinpath(here, "..", "..", "notebook-py", "src", "volview", "static", "widget.js"),
+        joinpath(here, "..", "..", "notebook-py", "src", "kvader", "static", "widget.js"),
     ]
     for c in candidates
         isfile(c) && return c
     end
     error("""
-        volview frontend bundle not found. Build it once:
-            pnpm --filter @volview/ui build:widget
-        then either copy packages/notebook-py/src/volview/static/widget.js to
-        packages/notebook-jl/assets/widget.js, or set ENV["VOLVIEW_WIDGET_JS"].
+        kvader frontend bundle not found. Build it once:
+            pnpm --filter @kvader/ui build:widget
+        then either copy packages/notebook-py/src/kvader/static/widget.js to
+        packages/notebook-jl/assets/widget.js, or set ENV["KVADER_WIDGET_JS"].
         """)
 end
 
 const _BUNDLE_CACHE = Ref{Union{Nothing,String}}(nothing)
 
 """The frontend bundle text, read from disk once per session and memoized —
-it is ~5 MB and every `view()` embeds a copy in its widget state."""
+it is ~1 MB and every `view()` embeds a copy in its widget state."""
 function _read_bundle()
     if _BUNDLE_CACHE[] === nothing
         _BUNDLE_CACHE[] = read(_bundle_path(), String)
@@ -50,7 +50,7 @@ function _read_bundle()
     return _BUNDLE_CACHE[]::String
 end
 
-mutable struct VolumeViewer
+mutable struct KvaderViewer
     comm::Union{Comm,Nothing}
     model_id::String
     config::Dict{String,Any}
@@ -60,7 +60,7 @@ mutable struct VolumeViewer
     esm::String
 end
 
-function _model_state(w::VolumeViewer)
+function _model_state(w::KvaderViewer)
     return Dict{String,Any}(
         "_model_name" => "AnyModel",
         "_model_module" => "anywidget",
@@ -69,7 +69,7 @@ function _model_state(w::VolumeViewer)
         "_view_module" => "anywidget",
         "_view_module_version" => _ANYWIDGET_MODULE_VERSION,
         "_dom_classes" => String[],
-        "_anywidget_id" => "volview.VolumeViewer",
+        "_anywidget_id" => "kvader.KvaderViewer",
         "_esm" => w.esm,
         "_css" => "",
         "_config" => w.config,
@@ -79,7 +79,7 @@ end
 
 # ─── incoming comm messages ─────────────────────────────────────────────────
 
-function _on_msg(w::VolumeViewer, msg)
+function _on_msg(w::KvaderViewer, msg)
     data = get(msg.content, "data", Dict())
     method = get(data, "method", nothing)
 
@@ -103,7 +103,7 @@ function _on_msg(w::VolumeViewer, msg)
 end
 
 """The kernel-mode slab server — the Julia twin of notebook-py's `_handle_msg`."""
-function _handle_custom(w::VolumeViewer, content, _buffers)
+function _handle_custom(w::KvaderViewer, content, _buffers)
     op = get(content, "op", nothing)
     op in ("getMeta", "getSlab") || return
     target = get(content, "_target", "primary")
@@ -122,14 +122,14 @@ function _handle_custom(w::VolumeViewer, content, _buffers)
     _send_custom(w, Dict("_id" => reply_id), [bytes])
 end
 
-function _send_custom(w::VolumeViewer, payload, buffers=Vector{UInt8}[])
+function _send_custom(w::KvaderViewer, payload, buffers=Vector{UInt8}[])
     send_comm(w.comm, Dict("method" => "custom", "content" => payload),
         Dict{String,Any}(), buffers)
 end
 
 # ─── open the comm / display ────────────────────────────────────────────────
 
-function _open!(w::VolumeViewer)
+function _open!(w::KvaderViewer)
     w.comm === nothing || return w
     id = string(uuid4())
     comm = Comm("jupyter.widget", id, true;
@@ -141,14 +141,14 @@ function _open!(w::VolumeViewer)
     return w
 end
 
-function Base.show(io::IO, ::MIME"application/vnd.jupyter.widget-view+json", w::VolumeViewer)
+function Base.show(io::IO, ::MIME"application/vnd.jupyter.widget-view+json", w::KvaderViewer)
     _open!(w)
     JSON3.write(io, Dict(
         "version_major" => 2, "version_minor" => 0, "model_id" => w.model_id))
 end
 
 # a text fallback for non-Jupyter frontends
-Base.show(io::IO, ::MIME"text/plain", w::VolumeViewer) =
-    print(io, "VolumeViewer(", join(keys(w.sides), " + "), ")")
+Base.show(io::IO, ::MIME"text/plain", w::KvaderViewer) =
+    print(io, "KvaderViewer(", join(keys(w.sides), " + "), ")")
 
-Base.showable(::MIME"application/vnd.jupyter.widget-view+json", ::VolumeViewer) = true
+Base.showable(::MIME"application/vnd.jupyter.widget-view+json", ::KvaderViewer) = true

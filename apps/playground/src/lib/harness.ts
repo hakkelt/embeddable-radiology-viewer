@@ -1,13 +1,13 @@
-import type { VolumeViewerElement } from "@volview/ui";
+import type { KvaderViewerElement } from "@kvader/ui";
 import { installGlProbe, readGlStats, resetGlStats } from "./glProbe";
 
 /**
  * The one contract every example page exposes to the e2e suite. Before this
  * existed each page invented its own `__PHASEn_READY__` global and the specs
  * reached into private fields ad hoc, which does not survive a dozen more
- * pages. Tests address `window.__volview` and nothing else.
+ * pages. Tests address `window.__kvader` and nothing else.
  *
- * Dev/example code only — nothing here ships in `@volview/ui`.
+ * Dev/example code only — nothing here ships in `@kvader/ui`.
  */
 export interface RequestLogEntry {
 	id: string;
@@ -17,7 +17,7 @@ export interface RequestLogEntry {
 	t: number;
 }
 
-export interface VolViewProbes {
+export interface KvaderProbes {
 	/** WebGL texture uploads since the last reset — device independent. */
 	textureUploads(): number;
 	/** Bytes held in the slab caches of every viewer on the page. */
@@ -29,17 +29,17 @@ export interface VolViewProbes {
 	reset(): void;
 }
 
-export interface VolViewHarness {
+export interface KvaderHarness {
 	ready: Promise<void>;
-	viewers: VolumeViewerElement[];
-	probes: VolViewProbes;
+	viewers: KvaderViewerElement[];
+	probes: KvaderProbes;
 	/** Set by a page when `ready` rejects, so a spec can fail with the cause. */
 	error?: string;
 }
 
 declare global {
 	interface Window {
-		__volview?: VolViewHarness;
+		__kvader?: KvaderHarness;
 	}
 }
 
@@ -76,16 +76,16 @@ export function markRequestAborted(id: string): void {
  */
 export function installHarness(opts: {
 	ready: Promise<unknown>;
-	viewers: VolumeViewerElement[] | (() => VolumeViewerElement[]);
+	viewers: KvaderViewerElement[] | (() => KvaderViewerElement[]);
 	legacyFlag?: string;
-}): VolViewHarness {
+}): KvaderHarness {
 	installGlProbe();
 	if (!rafHandle) rafHandle = requestAnimationFrame(tick);
 
 	const viewers = () =>
 		typeof opts.viewers === "function" ? opts.viewers() : opts.viewers;
 
-	const harness: VolViewHarness = {
+	const harness: KvaderHarness = {
 		ready: opts.ready.then(
 			() => {
 				if (opts.legacyFlag)
@@ -123,7 +123,7 @@ export function installHarness(opts: {
 		},
 	};
 
-	window.__volview = harness;
+	window.__kvader = harness;
 	// Swallow the rejection on the stored promise: a page that reports its own
 	// error must not also produce an unhandled rejection that fails the spec.
 	harness.ready.catch(() => undefined);

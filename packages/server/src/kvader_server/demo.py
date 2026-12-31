@@ -1,8 +1,7 @@
-"""`python -m volview_server.demo` (or the `volview-server` script): a running
-server with a few synthetic volumes, for the playground's `phase6-server`
-example and for manual testing.
+"""`python -m kvader_server.demo` (or the `kvader-server` script): a running
+server with a few synthetic volumes, for the playground and for manual testing.
 
-    volview-server --host 127.0.0.1 --port 8000
+    kvader-server --host 127.0.0.1 --port 8000
 """
 
 from __future__ import annotations
@@ -61,7 +60,7 @@ app = create_app(build_store())
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="volview-server")
+    parser = argparse.ArgumentParser(prog="kvader-server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()

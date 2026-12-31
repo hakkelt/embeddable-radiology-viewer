@@ -188,7 +188,7 @@ export type ToolName = ManipulationToolName | AnnotationToolName;
  * The tool bound to the primary mouse button, as the toolbar names it. One id
  * space covers both toolbar groups because they are one radio set at the
  * binding level: picking a measure tool takes the primary button away from the
- * manipulation tool, which is exactly the behaviour spec §10 describes.
+ * manipulation tool.
  */
 export type PrimaryToolId =
 	| "pan"
@@ -275,7 +275,7 @@ export interface ToolConfig {
 	activeAnnotations?: AnnotationToolName[];
 }
 
-// ─── Comparison links (phase 2) ─────────────────────────────────────────────
+// ─── Comparison links ─────────────────────────────────────────────
 
 /**
  * Per-property policy between the primary and comparison viewport of a cell:

@@ -1,10 +1,9 @@
 import { defineConfig } from 'vitest/config';
 
 /**
- * Same split as @volview/core: `unit` for pure logic, `browser` (real
+ * Same split as @kvader/core: `unit` for pure logic, `browser` (real
  * Chromium via Playwright) for anything touching the shadow DOM or
- * cornerstone. jsdom is never used — see the implementation plan's Tooling
- * section.
+ * cornerstone. jsdom is never used: it has no WebGL and no real canvas.
  */
 export default defineConfig({
   test: {

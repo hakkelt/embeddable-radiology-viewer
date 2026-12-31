@@ -1,7 +1,7 @@
 {
-  "name": "@volview/ui",
+  "name": "@kvader/ui",
   "version": "0.0.0",
-  "description": "<volume-viewer> custom element: toolbar, sliders, chrome around @volview/core.",
+  "description": "<kvader-viewer> custom element: toolbar, sliders, chrome around @kvader/core.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -22,7 +22,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@volview/core": "workspace:*",
+    "@kvader/core": "workspace:*",
     "lit": "^3.2.0"
   },
   "devDependencies": {

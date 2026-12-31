@@ -1,10 +1,11 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
+import { gzipSync } from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
 
 /**
  * The single-file notebook bundle. `packages/notebook-py` ships exactly this
- * file (`src/volview/static/widget.js`); the Julia binding (phase 7) reuses it
+ * file (`src/kvader/static/widget.js`); the Julia binding reuses it
  * unchanged.
  *
  * Every knob here is turned to "inline" because the host hands the module text to the browser as a `blob:` URL, so
@@ -12,27 +13,29 @@ import { defineConfig, type Plugin } from "vite";
  *   - `assetsInlineLimit: Infinity` — no sibling asset files;
  *   - `assertSingleFile` — a build-time guard that fails loudly if rollup still
  *     emitted more than one file, as cornerstone's compute worker would without
- *     `dropComputeWorker`. If this ever fires, the offending import
+ *     `dropUnused`. If this ever fires, the offending import
  *     must be made inlinable, not worked around.
  *
  * The one worker we own — `ProjectionWorkerPool` — is already built from a
  * `Blob`, not `new URL(…, import.meta.url)`, so it survives this untouched.
  */
-/** Swap cornerstone's compute worker registration for a stub; see the shim. */
-function dropComputeWorker(): Plugin {
-	const shim = resolve(__dirname, "src/shims/registerComputeWorker.ts");
+/** Dependencies of features the viewer does not have; see `src/shims/unused.ts`. */
+const UNUSED = [
+	// Segmentation statistics and labelmap contours.
+	/\/registerComputeWorker(\.js)?$/,
+	// Surface meshes from VTK's XML files.
+	/^xmlbuilder2$/,
+	// vtk.js's second renderer; cornerstone only uses the WebGL one.
+	/\/WebGPU\/Profiles\/\w+\.js$/,
+];
+
+function dropUnused(): Plugin {
+	const shim = resolve(__dirname, "src/shims/unused.ts");
 	return {
-		name: "volview:drop-compute-worker",
+		name: "kvader:drop-unused",
 		enforce: "pre",
-		resolveId(source, importer) {
-			if (
-				source.includes("registerComputeWorker") &&
-				importer?.includes("@cornerstonejs")
-			) {
-				return shim;
-			}
-			return null;
-		},
+		resolveId: (source) =>
+			UNUSED.some((pattern) => pattern.test(source)) ? shim : null,
 	};
 }
 
@@ -53,7 +56,7 @@ const csAlias = [
 
 function assertSingleFile(): Plugin {
 	return {
-		name: "volview:assert-single-file",
+		name: "kvader:assert-single-file",
 		generateBundle(_options, bundle) {
 			const files = Object.keys(bundle);
 			const emitted = files.filter((f) => f !== "widget.js");
@@ -68,11 +71,40 @@ function assertSingleFile(): Plugin {
 	};
 }
 
+/**
+ * Ship the bundle gzipped, behind a loader that unpacks and imports it. The
+ * text is stored once per widget in a notebook, so this cuts every saved or
+ * exported view to about a third. `DecompressionStream` is already required by
+ * the inlined volume data, and the host already imports from a `blob:` URL.
+ */
+function selfExtract(): Plugin {
+	return {
+		name: "kvader:self-extract",
+		generateBundle: {
+			order: "post",
+			handler(_options, bundle) {
+				const chunk = bundle["widget.js"];
+				if (chunk?.type !== "chunk") return;
+				const packed = gzipSync(chunk.code, { level: 9 }).toString("base64");
+				chunk.code = `const packed = "${packed}";
+const bytes = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0));
+const code = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+const blob = new Blob([await new Response(code).blob()], { type: "text/javascript" });
+const url = URL.createObjectURL(blob);
+const widget = await import(/* @vite-ignore */ url);
+URL.revokeObjectURL(url);
+export default widget.default;
+`;
+			},
+		},
+	};
+}
+
 export default defineConfig({
 	resolve: { alias: csAlias },
 	build: {
 		target: "es2022",
-		outDir: resolve(__dirname, "../notebook-py/src/volview/static"),
+		outDir: resolve(__dirname, "../notebook-py/src/kvader/static"),
 		emptyOutDir: true,
 		assetsInlineLimit: Number.MAX_SAFE_INTEGER,
 		cssCodeSplit: false,
@@ -83,6 +115,13 @@ export default defineConfig({
 			fileName: () => "widget.js",
 		},
 		rollupOptions: {
+			treeshake: {
+				// Cornerstone declares itself free of side effects, but a nested
+				// `dist/esm/package.json` without the flag hides that from the
+				// bundler, which then keeps every tool it ships.
+				moduleSideEffects: (id) =>
+					!/@cornerstonejs\/(core|tools|metadata)\/dist\//.test(id),
+			},
 			// Nothing external: the notebook host has no node_modules.
 			output: { inlineDynamicImports: true },
 		},
@@ -91,5 +130,5 @@ export default defineConfig({
 		format: "es",
 		rollupOptions: { output: { inlineDynamicImports: true } },
 	},
-	plugins: [dropComputeWorker(), assertSingleFile()],
+	plugins: [dropUnused(), assertSingleFile(), selfExtract()],
 });

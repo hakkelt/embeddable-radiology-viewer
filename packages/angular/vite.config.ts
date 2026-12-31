@@ -22,7 +22,7 @@ export default defineConfig({
 				/^@angular\//,
 				"rxjs",
 				/^rxjs\//,
-				/^@volview\//,
+				/^@kvader\//,
 				/^@cornerstonejs\//,
 				"lit",
 				/^lit\//,

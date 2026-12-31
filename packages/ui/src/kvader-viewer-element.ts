@@ -31,7 +31,7 @@ import {
 	type ViewerState,
 	VolumeController,
 	type VolumeSource,
-} from "@volview/core";
+} from "@kvader/core";
 import "./toolbar/Toolbar";
 import { loadOrDefaultMouseBindings, saveMouseBindings } from "./toolbar/mouseBindingsStorage";
 import {
@@ -47,7 +47,7 @@ import {
 } from "./toolbar/Toolbar";
 
 /**
- * Detail of the `vv-recording-complete` event this element dispatches. Declared
+ * Detail of the `kvader-recording-complete` event this element dispatches. Declared
  * here, with the dispatcher, so the framework wrappers describe the event
  * instead of each re-declaring it.
  */
@@ -56,7 +56,7 @@ export interface RecordingCompleteDetail {
 	format: "apng" | "webm";
 }
 
-/** Host options for the floating toolbar (spec §10 `toolbar: {...}`). */
+/** Host options for the floating toolbar (`toolbar: {...}`). */
 export interface ToolbarOptions {
 	position?: "top" | "bottom";
 	autoHide?: boolean;
@@ -72,19 +72,19 @@ const KEY_TO_TOOL = new Map(
 ) as Map<string, PrimaryToolId>;
 
 /**
- * `<volume-viewer>` — the implementation, not a wrapper. The React/Vue/Angular
- * packages (phase 4) generate or hand-write thin adapters around this
+ * `<kvader-viewer>` — the implementation, not a wrapper. The React/Vue/Angular
+ * packages generate or hand-write thin adapters around this
  * element; nothing about them is duplicated here.
  *
  * Renders inside an open shadow root (cornerstone's mouse
  * interaction works unchanged there). Two instances on one page never
  * collide: each owns its own `Block`, which owns its own cornerstone
- * `RenderingEngine` — the fix for structural change 1.
+ * `RenderingEngine`.
  *
- * Phase 2 adds comparison: `setComparisonSource` brings up a second volume in
+ * `setComparisonSource` brings up a second volume in
  * a divider split, with per-property link policies driven from the toolbar.
  */
-export class VolumeViewerElement extends HTMLElement {
+export class KvaderViewerElement extends HTMLElement {
 	private readonly block = new Block();
 	private readonly toolBinding = new ToolBinding();
 	private controller: VolumeController | null = null;
@@ -97,10 +97,10 @@ export class VolumeViewerElement extends HTMLElement {
 	private representationGen = 0;
 	private layout: LayoutConfig = "single";
 	private toolConfig: ToolConfig | "default" = "default";
-	/** Mouse-button -> tool mapping (spec §10 bindings menu), persisted to localStorage. */
+	/** Mouse-button -> tool mapping (bindings menu), persisted to localStorage. */
 	private mouseBindings: MouseToolBinding[] = loadOrDefaultMouseBindings();
 
-	// ─── Comparison (phase 2) ────────────────────────────────────────────────
+	// ─── Comparison ────────────────────────────────────────────────
 	private comparisonSource: VolumeSource | null = null;
 	private comparisonController: VolumeController | null = null;
 	/** The source `comparisonController` was built from — lets a toggle re-use it. */
@@ -115,11 +115,11 @@ export class VolumeViewerElement extends HTMLElement {
 	/** comparison-index minus primary-index, captured when an axis switches to `offset`. */
 	private readonly axisOffsets: Record<string, number> = {};
 
-	// ─── Motion (phase 3) ────────────────────────────────────────────────────
+	// ─── Motion ────────────────────────────────────────────────────
 	private readonly driver = new AnimationDriver();
 	private recording = false;
 
-	// ─── Undo / redo history (spec §14) ──────────────────────────────────────
+	// ─── Undo / redo history ──────────────────────────────────────
 	/**
 	 * A ring of view snapshots. Every coalesced `emitState` that produces a
 	 * state different from the current entry pushes onto it, discarding any
@@ -137,10 +137,10 @@ export class VolumeViewerElement extends HTMLElement {
 	private historyIndex = -1;
 	private static readonly HISTORY_LIMIT = 200;
 
-	/** Burn-in overlay on exported frames (spec §9). Off by default. */
+	/** Burn-in overlay on exported frames. Off by default. */
 	private exportBurnIn = false;
 
-	// ─── Host toolbar configuration (spec §10) ───────────────────────────────
+	// ─── Host toolbar configuration ───────────────────────────────
 	private extraButtons: (ToolbarExtraButton & { onClick?: () => void })[] = [];
 
 	constructor() {
@@ -166,75 +166,75 @@ export class VolumeViewerElement extends HTMLElement {
 			);
 		};
 
-		on<Selection>("vv-selection-change", (sel) => {
+		on<Selection>("kvader-selection-change", (sel) => {
 			void this.applySelection(sel);
 		});
-		on<Representation>("vv-representation-change", (repr) => {
+		on<Representation>("kvader-representation-change", (repr) => {
 			void this.applyRepresentation(repr);
 		});
-		on<boolean>("vv-compare-toggle", (active) => {
+		on<boolean>("kvader-compare-toggle", (active) => {
 			void this.onCompareToggle(active);
 		});
-		on<MouseToolBinding[]>("vv-binding-change", (bindings) => {
+		on<MouseToolBinding[]>("kvader-binding-change", (bindings) => {
 			this.mouseBindings = bindings;
 			saveMouseBindings(this.mouseBindings);
 			this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
 		});
-		on<number>("vv-slice-change", (index) => {
+		on<number>("kvader-slice-change", (index) => {
 			this.block.setSliceIndex(index);
 			this.emitState();
 		});
-		on<LinkChangeDetail>("vv-link-change", (detail) => {
+		on<LinkChangeDetail>("kvader-link-change", (detail) => {
 			this.onLinkChange(detail);
 		});
-		on<ClearDiffDetail>("vv-clear-diff", (target) => {
+		on<ClearDiffDetail>("kvader-clear-diff", (target) => {
 			this.onClearDiff(target);
 		});
-		on<boolean>("vv-playback-toggle", (active) => {
+		on<boolean>("kvader-playback-toggle", (active) => {
 			this.onPlaybackToggle(active);
 		});
-		on<number>("vv-fps-change", (fps) => {
+		on<number>("kvader-fps-change", (fps) => {
 			this.driver.configure({ fps });
 			this.emitState();
 		});
-		on<LoopMode>("vv-loop-change", (loop) => {
+		on<LoopMode>("kvader-loop-change", (loop) => {
 			this.driver.configure({ loop });
 			this.emitState();
 		});
-		on<RecordDetail>("vv-record", (detail) => {
+		on<RecordDetail>("kvader-record", (detail) => {
 			void this.runRecording(detail);
 		});
 		on<ComparisonSelectionDetail>(
-			"vv-comparison-selection-change",
+			"kvader-comparison-selection-change",
 			(detail) => {
 				this.onComparisonSelectionChange(detail);
 			},
 		);
-		on<LayoutPreset>("vv-layout-change", (preset) => {
+		on<LayoutPreset>("kvader-layout-change", (preset) => {
 			this.setLayout(preset);
 			this.emitState();
 		});
-		on<PrimaryToolId>("vv-tool-change", (id) => {
+		on<PrimaryToolId>("kvader-tool-change", (id) => {
 			this.setPrimaryTool(id);
 		});
-		on<void>("vv-clear-measurements", () => {
+		on<void>("kvader-clear-measurements", () => {
 			this.toolBinding.clearAnnotations();
 			this.block.getRenderingEngine().render();
 		});
-		on<void>("vv-reset-view", () => this.resetView());
-		on<void>("vv-save-image", () => {
+		on<void>("kvader-reset-view", () => this.resetView());
+		on<void>("kvader-save-image", () => {
 			void this.saveImage();
 		});
-		on<string>("vv-preset-change", (name) => {
+		on<string>("kvader-preset-change", (name) => {
 			this.setVolume3dPreset(name);
 		});
-		on<number>("vv-opacity-change", (scale) => {
+		on<number>("kvader-opacity-change", (scale) => {
 			this.setVolume3dOpacityScale(scale);
 		});
-		on<[number, number][]>("vv-opacity-curve-change", (points) => {
+		on<[number, number][]>("kvader-opacity-curve-change", (points) => {
 			this.setVolume3dOpacityCurve(points);
 		});
-		on<string>("vv-extra-action", (id) => {
+		on<string>("kvader-extra-action", (id) => {
 			this.extraButtons.find((b) => b.id === id)?.onClick?.();
 		});
 
@@ -278,13 +278,13 @@ export class VolumeViewerElement extends HTMLElement {
 			this.setLayout(value);
 			return;
 		}
-		// Spec §10: an unusable value falls back to the documented default and
+		// An unusable value falls back to the documented default and
 		// says so once — it never throws past the element and never renders a
 		// layout the host did not ask for without a word.
 		if (!this.warnedLayoutAttribute) {
 			this.warnedLayoutAttribute = true;
 			console.warn(
-				`<volume-viewer>: unknown layout "${value}" — falling back to "single"`,
+				`<kvader-viewer>: unknown layout "${value}" — falling back to "single"`,
 			);
 		}
 		this.setLayout("single");
@@ -300,7 +300,7 @@ export class VolumeViewerElement extends HTMLElement {
 	}
 
 	/**
-	 * Spec §10: every control carries a single-key shortcut. Bound while the
+	 * Every control carries a single-key shortcut. Bound while the
 	 * viewer (or anything in its shadow tree) holds focus, so two viewers on one
 	 * page never both react and a key never fires while the host is typing
 	 * elsewhere. A shortcut is ignored when focus is in a text field.
@@ -343,7 +343,7 @@ export class VolumeViewerElement extends HTMLElement {
 	};
 
 	/**
-	 * A host that nests `<volume-viewer>` inside its own *closed* shadow root
+	 * A host that nests `<kvader-viewer>` inside its own *closed* shadow root
 	 * is documented as unsupported: nothing outside that root — devtools,
 	 * analytics, this library's own harness — has a way in. The element itself
 	 * still renders fine (its own shadow root is open, unaffected by an
@@ -356,7 +356,7 @@ export class VolumeViewerElement extends HTMLElement {
 		if (!(root instanceof ShadowRoot) || root.mode !== "closed") return;
 		this.warnedClosedHost = true;
 		console.error(
-			"<volume-viewer>: mounted inside a closed shadow root — unsupported. " +
+			"<kvader-viewer>: mounted inside a closed shadow root — unsupported. " +
 				"External tooling cannot reach an element nested this way; host it " +
 				"in an open shadow root (or the light DOM) instead.",
 		);
@@ -381,15 +381,14 @@ export class VolumeViewerElement extends HTMLElement {
 	}
 
 	/**
-	 * Restrict the Layout menu. One entry hides the menu entirely (spec §10:
-	 * "hidden when only one layout is permitted").
+	 * Restrict the Layout menu. One entry hides the menu entirely (* "hidden when only one layout is permitted").
 	 */
 	setLayouts(layouts: LayoutPreset[]): void {
 		this.toolbar.layouts = layouts.length > 0 ? layouts : ["single"];
 	}
 
 	/**
-	 * Host-facing toolbar surface (spec §10 `toolbar: {...}`): where the bar
+	 * Host-facing toolbar surface (`toolbar: {...}`): where the bar
 	 * floats, whether it rests at reduced opacity, which groups are permitted,
 	 * and any extra buttons the host adds. Each field is independent — passing
 	 * `{ groups }` alone leaves position and auto-hide untouched.
@@ -477,14 +476,14 @@ export class VolumeViewerElement extends HTMLElement {
 		this.syncOpacityCurve();
 	}
 
-	/** Push the single-layout slice index/count to the toolbar (spec §10 "single" slice field). */
+	/** Push the single-layout slice index/count to the toolbar ("single" slice field). */
 	private refreshSliceInfo(): void {
 		if (this.layout !== "single") return;
 		this.toolbar.sliceCount = this.block.getSliceCount();
 		this.toolbar.sliceIndex = this.block.getSliceIndex();
 	}
 
-	// ─── Manipulation / Measure / 3D / Output actions (spec §10) ────────────
+	// ─── Manipulation / Measure / 3D / Output actions ────────────
 
 	/** Give the primary mouse button to one tool — Manipulation and Measure are one radio set. */
 	setPrimaryTool(id: PrimaryToolId): void {
@@ -496,7 +495,7 @@ export class VolumeViewerElement extends HTMLElement {
 		return this.toolBinding.getPrimaryTool();
 	}
 
-	/** Session annotations: readable and writable, never persisted (spec §1). */
+	/** Session annotations: readable and writable, never persisted. */
 	getAnnotations(): SessionAnnotation[] {
 		return this.toolBinding.getAnnotations();
 	}
@@ -531,7 +530,7 @@ export class VolumeViewerElement extends HTMLElement {
 			];
 	}
 
-	/** Spec §10: the draggable opacity transfer graph's control points. */
+	/** The draggable opacity transfer graph's control points. */
 	setVolume3dOpacityCurve(points: [number, number][] | null): void {
 		this.block.setVolume3dOpacityCurve(points);
 		this.syncOpacityCurve();
@@ -547,7 +546,7 @@ export class VolumeViewerElement extends HTMLElement {
 	/**
 	 * Reset view: cameras back to their default framing and the window back to
 	 * the value range of the representation *currently* shown — reading the
-	 * live representation's range is the whole point (spec §5: reset after a
+	 * live representation's range is the whole point (spec Reset after a
 	 * representation change must not land on a blank image).
 	 */
 	resetView(): void {
@@ -565,11 +564,11 @@ export class VolumeViewerElement extends HTMLElement {
 		const composer = this.composeFrame();
 		if (!composer) return null;
 		const blob = await composer.toBlob("image/png");
-		if (blob) this.downloadBlob(blob, `volview-${Date.now()}.png`);
+		if (blob) this.downloadBlob(blob, `kvader-${Date.now()}.png`);
 		return blob;
 	}
 
-	/** Host control over what an export contains beyond the pixels (spec §9). */
+	/** Host control over what an export contains beyond the pixels. */
 	configureExport(opts: { burnIn?: boolean }): void {
 		if (typeof opts.burnIn === "boolean") this.exportBurnIn = opts.burnIn;
 	}
@@ -602,7 +601,7 @@ export class VolumeViewerElement extends HTMLElement {
 		}
 		if (this.controller?.meta.dtype.startsWith("complex"))
 			parts.push(this.controller.representation);
-		return parts.length ? parts.join("  ·  ") : "VolView";
+		return parts.length ? parts.join("  ·  ") : "Kvader";
 	}
 
 	/**
@@ -674,7 +673,7 @@ export class VolumeViewerElement extends HTMLElement {
 			return;
 		}
 		this.controller = controller;
-		// Progressive load (spec §13): when the controller paints a coarse
+		// Progressive load: when the controller paints a coarse
 		// pyramid level first, re-point the viewport at the full-resolution
 		// build once it lands.
 		controller.onVolumeRefined = (volumeId) => {
@@ -934,7 +933,7 @@ export class VolumeViewerElement extends HTMLElement {
 		await this.block.setComparisonVolume(id, comparison.voiRange);
 	}
 
-	// ─── Motion (phase 3) ────────────────────────────────────────────────────
+	// ─── Motion ────────────────────────────────────────────────────
 
 	/**
 	 * Play/pause the `time` axis. The player UI only appears for a `time`-named
@@ -954,7 +953,7 @@ export class VolumeViewerElement extends HTMLElement {
 		}
 		if (active) {
 			const axisName = timeAxis.name;
-			// Stall-don't-skip (spec §9): the clock may not step onto a frame whose
+			// Stall-don't-skip: the clock may not step onto a frame whose
 			// slices are not resident yet. It holds instead, and we warm that frame.
 			this.driver.canAdvanceTo = (frame) => {
 				const c = this.controller;
@@ -1186,10 +1185,10 @@ export class VolumeViewerElement extends HTMLElement {
 
 			this.downloadBlob(
 				blob,
-				`volview-${detail.track.kind}-${Date.now()}.${ext}`,
+				`kvader-${detail.track.kind}-${Date.now()}.${ext}`,
 			);
 			this.dispatchEvent(
-				new CustomEvent<RecordingCompleteDetail>("vv-recording-complete", {
+				new CustomEvent<RecordingCompleteDetail>("kvader-recording-complete", {
 					detail: { blob, format: detail.format },
 					bubbles: true,
 					composed: true,
@@ -1223,7 +1222,7 @@ export class VolumeViewerElement extends HTMLElement {
 		setTimeout(() => URL.revokeObjectURL(url), 10_000);
 	}
 
-	// ─── State snapshot / restore (phase 5) ─────────────────────────────────
+	// ─── State snapshot / restore ─────────────────────────────────
 
 	/**
 	 * A portable snapshot of what is on screen — the input to `StateCodec` and
@@ -1308,7 +1307,7 @@ export class VolumeViewerElement extends HTMLElement {
 		}
 		if (opts?.silent) {
 			this.dispatchEvent(
-				new CustomEvent<ViewerState>("vv-state-change", {
+				new CustomEvent<ViewerState>("kvader-state-change", {
 					detail: this.getState(),
 					bubbles: true,
 					composed: true,
@@ -1333,7 +1332,7 @@ export class VolumeViewerElement extends HTMLElement {
 			const state = this.getState();
 			this.recordHistory(state);
 			this.dispatchEvent(
-				new CustomEvent<ViewerState>("vv-state-change", {
+				new CustomEvent<ViewerState>("kvader-state-change", {
 					detail: state,
 					bubbles: true,
 					composed: true,
@@ -1351,7 +1350,7 @@ export class VolumeViewerElement extends HTMLElement {
 		if (this.history[this.historyIndex] === json) return;
 		this.history.splice(this.historyIndex + 1);
 		this.history.push(json);
-		if (this.history.length > VolumeViewerElement.HISTORY_LIMIT)
+		if (this.history.length > KvaderViewerElement.HISTORY_LIMIT)
 			this.history.shift();
 		this.historyIndex = this.history.length - 1;
 	}
@@ -1393,5 +1392,5 @@ export class VolumeViewerElement extends HTMLElement {
 	}
 }
 
-customElements.get("volume-viewer") ||
-	customElements.define("volume-viewer", VolumeViewerElement);
+customElements.get("kvader-viewer") ||
+	customElements.define("kvader-viewer", KvaderViewerElement);

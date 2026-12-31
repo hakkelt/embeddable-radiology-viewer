@@ -91,7 +91,7 @@ export default defineConfig({
 			// The FastAPI reference backend, from its own uv virtualenv — the
 			// subject of `http-backend.spec.ts` and one third of
 			// `transport-parity.spec.ts`.
-			command: `${BACKEND_PYTHON} -m uvicorn volview_server.demo:app --host 127.0.0.1 --port ${BACKEND_PORT}`,
+			command: `${BACKEND_PYTHON} -m uvicorn kvader_server.demo:app --host 127.0.0.1 --port ${BACKEND_PORT}`,
 			url: `http://127.0.0.1:${BACKEND_PORT}/v1/volumes`,
 			cwd: "../../packages/server",
 			reuseExistingServer: true,

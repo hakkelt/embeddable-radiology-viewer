@@ -4,7 +4,7 @@ import gzip
 import numpy as np
 import pytest
 
-from volview._encode import EMBED_WARN_BYTES, encode, slab_bytes
+from kvader._encode import EMBED_WARN_BYTES, encode, slab_bytes
 
 
 def _decode(enc):
@@ -56,7 +56,7 @@ def test_complex_is_interleaved_re_im_and_delivers_complex():
 
 
 def test_embed_auto_falls_back_to_kernel_when_large(monkeypatch):
-    monkeypatch.setattr("volview._encode.EMBED_WARN_BYTES", 8)
+    monkeypatch.setattr("kvader._encode.EMBED_WARN_BYTES", 8)
     arr = np.zeros((16, 16, 16), dtype=np.uint16)
     with pytest.warns(UserWarning, match="missing from an exported"):
         enc = encode(arr, dims=[], embed="auto")
@@ -64,11 +64,11 @@ def test_embed_auto_falls_back_to_kernel_when_large(monkeypatch):
 
 
 def test_embed_auto_skips_gzip_above_the_raw_ceiling(monkeypatch):
-    monkeypatch.setattr("volview._encode.EMBED_AUTO_RAW_CEILING", 8)
+    monkeypatch.setattr("kvader._encode.EMBED_AUTO_RAW_CEILING", 8)
     calls = []
     real_compress = __import__("gzip").compress
     monkeypatch.setattr(
-        "volview._encode.gzip.compress",
+        "kvader._encode.gzip.compress",
         lambda *a, **k: (calls.append(1), real_compress(*a, **k))[1],
     )
     arr = np.zeros((16, 16, 16), dtype=np.uint16)
@@ -79,7 +79,7 @@ def test_embed_auto_skips_gzip_above_the_raw_ceiling(monkeypatch):
 
 
 def test_embed_true_warns_but_still_embeds(monkeypatch):
-    monkeypatch.setattr("volview._encode.EMBED_WARN_BYTES", 8)
+    monkeypatch.setattr("kvader._encode.EMBED_WARN_BYTES", 8)
     arr = np.zeros((16, 16, 16), dtype=np.uint16)
     with pytest.warns(UserWarning, match="embedding"):
         enc = encode(arr, dims=[], embed=True)

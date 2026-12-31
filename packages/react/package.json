@@ -1,7 +1,7 @@
 {
-  "name": "@volview/react",
+  "name": "@kvader/react",
   "version": "0.0.0",
-  "description": "React wrapper for the <volume-viewer> custom element.",
+  "description": "React wrapper for the <kvader-viewer> custom element.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -21,7 +21,7 @@
     "react-dom": ">=18"
   },
   "dependencies": {
-    "@volview/ui": "workspace:*"
+    "@kvader/ui": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

@@ -153,7 +153,7 @@ class LinkChannel<T> implements Channel {
 
 /**
  * Live camera + VOI coupling between the primary and comparison viewport of
- * each cell in a block (phase 2). Three policies per property — see
+ * each cell in a block. Three policies per property — see
  * {@link LinkPolicy}. The arithmetic lives in `linkMath.ts`; this class is the
  * cornerstone event wiring around it.
  *

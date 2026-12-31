@@ -1,18 +1,7 @@
-import * as cornerstoneTools from "@cornerstonejs/tools";
-import type { Cell } from "../block/Block";
 import {
-	type AnnotationToolName,
-	DEFAULT_MOUSE_BINDINGS,
-	isMeasureTool,
-	type MouseInput,
-	PRIMARY_TOOL_NAMES,
-	type PrimaryToolId,
-	type ToolConfig,
-} from "../model/types";
-
-const {
+	annotation,
 	ToolGroupManager,
-	Enums: csToolsEnums,
+	Enums as csToolsEnums,
 	PanTool,
 	WindowLevelTool,
 	StackScrollTool,
@@ -31,7 +20,17 @@ const {
 	ArrowAnnotateTool,
 	PlanarFreehandROITool,
 	SplineROITool,
-} = cornerstoneTools;
+} from "@cornerstonejs/tools";
+import type { Cell } from "../block/Block";
+import {
+	type AnnotationToolName,
+	DEFAULT_MOUSE_BINDINGS,
+	isMeasureTool,
+	type MouseInput,
+	PRIMARY_TOOL_NAMES,
+	type PrimaryToolId,
+	type ToolConfig,
+} from "../model/types";
 
 const { MouseBindings } = csToolsEnums;
 
@@ -87,14 +86,11 @@ export interface SessionAnnotation {
 	[key: string]: unknown;
 }
 
-
 /**
  * Manages cornerstone3D tool groups, one per cell (keyed by the cell's
- * *primary* viewport id — comparison viewports join the same group once
- * phase 2 creates them, so the divider drags with the same tools). Largely
- * ported from ToolManager.ts; mouse bindings match dataClient2's toolGroups:
- * WindowLevel = primary, Pan = auxiliary, Zoom = secondary, StackScroll =
- * wheel. Annotations are session-only: readable/writable through the API,
+ * *primary* viewport id — comparison viewports join the same group when
+ * they are created, so both sides of the divider react to the same tools).
+ * Annotations are session-only: readable/writable through the API,
  * never serialized.
  */
 export class ToolBinding {
@@ -187,7 +183,7 @@ export class ToolBinding {
 
 	/**
 	 * Add each cell's comparison viewport to that cell's existing tool group
-	 * (phase 2), so the same window/level, pan, zoom and scroll tools drive
+	 *, so the same window/level, pan, zoom and scroll tools drive
 	 * both sides of the divider.
 	 */
 	addComparisonViewports(cells: Cell[], renderingEngineId: string): void {
@@ -265,12 +261,12 @@ export class ToolBinding {
 
 	/**
 	 * Every annotation currently in cornerstone's session state, as a plain
-	 * structure. Session-only by design (spec §1): this is the read half of the
+	 * structure. Session-only by design: this is the read half of the
 	 * API, not a persistence hook.
 	 */
 	getAnnotations(): SessionAnnotation[] {
 		const all =
-			cornerstoneTools.annotation.state.getAllAnnotations() as unknown as SessionAnnotation[];
+			annotation.state.getAllAnnotations() as unknown as SessionAnnotation[];
 		return JSON.parse(JSON.stringify(all)) as SessionAnnotation[];
 	}
 
@@ -285,7 +281,7 @@ export class ToolBinding {
 			const frameOfReferenceUID = a?.metadata?.FrameOfReferenceUID;
 			if (!frameOfReferenceUID) continue;
 			try {
-				cornerstoneTools.annotation.state.addAnnotation(
+				annotation.state.addAnnotation(
 					// biome-ignore lint/suspicious/noExplicitAny: cornerstone's Annotation type is structural
 					JSON.parse(JSON.stringify(a)) as any,
 					frameOfReferenceUID,
@@ -297,7 +293,7 @@ export class ToolBinding {
 	}
 
 	clearAnnotations(): void {
-		cornerstoneTools.annotation.state.removeAllAnnotations();
+		annotation.state.removeAllAnnotations();
 	}
 
 	enableAnnotation(name: AnnotationToolName): void {

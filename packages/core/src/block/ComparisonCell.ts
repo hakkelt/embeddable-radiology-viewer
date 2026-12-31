@@ -1,6 +1,6 @@
 import type { Cell } from "./Block";
 
-/** Divider is clamped to this range, matching dataClient2's `q-splitter` `[5, 95]` limits. */
+/** Divider is clamped to this range. */
 export const DIVIDER_MIN = 5;
 export const DIVIDER_MAX = 95;
 
@@ -27,7 +27,7 @@ export interface ComparisonCellOptions {
 
 /**
  * Wraps one {@link Cell} to show a second (comparison) cornerstone viewport
- * beside the primary, split by a draggable divider — phase 2.
+ * beside the primary, split by a draggable divider.
  *
  * Both viewport elements fill the whole cell; the split is done with
  * `clip-path`, never by resizing, so dragging the divider issues **zero**
@@ -89,7 +89,7 @@ export class ComparisonCell {
 		divider.setAttribute("aria-orientation", "vertical");
 		divider.setAttribute("aria-label", "Comparison divider");
 		divider.dataset.role = "divider-handle";
-		// Keyboard-operable, per spec §10 ("every control carries a keyboard
+		// Keyboard-operable ("every control carries a keyboard
 		// shortcut and a visible focus state") — a pointer-only divider is
 		// unusable without a mouse and untestable without one.
 		divider.tabIndex = 0;

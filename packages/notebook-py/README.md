@@ -1,11 +1,11 @@
-# volview
+# kvader
 
 Embeddable N-dimensional volume viewer for Jupyter notebooks. An
-[anywidget](https://anywidget.dev) frontend over `@volview/ui`.
+[anywidget](https://anywidget.dev) frontend over `@kvader/ui`.
 
 ```python
 import numpy as np
-from volview import view
+from kvader import view
 
 # plain 3D — no dims argument, nothing extra rendered
 view(ct, spacing=(1, 1, 1), layout="mpr+3d")
@@ -39,15 +39,15 @@ every axis position survive export.
 
 ## Development
 
-The frontend is one file, `src/volview/static/widget.js`, built from
+The frontend is one file, `src/kvader/static/widget.js`, built from
 `packages/ui`:
 
 ```bash
-pnpm --filter @volview/ui build:widget
+pnpm --filter @kvader/ui build:widget
 ```
 
 `pip install .` / `hatch build` run that automatically (see `hatch_build.py`);
-set `VOLVIEW_SKIP_JS_BUILD=1` to skip it when iterating on Python only.
+set `KVADER_SKIP_JS_BUILD=1` to skip it when iterating on Python only.
 
 ```bash
 uv run --extra dev pytest

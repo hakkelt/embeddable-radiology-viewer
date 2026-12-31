@@ -1,7 +1,7 @@
 # Architecture
 
-How the viewer is built today, and the constraints that are not obvious from the code. The original design
-rationale is in [SPEC.html](SPEC.html); where the two disagree, this file describes the code.
+How the viewer is built today, and the constraints that are not obvious from the code. What it
+is for, and what comes next, is in [design.md](design.md).
 
 ## Shape
 
@@ -10,7 +10,7 @@ VolumeSource ──> VolumeController ──> Block (≤ 4 cells) ──> corner
  inline/http/     cache, prefetch,      each cell: primary + comparison viewport,
  kernel           complex projection    clipped by a divider
                         ▲
-        <volume-viewer> (packages/ui): toolbar, links, playback, export, state
+        <kvader-viewer> (packages/ui): toolbar, links, playback, export, state
 ```
 
 - **`packages/core`** is headless: cornerstone, state and timing, no chrome.
@@ -53,6 +53,10 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
 
 - anywidget serves the module from a `blob:` URL, so nothing relative to `import.meta.url` resolves. The widget
   bundle must be one file with its workers inlined; the build fails if a second file is emitted.
+- The bundle is stored once per view in a notebook, so `vite.widget.config.ts` keeps it small: it restores
+  tree-shaking for cornerstone, replaces unreachable dependencies with stubs that throw, and gzips the result
+  behind a small loader. Before stubbing something else, draw with every tool: freehand and spline use the
+  polygon-clipping library, which looks like segmentation-only code.
 - Projection runs in a worker for large volumes (phase takes about 1.1 s on a 256³ complex volume on the main
   thread), so that worker must stay inlinable.
 - nbconvert's HTML normally loads its widget manager from CDNs. `scripts/export_notebook.py` vendors those
@@ -63,6 +67,6 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
 - `embed="preview"` shows only the downsampled copy; it does not stream full resolution from a live kernel.
 - `slope`/`intercept` are ignored for volumes without extra axes.
 - There are no patient-orientation labels, and phase has no cyclic colormap.
-- The Angular package ships JIT output only; AOT consumers cannot use it as published.
+- The Angular wrapper is private: it ships JIT output only, targets Angular 19, and has no browser test.
 - The wrappers import the element at module load, so they are not safe to server-render.
 - VS Code notebooks and a live IJulia session have not been tested.

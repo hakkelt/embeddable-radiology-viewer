@@ -3,8 +3,8 @@ import { probes } from "../support/probes";
 import { installPageHelpers, ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §9 — motion. The existing `phase3.spec.ts` covers the four original
- * export paths against the phase-3 example pages; this adds the rate, loop,
+ * Motion. The existing `recording.spec.ts` covers the four original
+ * export paths against the example pages; this adds the rate, loop,
  * track-selection and texture-cost assertions against the fixture page.
  */
 test.describe.configure({ mode: "serial" });
@@ -56,7 +56,7 @@ test("loop: wrap returns to zero, pingpong reverses", async ({ page }) => {
 			await new Promise<void>((resolve) => {
 				const tick = () => {
 					// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
-					const v = (window as any).__volview.viewers[0];
+					const v = (window as any).__kvader.viewers[0];
 					const t = v.currentController?.selection?.time ?? -1;
 					if (seen[seen.length - 1] !== t) seen.push(t);
 					if (performance.now() >= stop) resolve();
@@ -273,7 +273,7 @@ test("a stalled source makes playback wait rather than skip frames", async ({
 	await page.goto(
 		"/examples/fixture/index.html?volume=dyn-long&layout=single&transport=slow&delay=15&gate=3",
 	);
-	await page.waitForFunction(() => window.__volview !== undefined);
+	await page.waitForFunction(() => window.__kvader !== undefined);
 	const viewer = new ViewerHandle(page);
 	// Deliberately not `viewer.ready()`: the gate holds frames 4+ so the source
 	// never finishes loading the volume. Wait for the first frame to paint, then
@@ -294,10 +294,10 @@ test("a stalled source makes playback wait rather than skip frames", async ({
 		(ms) =>
 			new Promise<{ frames: number[]; buffered: boolean }>((resolve) => {
 				// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
-				const v = (window as any).__volview.viewers[0];
+				const v = (window as any).__kvader.viewers[0];
 				const tb = v.shadowRoot.querySelector("volume-toolbar");
 				tb.dispatchEvent(
-					new CustomEvent("vv-playback-toggle", {
+					new CustomEvent("kvader-playback-toggle", {
 						detail: true,
 						bubbles: true,
 						composed: true,
@@ -350,7 +350,7 @@ test("an exported frame carries the burn-in overlay", async ({ page }) => {
 	const sample = (overlay?: string) =>
 		page.evaluate((ov) => {
 			// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
-			const v = (window as any).__volview.viewers[0];
+			const v = (window as any).__kvader.viewers[0];
 			const f = ov ? v.getComposedFrame({ overlay: ov }) : v.getComposedFrame();
 			const { width, height, data } = f as {
 				width: number;

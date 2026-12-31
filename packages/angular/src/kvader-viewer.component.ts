@@ -1,11 +1,11 @@
-import "@volview/ui";
+import "@kvader/ui";
 import type {
 	LayoutConfig,
 	ToolConfig,
 	VolumeSource,
-	VolumeViewerElement,
-} from "@volview/ui";
-import { applyViewerProps } from "@volview/ui";
+	KvaderViewerElement,
+} from "@kvader/ui";
+import { applyViewerProps } from "@kvader/ui";
 import {
 	Component,
 	CUSTOM_ELEMENTS_SCHEMA,
@@ -24,25 +24,25 @@ import {
 
 // Re-exported from the element that dispatches it, so all three wrappers
 // describe one event contract rather than three copies of it.
-import type { RecordingCompleteDetail } from "@volview/ui";
+import type { RecordingCompleteDetail } from "@kvader/ui";
 export type { RecordingCompleteDetail };
 
 /**
  * Hand-written Angular wrapper (the committed framework target). The
- * `<volume-viewer>` element is the implementation; this component maps
- * `@Input`s to its imperative methods and surfaces `vv-recording-complete`
+ * `<kvader-viewer>` element is the implementation; this component maps
+ * `@Input`s to its imperative methods and surfaces `kvader-recording-complete`
  * as an `@Output`. The render loop runs outside Angular's zone.
  */
 @Component({
-	selector: "volview-viewer",
+	selector: "kvader-viewer",
 	standalone: true,
-	template: "<volume-viewer #el></volume-viewer>",
+	template: "<kvader-viewer #el></kvader-viewer>",
 	// The element carries its own `:host` sizing; the wrapper host just needs
 	// to stop being `display: inline` so a consumer's height on it applies.
 	styles: [":host { display: block }"],
 	schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
-export class VolumeViewerComponent
+export class KvaderViewerComponent
 	implements OnInit, OnChanges, OnDestroy
 {
 	@Input() source: VolumeSource | null = null;
@@ -53,7 +53,7 @@ export class VolumeViewerComponent
 	@Output() recordingComplete = new EventEmitter<RecordingCompleteDetail>();
 
 	@ViewChild("el", { static: true })
-	private elRef!: ElementRef<VolumeViewerElement>;
+	private elRef!: ElementRef<KvaderViewerElement>;
 
 	private readonly zone = inject(NgZone);
 	private ready = false;
@@ -64,13 +64,13 @@ export class VolumeViewerComponent
 	};
 
 	/** The raw custom element, for imperative use beyond the mapped inputs. */
-	get element(): VolumeViewerElement {
+	get element(): KvaderViewerElement {
 		return this.elRef.nativeElement;
 	}
 
 	ngOnInit(): void {
 		const el = this.elRef.nativeElement;
-		el.addEventListener("vv-recording-complete", this.onRecord);
+		el.addEventListener("kvader-recording-complete", this.onRecord);
 		this.zone.runOutsideAngular(() => {
 			applyViewerProps(el, {
 				layout: this.layout,
@@ -101,7 +101,7 @@ export class VolumeViewerComponent
 
 	ngOnDestroy(): void {
 		this.elRef.nativeElement.removeEventListener(
-			"vv-recording-complete",
+			"kvader-recording-complete",
 			this.onRecord,
 		);
 	}

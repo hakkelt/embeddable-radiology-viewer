@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
-import type { ViewportType } from "@volview/core";
+import type { ViewportType } from "@kvader/core";
 import { type CanvasStats, canvasStats, isRendered } from "./canvas";
 import { ToolbarHandle } from "./toolbar";
 
@@ -9,12 +9,12 @@ export type CellName = ViewportType;
 export type Side = "a" | "b";
 
 /**
- * The single page object of the suite. Specs address `window.__volview!` and
+ * The single page object of the suite. Specs address `window.__kvader!` and
  * the documented `data-*` attributes through this handle and nothing else —
  * reaching into element privates ad hoc is what the harness replaced.
  *
  * Playwright's CSS engine pierces open shadow roots, so `[data-cell="axial"]
- * canvas` resolves through `<volume-viewer>` → `<volume-toolbar>` with no
+ * canvas` resolves through `<kvader-viewer>` → `<volume-toolbar>` with no
  * `>>>` syntax.
  */
 export class ViewerHandle {
@@ -22,7 +22,7 @@ export class ViewerHandle {
 
 	constructor(
 		readonly page: Page,
-		/** 0 for the first `<volume-viewer>` on the page, 1 for the second. */
+		/** 0 for the first `<kvader-viewer>` on the page, 1 for the second. */
 		readonly index = 0,
 	) {
 		this.toolbar = new ToolbarHandle(this.root);
@@ -44,7 +44,7 @@ export class ViewerHandle {
 	}
 
 	get root(): Locator {
-		return this.page.locator("volume-viewer").nth(this.index);
+		return this.page.locator("kvader-viewer").nth(this.index);
 	}
 
 	/** Resolves after first paint; throws with the page's own error if it failed. */
@@ -61,13 +61,13 @@ export class ViewerHandle {
 	 */
 	async readyError(timeout = 60_000): Promise<string | null> {
 		await this.page.waitForFunction(
-			() => window.__volview !== undefined,
+			() => window.__kvader !== undefined,
 			null,
 			{ timeout },
 		);
 		return this.page.evaluate(async (): Promise<string | null> => {
 			try {
-				await window.__volview!.ready;
+				await window.__kvader!.ready;
 				return null;
 			} catch (err) {
 				return String(err);
@@ -216,7 +216,7 @@ export async function installPageHelpers(page: Page): Promise<void> {
 	await page.addInitScript(() => {
 		// biome-ignore lint/suspicious/noExplicitAny: page-side helper install
 		const w = window as any;
-		w.viewerIn = (index: number) => w.__volview.viewers[index];
+		w.viewerIn = (index: number) => w.__kvader.viewers[index];
 		w.cellIn = (index: number, viewportType: string) =>
 			(w.viewerIn(index)?.block?.getCells?.() ?? []).find(
 				(c: { viewportType: string }) => c.viewportType === viewportType,

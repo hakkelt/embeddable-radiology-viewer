@@ -19,7 +19,7 @@ import { ComparisonCell, clampDivider } from "./ComparisonCell";
 
 const { ViewportType: CSViewportType, OrientationAxis } = Enums;
 
-/** Hard ceiling of four cells per block — see the implementation plan, phase 1e. */
+/** Hard ceiling of four cells per block: a volume has four distinct views. */
 export const MAX_CELLS = 4;
 
 /**
@@ -51,7 +51,7 @@ export interface Cell {
 	primaryViewportId: string;
 	/**
 	 * Id reserved for the comparison viewport up front, so enabling comparison
-	 * (phase 2) is not a re-layout — but the cornerstone viewport itself is
+	 * is not a re-layout — but the cornerstone viewport itself is
 	 * only created lazily, by `Block.enableComparison(cellId)`.
 	 */
 	comparisonViewportId: string;
@@ -116,9 +116,8 @@ let blockSeq = 0;
 /**
  * One block per viewer: a DOM layout of up to four cells sharing one
  * cornerstone `RenderingEngine` (a per-instance engine — see init.ts,
- * structural change 1 — so two blocks on one page never collide) and one
- * toolbar. Descends from the earlier `ViewportManager`; `resolvePreset`,
- * `mapViewportType`, `mapOrientation` carry over near verbatim.
+ * so two blocks on one page never collide) and one
+ * toolbar.
  */
 export class Block {
 	readonly blockId = `block-${++blockSeq}`;
@@ -143,7 +142,7 @@ export class Block {
 	/** Notified when the first orthographic viewport's slice index changes (scroll, tool, or programmatic). */
 	onSliceIndexChange: ((index: number) => void) | null = null;
 
-	// ─── Comparison (phase 2) ──────────────────────────────────────────────
+	// ─── Comparison ──────────────────────────────────────────────
 	private comparisonCells: ComparisonCell[] = [];
 	/** Per-cell divider position (percent from the left) — independent per viewport. */
 	private dividerPositions = new Map<string, number>();
@@ -219,7 +218,7 @@ export class Block {
 				const cellName = seen === 0 ? vpType : `${vpType}-${seen + 1}`;
 				cellEl.dataset.cell = cellName;
 				// A canvas has no text, so the plane is the cell's accessible name
-				// (spec §10). `axial-2` reads as "axial 2".
+				//. `axial-2` reads as "axial 2".
 				cellEl.setAttribute("role", "img");
 				cellEl.setAttribute("aria-label", cellName.replace("-", " "));
 
@@ -472,7 +471,7 @@ export class Block {
 		}
 	}
 
-	// ─── 3D transfer function (phase 1 toolbar, spec §10 "3D") ──────────────
+	// ─── 3D transfer function ──────────────
 
 	/** Every volume-rendering preset cornerstone ships, in menu order. */
 	static volume3dPresetNames(): string[] {
@@ -486,7 +485,7 @@ export class Block {
 	/** Per-viewport opacity nodes as the preset defined them, before any scaling. */
 	private opacityBaseline = new Map<string, number[][]>();
 	/**
-	 * Normalised opacity transfer *graph* (spec §10): control points `[x, y]`
+	 * Normalised opacity transfer *graph*: control points `[x, y]`
 	 * with both axes in [0, 1], sorted by x. `null` means "use the preset's own
 	 * opacity curve" (the one-handle scale still applies on top of either).
 	 */
@@ -668,7 +667,7 @@ export class Block {
 		}
 	}
 
-	// ─── Comparison (phase 2) ────────────────────────────────────────────────
+	// ─── Comparison ────────────────────────────────────────────────
 
 	get comparisonEnabled(): boolean {
 		return this.comparisonCells.length > 0;
@@ -769,7 +768,7 @@ export class Block {
 		await this.attachVolume("comparison", volumeId, voiRange);
 	}
 
-	// ─── Motion helpers (phase 3) ───────────────────────────────────────────
+	// ─── Motion helpers ───────────────────────────────────────────
 
 	/** Viewport ids of every 3D cell — the ones an orbit track drives. */
 	get volume3dViewportIds(): string[] {

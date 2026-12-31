@@ -6,9 +6,9 @@ export type {
 	ViewerState,
 	VolumeMeta,
 	VolumeSource,
-} from "@volview/core";
+} from "@kvader/core";
 export * from "./viewerProps";
 export * from "./toolbar/axisControls";
 export * from "./toolbar/compareControls";
 export * from "./toolbar/Toolbar";
-export * from "./volume-viewer-element";
+export * from "./kvader-viewer-element";

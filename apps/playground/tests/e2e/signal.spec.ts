@@ -4,7 +4,7 @@ import { frameCountDuring } from "../support/probes";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §5 (complex is a dtype, not an axis) and risk 4 (projection cost). The
+ * Complex is a dtype, not an axis; projecting it has a cost. The
  * named failure this guards against is "every representation switch lands on a
  * blank image", so the assertions are on the *pixels* after each switch, not
  * on the menu state.

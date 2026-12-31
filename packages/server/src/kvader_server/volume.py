@@ -50,7 +50,7 @@ class Volume(Protocol):
 def _project(block: np.ndarray, repr_: str) -> np.ndarray:
     """Complex -> real, one representation.
 
-    Mirrors `volview._encode._project` deliberately: the two packages are
+    Mirrors `kvader._encode._project` deliberately: the two packages are
     independent distributions sharing only numpy (see the note there).
     """
     if repr_ == "real":

@@ -1,6 +1,6 @@
-import "@volview/ui";
-import type { ViewerProps } from "@volview/ui";
-import { applyViewerProps, VolumeViewerElement } from "@volview/ui";
+import "@kvader/ui";
+import type { ViewerProps } from "@kvader/ui";
+import { applyViewerProps, KvaderViewerElement } from "@kvader/ui";
 import {
 	createElement,
 	forwardRef,
@@ -12,28 +12,28 @@ import {
 
 // Re-exported from the element that dispatches it, so all three wrappers
 // describe one event contract rather than three copies of it.
-import type { RecordingCompleteDetail } from "@volview/ui";
+import type { RecordingCompleteDetail } from "@kvader/ui";
 export type { RecordingCompleteDetail };
 
-export interface VolumeViewerProps extends ViewerProps {
-	/** Fires when an APNG/WebM export finishes (`vv-recording-complete`). */
+export interface KvaderViewerProps extends ViewerProps {
+	/** Fires when an APNG/WebM export finishes (`kvader-recording-complete`). */
 	onRecordingComplete?: (detail: RecordingCompleteDetail) => void;
 	className?: string;
 	style?: CSSProperties;
 }
 
 /** Imperative escape hatch: the raw custom element. */
-export interface VolumeViewerHandle {
-	readonly element: VolumeViewerElement | null;
+export interface KvaderViewerHandle {
+	readonly element: KvaderViewerElement | null;
 }
 
 /**
- * Thin React adapter over `<volume-viewer>`. The element is the
+ * Thin React adapter over `<kvader-viewer>`. The element is the
  * implementation; this only maps props to its imperative methods and one
  * event to a callback. Everything else is reachable through the ref.
  */
-export const VolumeViewer = forwardRef<VolumeViewerHandle, VolumeViewerProps>(
-	function VolumeViewer(props, ref) {
+export const KvaderViewer = forwardRef<KvaderViewerHandle, KvaderViewerProps>(
+	function KvaderViewer(props, ref) {
 		const {
 			source,
 			comparisonSource,
@@ -43,7 +43,7 @@ export const VolumeViewer = forwardRef<VolumeViewerHandle, VolumeViewerProps>(
 			className,
 			style,
 		} = props;
-		const elRef = useRef<VolumeViewerElement | null>(null);
+		const elRef = useRef<KvaderViewerElement | null>(null);
 
 		useImperativeHandle(ref, () => ({ get element() {
 			return elRef.current;
@@ -62,8 +62,8 @@ export const VolumeViewer = forwardRef<VolumeViewerHandle, VolumeViewerProps>(
 					(e as CustomEvent<RecordingCompleteDetail>).detail,
 				);
 			};
-			el.addEventListener("vv-recording-complete", handler);
-			return () => el.removeEventListener("vv-recording-complete", handler);
+			el.addEventListener("kvader-recording-complete", handler);
+			return () => el.removeEventListener("kvader-recording-complete", handler);
 		}, []);
 
 		// One effect per prop so React only re-applies what actually changed;
@@ -89,9 +89,9 @@ export const VolumeViewer = forwardRef<VolumeViewerHandle, VolumeViewerProps>(
 			if (el) applyViewerProps(el, { comparisonSource: comparisonSource ?? null });
 		}, [comparisonSource]);
 
-		// Built without JSX so no `volume-viewer` entry in JSX.IntrinsicElements
+		// Built without JSX so no `kvader-viewer` entry in JSX.IntrinsicElements
 		// is needed — the element is a runtime custom element.
-		return createElement("volume-viewer", {
+		return createElement("kvader-viewer", {
 			ref: elRef,
 			class: className,
 			style,

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §5, risk 1 — the pixels actually correspond to the data. Everything
+ * The pixels actually correspond to the data. Everything
  * here needs a real render loop: a unit test can assert the buffer arithmetic,
  * only a browser can say the axial cell is showing the axial plane.
  */
@@ -40,7 +40,7 @@ async function probeValueAt(
 	// `getAnnotations()` is not necessarily the one just dropped.
 	await page.evaluate(() =>
 		// biome-ignore lint/suspicious/noExplicitAny: element method by name
-		(window as any).__volview.viewers[0].clearAnnotations(),
+		(window as any).__kvader.viewers[0].clearAnnotations(),
 	);
 	const box = (await viewer.canvas("axial").boundingBox())!;
 	await page.mouse.click(box.x + x, box.y + y);
@@ -50,7 +50,7 @@ async function probeValueAt(
 			// biome-ignore lint/suspicious/noExplicitAny: annotation shape is cornerstone's
 			const anns = (
 				window as any
-			).__volview.viewers[0].getAnnotations() as any[];
+			).__kvader.viewers[0].getAnnotations() as any[];
 			const stats = anns[0]?.data?.cachedStats ?? {};
 			for (const key of Object.keys(stats)) {
 				const value = stats[key]?.value;
@@ -185,7 +185,7 @@ test("slice scroll walks the slices and stops at both bounds", async ({
 	const sliceIndex = () =>
 		page.evaluate(() => {
 			// biome-ignore lint/suspicious/noExplicitAny: viewport reach-in
-			const v = (window as any).__volview.viewers[0];
+			const v = (window as any).__kvader.viewers[0];
 			const vp = v.block
 				.getRenderingEngine()
 				.getViewport(v.block.getCells()[0].primaryViewportId);
@@ -238,7 +238,7 @@ test("a resize follows the host element without stretching the image", async ({
 	expect(
 		await page.evaluate(() => {
 			// biome-ignore lint/suspicious/noExplicitAny: context-loss check
-			const v = (window as any).__volview.viewers[0];
+			const v = (window as any).__kvader.viewers[0];
 			return !!v.block.getRenderingEngine();
 		}),
 	).toBe(true);

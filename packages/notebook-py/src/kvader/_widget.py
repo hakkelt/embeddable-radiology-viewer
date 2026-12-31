@@ -1,4 +1,4 @@
-"""`volview.view(...)` and the anywidget it returns.
+"""`kvader.view(...)` and the anywidget it returns.
 
 The frontend bundle (`static/widget.js`) is the single-file ESM built from
 `packages/ui` — see that package's `vite.widget.config.ts` for why
@@ -20,7 +20,7 @@ _HERE = pathlib.Path(__file__).parent
 _ESM = _HERE / "static" / "widget.js"
 
 
-class VolumeViewer(anywidget.AnyWidget):
+class KvaderViewer(anywidget.AnyWidget):
     _esm = _ESM
 
     _config = traitlets.Dict().tag(sync=True)
@@ -114,7 +114,7 @@ def view(
     split: int = 50,
     links: dict | None = None,
     embed: bool | str = "auto",
-) -> VolumeViewer:
+) -> KvaderViewer:
     """Render `array` in a Jupyter notebook.
 
     `dims` names the axes after the first three; `len(dims)` must equal
@@ -154,7 +154,7 @@ def view(
         config["comparison"] = _side_config(cmp)
         sides["comparison"] = (cmp, cmp_dims)
 
-    widget = VolumeViewer(config, sides)
+    widget = KvaderViewer(config, sides)
     widget._state = _initial_state(
         layout,
         select,

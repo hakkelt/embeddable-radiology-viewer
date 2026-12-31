@@ -4,10 +4,9 @@ import {
 	RenderingEngine,
 	utilities,
 } from "@cornerstonejs/core";
-import * as cornerstoneTools from "@cornerstonejs/tools";
-import { init as csToolsInit } from "@cornerstonejs/tools";
-
-const {
+import {
+	addTool,
+	init as csToolsInit,
 	PanTool,
 	WindowLevelTool,
 	StackScrollTool,
@@ -26,7 +25,8 @@ const {
 	ArrowAnnotateTool,
 	PlanarFreehandROITool,
 	SplineROITool,
-} = cornerstoneTools;
+} from "@cornerstonejs/tools";
+
 
 enum LoadingState {
 	NOT_LOADED,
@@ -42,35 +42,32 @@ function registerAllTools(): void {
 	if (toolsRegistered) return;
 	toolsRegistered = true;
 
-	cornerstoneTools.addTool(PanTool);
-	cornerstoneTools.addTool(WindowLevelTool);
-	cornerstoneTools.addTool(StackScrollTool);
-	cornerstoneTools.addTool(ZoomTool);
-	cornerstoneTools.addTool(TrackballRotateTool);
+	addTool(PanTool);
+	addTool(WindowLevelTool);
+	addTool(StackScrollTool);
+	addTool(ZoomTool);
+	addTool(TrackballRotateTool);
 
-	cornerstoneTools.addTool(LengthTool);
-	cornerstoneTools.addTool(HeightTool);
-	cornerstoneTools.addTool(AngleTool);
-	cornerstoneTools.addTool(CobbAngleTool);
-	cornerstoneTools.addTool(ProbeTool);
-	cornerstoneTools.addTool(DragProbeTool);
-	cornerstoneTools.addTool(RectangleROITool);
-	cornerstoneTools.addTool(EllipticalROITool);
-	cornerstoneTools.addTool(CircleROITool);
-	cornerstoneTools.addTool(BidirectionalTool);
-	cornerstoneTools.addTool(ArrowAnnotateTool);
-	cornerstoneTools.addTool(PlanarFreehandROITool);
-	cornerstoneTools.addTool(SplineROITool);
+	addTool(LengthTool);
+	addTool(HeightTool);
+	addTool(AngleTool);
+	addTool(CobbAngleTool);
+	addTool(ProbeTool);
+	addTool(DragProbeTool);
+	addTool(RectangleROITool);
+	addTool(EllipticalROITool);
+	addTool(CircleROITool);
+	addTool(BidirectionalTool);
+	addTool(ArrowAnnotateTool);
+	addTool(PlanarFreehandROITool);
+	addTool(SplineROITool);
 }
 
 /**
- * cornerstone `init()` stays process-global and idempotent — correct as-is
- * from the earlier prototype, kept unchanged. What changes (structural
- * change 1 in the implementation plan) is that this no longer also builds a
- * shared `RenderingEngine`: [src/core/init.ts] held a module singleton with
- * a fixed id, so two viewers on one page collided. Each `Block` now
- * constructs its own `RenderingEngine` with a generated id — see
- * `createRenderingEngine` below — and destroys it on teardown.
+ * cornerstone's `init()` is process-global, so this is idempotent and shared
+ * by every viewer on the page. The `RenderingEngine` is not shared: each
+ * `Block` makes its own with a generated id (see `createRenderingEngine`)
+ * and destroys it on teardown, so two viewers never collide.
  */
 export async function ensureCornerstoneInitialized(): Promise<void> {
 	if (loadingState === LoadingState.LOADED) return;
@@ -96,7 +93,7 @@ export async function ensureCornerstoneInitialized(): Promise<void> {
 let engineSeq = 0;
 
 /** One per Block instance. Caller owns its lifetime and must call `.destroy()` on teardown. */
-export function createRenderingEngine(prefix = "volview"): RenderingEngine {
+export function createRenderingEngine(prefix = "kvader"): RenderingEngine {
 	const id = `${prefix}-${++engineSeq}-${Math.random().toString(36).slice(2, 8)}`;
 	return new RenderingEngine(id);
 }

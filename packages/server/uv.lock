@@ -913,7 +913,7 @@ wheels = [
 ]
 
 [[package]]
-name = "volview-server"
+name = "kvader-server"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

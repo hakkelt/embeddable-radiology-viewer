@@ -3,7 +3,7 @@ import { probes } from "../support/probes";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * Spec §6 and §13, risks 3 and 5 — what arrives first, what is abandoned, and
+ * What arrives first, what is abandoned, and
  * what the cache keeps. Driven by the controllable source
  * (`?transport=slow&delay=…`), which logs every request with its Prefetcher
  * tier and marks the ones that get aborted.
@@ -96,7 +96,7 @@ test("the slab cache stays inside its budget and keeps what is shown", async ({
 
 	const budget = await page.evaluate(() => {
 		// biome-ignore lint/suspicious/noExplicitAny: controller reach-in
-		const controller = (window as any).__volview.viewers[0].currentController;
+		const controller = (window as any).__kvader.viewers[0].currentController;
 		return controller.slabCacheBudgetBytes ?? null;
 	});
 
@@ -148,16 +148,16 @@ test("removing the element mid-load cancels cleanly", async ({ page }) => {
 	await page.goto(
 		"/examples/fixture/index.html?volume=dyn-long&layout=single&transport=slow&delay=400",
 	);
-	await page.waitForFunction(() => window.__volview !== undefined);
+	await page.waitForFunction(() => window.__kvader !== undefined);
 	await page.waitForTimeout(150); // mid-flight, before the first slab lands
 
 	await page.evaluate(() => {
 		// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
-		(window as any).__volview.viewers[0].remove();
+		(window as any).__kvader.viewers[0].remove();
 	});
 	await page.waitForTimeout(800);
 
-	await expect(page.locator("volume-viewer")).toHaveCount(0);
+	await expect(page.locator("kvader-viewer")).toHaveCount(0);
 	expect(errors).toEqual([]);
 });
 
@@ -193,7 +193,7 @@ test("a coarse level paints before the full-resolution slab", async ({
 				page.evaluate(
 					() =>
 						// biome-ignore lint/suspicious/noExplicitAny: controller reach-in
-						(window as any).__volview.viewers[0].currentController
+						(window as any).__kvader.viewers[0].currentController
 							.activeVolumeId as string,
 				),
 			{ timeout: 20_000 },

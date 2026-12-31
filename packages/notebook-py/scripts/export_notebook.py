@@ -4,7 +4,7 @@
 
 Writes `one-viewer.html` and `two-viewers.html`: a notebook executed with
 nbclient, then converted by nbconvert to standalone HTML. That file is the
-product claim of spec §12 — a view that survives the kernel — so the suite
+product claim — a view that survives the kernel — so the suite
 opens the real artifact rather than a hand-built page.
 
 Kept as a script rather than folded into `tests/test_static_export.py` so both
@@ -30,7 +30,7 @@ from nbconvert import HTMLExporter
 # mount: require.js, @jupyter-widgets/html-manager (embed-amd) and the anywidget
 # front-end module. The viewer bundle itself is already single-file, so these
 # are the only thing standing between the export and a genuinely offline open
-# (spec §12). We vendor all three into the HTML: require.js and embed-amd from
+#. We vendor all three into the HTML: require.js and embed-amd from
 # scripts/vendor/, anywidget straight out of the installed package.
 _VENDOR = pathlib.Path(__file__).parent / "vendor"
 _REQUIRE_CDN = (
@@ -95,7 +95,7 @@ def _cell(shift: float) -> str:
         f"""
         import base64, io
         import numpy as np
-        from volview import view
+        from kvader import view
         vol = np.load(io.BytesIO(base64.b64decode("{_volume_b64(shift=shift)}")))
         view(vol, spacing=(1, 1, 1), layout="single", embed=True)
         """
@@ -115,13 +115,13 @@ def _complex_volume_b64(n: int = 24) -> str:
 
 
 def _complex_cell() -> str:
-    """§21.x: the export carries the *complex* payload, so a representation
+    """The export carries the *complex* payload, so a representation
     switch (magnitude -> phase -> ...) works offline with no kernel."""
     return textwrap.dedent(
         f"""
         import base64, io
         import numpy as np
-        from volview import view
+        from kvader import view
         cvol = np.load(io.BytesIO(base64.b64decode("{_complex_volume_b64()}")))
         view(cvol, spacing=(1, 1, 1), layout="single", embed=True)
         """
@@ -129,14 +129,14 @@ def _complex_cell() -> str:
 
 
 def _saved_view_cell() -> str:
-    """§14.3: `view(...)` writes a serialized ViewerState into the export, so the
+    """`view(...)` writes a serialized ViewerState into the export, so the
     page opens on the author's layout / divider / playback rate, not the
     defaults."""
     return textwrap.dedent(
         f"""
         import base64, io
         import numpy as np
-        from volview import view
+        from kvader import view
         vol = np.load(io.BytesIO(base64.b64decode("{_volume_b64(shift=0.0)}")))
         cmp = np.load(io.BytesIO(base64.b64decode("{_volume_b64(shift=0.45)}")))
         view(
