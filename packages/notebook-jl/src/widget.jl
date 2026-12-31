@@ -42,7 +42,7 @@ end
 const _BUNDLE_CACHE = Ref{Union{Nothing,String}}(nothing)
 
 """The frontend bundle text, read from disk once per session and memoized —
-it is ~2.3 MB and every `view()` embeds a copy in its widget state."""
+it is ~5 MB and every `view()` embeds a copy in its widget state."""
 function _read_bundle()
     if _BUNDLE_CACHE[] === nothing
         _BUNDLE_CACHE[] = read(_bundle_path(), String)

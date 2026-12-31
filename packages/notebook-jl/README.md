@@ -58,6 +58,5 @@ view(pre;   compare=post, split=50, links=Dict("voi" => "offset"))
 `embed="auto"` (default) inlines a volume under ~10 MB gzip-encoded (and never
 one whose decoded size tops 256 MB); `true` always inlines, with a warning
 quoting the measured size; `false` streams every slab from the kernel;
-`"preview"` inlines a 2×-downsampled copy and streams full resolution while the
-kernel is alive. An inlined volume keeps working after `nbconvert` with no
+`"preview"` inlines a 2×-downsampled copy; full resolution is not shown. An inlined volume keeps working after `nbconvert` with no
 kernel.

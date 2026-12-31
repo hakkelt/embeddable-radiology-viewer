@@ -122,15 +122,21 @@ function build_meta(A::AbstractArray;
     return meta, is_complex
 end
 
+function _warn_not_embedded(nbytes, kind)
+    @warn "volume not embedded: $(round(nbytes / 1e6; digits=1)) MB ($kind) is over the automatic limit. " *
+          "It is served from the kernel and will be missing from an exported notebook. Pass embed=true to " *
+          "include it anyway, embed=\"preview\" to include a downsampled copy, or embed=false to silence this."
+end
+
 """
     encode(A; embed="auto", dims=String[], kwargs...) -> EncodedVolume
 
 `embed` is `"auto"` | `true` | `false` | `"preview"`.
 """
 function encode(A::AbstractArray; embed::Union{Bool,String}="auto",
-    dims::Vector{String}=String[], kwargs...)
+    dims::Vector{String}=String[], spacing=(1.0, 1.0, 1.0), kwargs...)
 
-    meta, is_complex = build_meta(A; dims=dims, kwargs...)
+    meta, is_complex = build_meta(A; dims=dims, spacing=spacing, kwargs...)
     wire, _, stem, delivers_complex = _wire_eltype(A)
     per = is_complex ? 8 : sizeof(wire)
     raw_nbytes = length(A) * per
@@ -145,7 +151,8 @@ function encode(A::AbstractArray; embed::Union{Bool,String}="auto",
         step = ntuple(_ -> 2, 3)
         idx = (ntuple(i -> 1:step[i]:size(A, i), 3)..., ntuple(i -> Colon(), ndims(A) - 3)...)
         small = A[idx...]
-        pmeta, pcomplex = build_meta(small; dims=dims, kwargs...)
+        # Half the voxels at twice the spacing: the volume keeps its physical size.
+        pmeta, pcomplex = build_meta(small; dims=dims, spacing=2 .* Tuple(spacing), kwargs...)
         pwire, _, _, _ = _wire_eltype(small)
         blob = transcode(GzipCompressor, _flatten(small, pcomplex, pwire))
         return EncodedVolume(pmeta, "gzip-$stem", base64encode(blob), delivers_complex, A, dims)
@@ -153,11 +160,13 @@ function encode(A::AbstractArray; embed::Union{Bool,String}="auto",
 
     # embed == "auto" or true
     if embed == "auto" && raw_nbytes > EMBED_AUTO_RAW_CEILING
+        _warn_not_embedded(raw_nbytes, "uncompressed")
         return kernel_only()
     end
 
     blob = transcode(GzipCompressor, _flatten(A, is_complex, wire))
     if embed == "auto" && length(blob) > EMBED_WARN_BYTES
+        _warn_not_embedded(length(blob), "gzip-encoded")
         return kernel_only()
     end
     if embed === true && length(blob) > EMBED_WARN_BYTES

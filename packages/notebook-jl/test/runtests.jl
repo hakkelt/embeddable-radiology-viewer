@@ -55,10 +55,17 @@ end
     @test E.encode(A; embed="auto").base64 !== nothing
 end
 
+@testset "encode: auto says so when it does not embed" begin
+    A = rand(Float32, 160, 160, 160)  # noise barely compresses: over 10 MB encoded
+    enc = @test_logs (:warn, r"missing from an exported notebook") E.encode(A; embed="auto")
+    @test enc.base64 === nothing
+end
+
 @testset "encode: preview downsamples spatially" begin
     A = reshape(collect(Float32, 1:(4*4*4)), 4, 4, 4)
-    enc = E.encode(A; embed="preview")
+    enc = E.encode(A; embed="preview", spacing=(1.0, 1.0, 3.0))
     @test enc.meta["dims"] == [2, 2, 2]
+    @test enc.meta["spacing"] == [2.0, 2.0, 6.0]  # same physical size
     @test enc.base64 !== nothing
     @test enc.delivers_complex == false
 end
