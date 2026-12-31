@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
 import { rowPixels } from "../support/canvas";
 import { frameCountDuring } from "../support/probes";
+import { expect, test } from "../support/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**

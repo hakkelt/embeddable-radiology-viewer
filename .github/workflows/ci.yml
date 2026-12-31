@@ -15,6 +15,9 @@ concurrency:
 
 jobs:
   packages:
+    permissions:
+      contents: read
+      id-token: write # signs in to Codecov
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,7 +36,15 @@ jobs:
       - run: pnpm check:packages
       - name: The published API manifest is up to date
         run: pnpm --filter @kvader/ui analyze && git diff --exit-code packages/ui/custom-elements.json
-      - run: pnpm --filter "./packages/{core,ui}" test
+      - run: pnpm --filter "./packages/{core,ui}" test --coverage
+      - uses: codecov/codecov-action@v7
+        with:
+          {
+            use_oidc: true,
+            flags: typescript,
+            files: "packages/core/coverage/lcov.info,packages/ui/coverage/lcov.info",
+            disable_search: true,
+          }
       - run: pnpm --filter @kvader/ui build:widget
       - uses: actions/upload-artifact@v7
         with:
@@ -42,6 +53,9 @@ jobs:
           if-no-files-found: error
 
   python:
+    permissions:
+      contents: read
+      id-token: write # signs in to Codecov
     needs: packages
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -67,9 +81,21 @@ jobs:
           KVADER_SKIP_JS_BUILD: "1" # the packages job built it
       - if: matrix.python == '3.13'
         run: ruff check . && ruff format --check . && mypy
-      - run: python -m pytest -q
+      - run: python -m pytest -q --cov --cov-report=xml --cov-report=term
+      - if: matrix.python == '3.13'
+        uses: codecov/codecov-action@v7
+        with:
+          {
+            use_oidc: true,
+            flags: python,
+            files: "packages/${{ matrix.package }}/coverage.xml",
+            disable_search: true,
+          }
 
   julia:
+    permissions:
+      contents: read
+      id-token: write # signs in to Codecov
     needs: packages
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -87,8 +113,21 @@ jobs:
         with:
           version: ${{ matrix.version }}
       - uses: julia-actions/cache@v3
-      - run: julia --project=packages/notebook-jl -e 'using Pkg; Pkg.test()'
-      # Aqua, ExplicitImports, JET, CodeComplexity and JuliaFormatter.
+      - run: julia --project=packages/notebook-jl -e 'using Pkg; Pkg.test(coverage = true)'
+      - uses: julia-actions/julia-processcoverage@v1
+        if: matrix.version == '1'
+        with:
+          directories: packages/notebook-jl/src
+      - if: matrix.version == '1'
+        uses: codecov/codecov-action@v7
+        with:
+          {
+            use_oidc: true,
+            flags: julia,
+            files: lcov.info,
+            disable_search: true,
+          }
+      # Aqua, ExplicitImports, JET, CodeComplexity and Runic.
       - name: Quality
         if: matrix.version == '1'
         run: |
@@ -138,6 +177,9 @@ jobs:
       - run: ${{ !contains(join(needs.*.result, ','), 'failure') && !contains(join(needs.*.result, ','), 'cancelled') && !contains(join(needs.*.result, ','), 'skipped') }}
 
   browser:
+    permissions:
+      contents: read
+      id-token: write # signs in to Codecov
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -174,3 +216,13 @@ jobs:
         working-directory: apps/playground
       - run: npx playwright test --project chromium --project offline --shard ${{ matrix.shard }}
         working-directory: apps/playground
+        env:
+          COVERAGE: "1"
+      - uses: codecov/codecov-action@v7
+        with:
+          {
+            use_oidc: true,
+            flags: typescript,
+            files: apps/playground/coverage/lcov.info,
+            disable_search: true,
+          }

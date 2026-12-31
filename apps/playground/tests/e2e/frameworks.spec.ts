@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { canvasStats } from "../support/canvas";
+import { expect, test } from "../support/test";
 
 declare global {
 	interface Window {

@@ -1,11 +1,13 @@
 # kvader
 
 [![CI](https://github.com/hakkelt/kvader/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hakkelt/kvader/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/hakkelt/kvader/graph/badge.svg)](https://codecov.io/gh/hakkelt/kvader)
 [![Docs](https://img.shields.io/badge/docs-hakkelt.github.io%2Fkvader-blue)](https://hakkelt.github.io/kvader/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Checked with Biome](https://img.shields.io/badge/checked_with-Biome-60a5fa)](https://biomejs.dev)
 [![Ruff](https://img.shields.io/badge/lint-Ruff-d7ff64)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/types-mypy%20strict-2a6db2)](https://mypy-lang.org)
+[![code style: runic](https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black)](https://github.com/fredrikekre/Runic.jl)
 [![Aqua QA](https://img.shields.io/badge/Aqua.jl-tested-05c3dd)](https://github.com/JuliaTesting/Aqua.jl)
 [![JET](https://img.shields.io/badge/JET.jl-tested-233f9a)](https://github.com/aviatesk/JET.jl)
 
@@ -89,8 +91,11 @@ CI runs these on every pull request. Functions over the complexity limit fail in
 |---|---|---|
 | TypeScript | `pnpm lint` (fix: `pnpm format`), `pnpm knip`, `pnpm typecheck` | Style, complexity, unused code and dependencies, types |
 | Python | `ruff check .`, `ruff format .`, `mypy` in the package | The same |
-| Julia | `julia --project=packages/notebook-jl/quality packages/notebook-jl/quality/runtests.jl` | Aqua, ExplicitImports, JET, complexity, format |
+| Julia | `julia --project=packages/notebook-jl/quality packages/notebook-jl/quality/runtests.jl` | Aqua, ExplicitImports, JET, complexity, Runic format |
 | Packages | `pnpm check:packages`, `pnpm test:install` | Entry points and types; a clean install outside the workspace that has to draw |
+
+Coverage goes to [Codecov](https://codecov.io/gh/hakkelt/kvader). Set `COVERAGE=1` to collect it in the browser
+tests.
 
 ### Release
 
