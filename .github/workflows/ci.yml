@@ -114,6 +114,10 @@ jobs:
         with:
           version: ${{ matrix.version }}
       - uses: julia-actions/cache@v3
+        with:
+          # Conda's build writes into its package folder and into ~/.julia/conda,
+          # which is not cached. Restoring only the first breaks the next run.
+          cache-packages: "false"
       - run: julia --project=packages/notebook-jl -e 'using Pkg; Pkg.test(coverage = true)'
       - uses: julia-actions/julia-processcoverage@v1
         if: matrix.version == '1'
