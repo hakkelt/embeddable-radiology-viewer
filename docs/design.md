@@ -1,7 +1,8 @@
 # kvader design
 
-*Kváder* is Hungarian for a dressed block of stone. The viewer is built on cornerstone3D, and is meant to be
-set into something larger.
+*Kváder* (say “KVAH-dehr”, /ˈkvaːdɛr/) is Hungarian for [ashlar](https://en.wikipedia.org/wiki/Ashlar), stone
+cut into squared building blocks. The name nods to [Cornerstone3D](https://www.cornerstonejs.org), which the
+viewer is built on: a cornerstone is one such block.
 
 This document says what kvader is for and what it will not do. [architecture.md](architecture.md) says how the
 code works today.

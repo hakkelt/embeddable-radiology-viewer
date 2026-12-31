@@ -20,7 +20,7 @@ dev = ["pytest>=8", "httpx>=0.27", "uvicorn>=0.29"]
 kvader-server = "kvader_server.demo:main"
 
 [project.urls]
-Homepage = "https://github.com/hakkelt/embeddable-radiology-viewer"
+Homepage = "https://github.com/hakkelt/kvader"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/kvader_server"]

@@ -1,9 +1,11 @@
 # kvader
 
-An embeddable volumetric medical image viewer built on cornerstone3D. *Kváder* is Hungarian for a dressed block
-of stone. One library, published as a web
-component, that behaves identically whether the data is embedded in the page, served over HTTP, or streamed
-from a live notebook kernel.
+An embeddable volumetric medical image viewer. One library, published as a web component, that behaves
+identically whether the data is embedded in the page, served over HTTP, or streamed from a live notebook kernel.
+
+*Kváder* (say “KVAH-dehr”, /ˈkvaːdɛr/) is Hungarian for [ashlar](https://en.wikipedia.org/wiki/Ashlar), stone
+cut into squared building blocks. The name nods to [Cornerstone3D](https://www.cornerstonejs.org), which the
+viewer is built on: a cornerstone is one such block.
 
 - Three spatial axes are fixed. Beyond them, an arbitrary list of **named** dimensions — `time`, `channel`,
   `echo`, `b-value`, whatever the acquisition produced. A plain CT renders with zero configuration.

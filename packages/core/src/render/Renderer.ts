@@ -15,6 +15,7 @@ import type {
 } from "../model/types";
 import { colormapPoints } from "./colormaps";
 import { createRenderingEngine, ensureCornerstoneInitialized } from "./init";
+import { refreshVolume } from "./volumes";
 
 const { Events, OrientationAxis } = Enums;
 
@@ -176,6 +177,7 @@ export class Renderer {
 		const viewport = this.viewport(id);
 		if (!viewport || !("setVolumes" in viewport)) return false;
 		await viewport.setVolumes([{ volumeId }]);
+		refreshVolume(volumeId);
 		return true;
 	}
 

@@ -278,9 +278,11 @@ test("a stalled source makes playback wait rather than skip frames", async ({
 	// Deliberately not `viewer.ready()`: the gate holds frames 4+ so the source
 	// never finishes loading the volume. Wait for the first frame to paint, then
 	// drive playback into the gate while the rest is still unavailable.
+	// The timeout is well below the gate's own 20 s fallback: the first frame
+	// must not have to wait for the held ones.
 	await expect
 		.poll(async () => (await viewer.stats("axial")).variance, {
-			timeout: 30_000,
+			timeout: 10_000,
 		})
 		.toBeGreaterThan(1);
 

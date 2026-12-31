@@ -2,6 +2,7 @@ import {
 	cache as csCache,
 	Enums,
 	imageLoader,
+	metaData,
 	StreamingDynamicImageVolume,
 	utilities,
 	volumeLoader,
@@ -76,6 +77,14 @@ export function removeVolume(volumeId: string): void {
 	}
 }
 
+/**
+ * Upload the volume again at the next draw. Slices that arrived before a
+ * viewport showed the volume would otherwise stay black.
+ */
+export function refreshVolume(volumeId: string): void {
+	csCache.getVolume(volumeId)?.invalidate();
+}
+
 /** One 3D volume from samples in memory, decimated by `2**level`. */
 export function createStaticVolume(
 	volumeId: string,
@@ -126,6 +135,14 @@ export class DynamicVolumeLoader {
 			repr: Representation,
 		) => Promise<Samples>,
 	) {
+		// Without a window for its slices, cornerstone fetches the one in the middle
+		// of the whole series to guess it, and shows nothing until that arrives.
+		// The guess is never used: `Block` sets the window from `valueRanges`.
+		metaData.addProvider((type: string, imageId: string) =>
+			type === Enums.MetadataModules.VOI_LUT && imageId.startsWith(`${scheme}:`)
+				? { windowCenter: 0.5, windowWidth: 1 }
+				: undefined,
+		);
 		imageLoader.registerImageLoader(scheme, ((imageId: string) => ({
 			promise: this.loadImage(imageId),
 			cancelFn: () => undefined,
@@ -163,11 +180,25 @@ export class DynamicVolumeLoader {
 		} as never)) as unknown as {
 			dimensionGroupNumber: number;
 			load: () => void;
+			getImageLoadRequests: (priority: number) => unknown[];
+			markDimensionGroupAsLoaded: (group: number) => void;
+			invalidateVolume: (render: boolean) => void;
 		};
 		const setGroup = (g: number) => {
 			volume.dimensionGroupNumber = g + 1; // 1-based
 		};
 		setGroup(group);
+		// cornerstone lists the displayed group first and then queues the list
+		// backwards, so the picture on screen would be the last to arrive.
+		const inOrder = volume.getImageLoadRequests;
+		volume.getImageLoadRequests = (priority) => inOrder(priority).reverse();
+		// It also redraws only once per 2% of all slices, which in a long series is
+		// more than the displayed group has: draw that one as soon as it is complete.
+		const markLoaded = volume.markDimensionGroupAsLoaded.bind(volume);
+		volume.markDimensionGroupAsLoaded = (g) => {
+			markLoaded(g);
+			if (g === volume.dimensionGroupNumber) volume.invalidateVolume(true);
+		};
 		volume.load();
 		return { volumeId, setGroup };
 	}
