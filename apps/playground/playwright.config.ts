@@ -80,6 +80,12 @@ export default defineConfig({
 			testDir: "./tests/e2e-offline",
 			use: { ...devices["Desktop Chrome"] },
 		},
+		{
+			// A live JupyterLab with a running kernel.
+			name: "jupyter",
+			testDir: "./tests/e2e-jupyter",
+			use: { ...devices["Desktop Chrome"] },
+		},
 	],
 	webServer: [
 		{

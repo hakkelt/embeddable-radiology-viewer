@@ -182,6 +182,7 @@ jobs:
       - run: ${{ !contains(join(needs.*.result, ','), 'failure') && !contains(join(needs.*.result, ','), 'cancelled') && !contains(join(needs.*.result, ','), 'skipped') }}
 
   browser:
+    name: browser (${{ matrix.name }})
     permissions:
       contents: read
       id-token: write # signs in to Codecov
@@ -190,7 +191,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/2", "2/2"]
+        include:
+          - name: chromium 1/2
+            browsers: chromium
+            tests: --project chromium --project offline --project jupyter --shard 1/2
+          - name: chromium 2/2
+            browsers: chromium
+            tests: --project chromium --project offline --project jupyter --shard 2/2
+          - name: firefox, webkit
+            browsers: firefox webkit
+            tests: --project firefox --project webkit
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -208,7 +218,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install -e ".[dev]"
-      # Without the bundle and this environment the offline tests skip themselves.
+      # Without the bundle and this environment the offline and JupyterLab tests skip themselves.
       - run: pnpm --filter @kvader/ui build:widget
       - name: Set up the notebook package
         working-directory: packages/notebook-py
@@ -217,13 +227,14 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install -e ".[dev]"
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps ${{ matrix.browsers }}
         working-directory: apps/playground
-      - run: npx playwright test --project chromium --project offline --shard ${{ matrix.shard }}
+      - run: npx playwright test ${{ matrix.tests }}
         working-directory: apps/playground
         env:
-          COVERAGE: "1"
-      - uses: codecov/codecov-action@v7
+          COVERAGE: ${{ matrix.browsers == 'chromium' && '1' || '' }} # only Chromium reports it
+      - if: matrix.browsers == 'chromium'
+        uses: codecov/codecov-action@v7
         with:
           {
             use_oidc: true,
