@@ -7,12 +7,11 @@ import { defineConfig, type Plugin } from "vite";
  * file (`src/volview/static/widget.js`); the Julia binding (phase 7) reuses it
  * unchanged.
  *
- * The `anywidget-bundle` spike is the reason every knob here is turned to
- * "inline": the host hands the module text to the browser as a `blob:` URL, so
+ * Every knob here is turned to "inline" because the host hands the module text to the browser as a `blob:` URL, so
  *   - `inlineDynamicImports` — no code-split chunks to fetch;
  *   - `assetsInlineLimit: Infinity` — no sibling asset files;
  *   - `assertSingleFile` — a build-time guard that fails loudly if rollup still
- *     emitted more than one file (a regression the spike showed is easy to
+ *     emitted more than one file (a regression that is easy to
  *     reintroduce: `vite build --lib` of cornerstone emitted a stray
  *     `assets/computeWorker-*.js`). If this ever fires, the offending import
  *     must be made inlinable, not worked around.

@@ -142,7 +142,7 @@ test("advancing time keeps one volume and uploads per frame, not per frame²", a
 		uploadsAfter.push(await probes.textureUploads(page));
 	}
 
-	// One dynamic volume, not one per timepoint (the phase-3 spike's finding).
+	// One dynamic volume, not one per timepoint.
 	expect(await volumeCount()).toBe(volumesBefore);
 
 	// Uploads grow at a roughly constant rate per frame rather than compounding.
@@ -173,7 +173,7 @@ test("an orbit export uploads no textures and restores the camera", async ({
 	await viewer.toolbar.clickRecord();
 	await download;
 
-	// The dual-3d spike's finding, kept as a regression: an orbit is camera
+	// An orbit is camera
 	// work only — no slice ever changes, so nothing is re-uploaded.
 	expect(await probes.textureUploads(page)).toBe(0);
 

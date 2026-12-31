@@ -17,7 +17,7 @@ import type { VolumeViewerElement } from "./volume-viewer-element";
 /**
  * anywidget entry point for `packages/notebook-py` (and, unchanged, the Julia
  * binding in phase 7). Built to a single self-contained ESM file by
- * `vite.widget.config.ts` — the `anywidget-bundle` spike proved the host serves
+ * `vite.widget.config.ts` — the notebook host serves
  * the module from a `blob:` URL, so nothing may be resolved relative to
  * `import.meta.url`: no code splitting, no sibling assets, workers inlined
  * (the `ProjectionWorkerPool` worker already is).

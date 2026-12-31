@@ -844,7 +844,7 @@ export class Block {
 
 	/**
 	 * Orbit every 3D viewport `degrees` about its view-up axis, measured from
-	 * the pose captured by {@link beginOrbit}. Per the `dual-3d` spike a camera
+	 * the pose captured by {@link beginOrbit}. A camera
 	 * move issues zero texture uploads, so a full turn is cheap.
 	 */
 	orbitTo(degrees: number): void {

@@ -1,8 +1,8 @@
 """Build the single-file JS bundle before packaging.
 
 The frontend lives in `packages/ui` (a pnpm workspace). `vite.widget.config.ts`
-emits exactly one file, `src/volview/static/widget.js`, per the `anywidget-bundle`
-spike's single-file requirement. This hook runs that build so `pip install .`
+emits exactly one file, `src/volview/static/widget.js`, because the
+notebook host cannot serve sibling files. This hook runs that build so `pip install .`
 and `hatch build` produce a working wheel without a separate manual step.
 
 If pnpm is unavailable but the bundle is already present (the common case in

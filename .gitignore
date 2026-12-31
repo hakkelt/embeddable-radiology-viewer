@@ -26,9 +26,6 @@ build/
 # Julia
 Manifest.toml
 
-# Spike build output and notebook venv
-apps/playground/spikes/anywidget-bundle/notebook/static/
-
 # Editors and OS
 .DS_Store
 Thumbs.db

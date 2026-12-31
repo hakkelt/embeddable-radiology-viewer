@@ -10,8 +10,7 @@
     "build": "pnpm -r --filter './packages/*' build",
     "test": "pnpm -r test",
     "lint": "biome check .",
-    "format": "biome format --write .",
-    "spikes": "pnpm --filter @volview/playground spikes"
+    "format": "biome format --write ."
   },
   "devDependencies": {},
   "pnpm": {

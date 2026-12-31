@@ -76,8 +76,8 @@ const KEY_TO_TOOL = new Map(
  * packages (phase 4) generate or hand-write thin adapters around this
  * element; nothing about them is duplicated here.
  *
- * Renders inside an open shadow root (the `shadow-dom` spike found trusted
- * mouse interaction works unchanged there). Two instances on one page never
+ * Renders inside an open shadow root (cornerstone's mouse
+ * interaction works unchanged there). Two instances on one page never
  * collide: each owns its own `Block`, which owns its own cornerstone
  * `RenderingEngine` — the fix for structural change 1.
  *

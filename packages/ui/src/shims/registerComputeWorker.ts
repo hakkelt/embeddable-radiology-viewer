@@ -6,7 +6,7 @@
  *
  * The stock version builds its worker with
  * `new Worker(new URL('../workers/computeWorker.js', import.meta.url))`, which
- * the `anywidget-bundle` spike showed is unreachable when the host serves the
+ * is unreachable when the host serves the
  * module from a `blob:` URL. `?worker&inline` makes Vite base64-inline the
  * worker into this module instead, so it stays functional and single-file.
  *
