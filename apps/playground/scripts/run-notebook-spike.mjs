@@ -104,7 +104,7 @@ try {
   error = String(err).slice(0, 1000);
 }
 
-const screenshot = resolve(repoRoot, 'docs/spike-anywidget-jupyterlab.png');
+const screenshot = resolve(repoRoot, 'apps/playground/.artifacts/spike-anywidget-jupyterlab.png');
 await mkdir(dirname(screenshot), { recursive: true });
 await page.screenshot({ path: screenshot, fullPage: false });
 
@@ -122,7 +122,7 @@ if (canvas) {
 await browser.close();
 server.kill();
 
-const out = resolve(repoRoot, 'docs/spike-anywidget-notebook.json');
+const out = resolve(repoRoot, 'apps/playground/.artifacts/spike-anywidget-notebook.json');
 const payload = {
   ranAt: new Date().toISOString(),
   host: 'JupyterLab (uv venv, anywidget)',
@@ -138,7 +138,7 @@ console.log(JSON.stringify({ ...payload, probe: probe ? 'see file' : null }, nul
 console.log(`wrote ${out}`);
 
 // Fold the notebook answer into the main results file if it is already there.
-const mainPath = resolve(repoRoot, 'docs/spike-results.json');
+const mainPath = resolve(repoRoot, 'apps/playground/.artifacts/spike-results.json');
 if (existsSync(mainPath)) {
   const main = JSON.parse(await readFile(mainPath, 'utf8'));
   const entry = main.results.find((r) => r.spike === 'anywidget-bundle');

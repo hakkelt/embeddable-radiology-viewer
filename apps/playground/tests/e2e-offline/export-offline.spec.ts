@@ -259,7 +259,8 @@ test("the exported page opens on the author's saved view", async ({ page }) => {
 	expect(state).not.toBeNull();
 	expect(state).toMatchObject({
 		layout: "single",
-		divider: 30,
 		playback: { fps: 24 },
 	});
+	// Cell ids are generated per block, so check the positions, not the keys.
+	expect(Object.values(state?.divider as Record<string, number>)).toEqual([30]);
 });

@@ -2,7 +2,7 @@
 //
 // Boots the playground on a Vite dev server, opens each spike page, waits for the
 // page to publish window.__SPIKE_RESULT__, and writes the collected verdicts to
-// docs/spike-results.json. Console errors are captured per spike: a spike that
+// apps/playground/.artifacts/spike-results.json. Console errors are captured per spike: a spike that
 // reports "pass" while the console is full of WebGL errors has not passed.
 
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -138,7 +138,7 @@ for (const spike of SPIKES) {
 await browser.close();
 await server.close();
 
-const out = resolve(repoRoot, 'docs/spike-results.json');
+const out = resolve(repoRoot, 'apps/playground/.artifacts/spike-results.json');
 await mkdir(dirname(out), { recursive: true });
 await writeFile(
   out,
