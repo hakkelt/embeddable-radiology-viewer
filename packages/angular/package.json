@@ -1,6 +1,7 @@
 {
   "name": "@volview/angular",
   "version": "0.0.0",
+  "private": true,
   "description": "Angular wrapper for the <volume-viewer> custom element.",
   "type": "module",
   "main": "./dist/index.js",
