@@ -592,7 +592,7 @@ export class VolumeToolbar extends LitElement {
         title=${label}
         ?data-open=${open}
       >
-        ${menu.symbol ? html`<span class="symbol">${menu.symbol}</span>` : nothing}
+        ${menu.symbol ? html`<span class="symbol" data-symbol=${menu.symbol}></span>` : nothing}
         ${menu.icon ? this.icon(menu.icon) : nothing}
         ${text ? html`<span>${text}</span>` : nothing}
         ${this.position === "left" || this.fit >= Fit.oneTool ? nothing : this.icon("down", 12)}
@@ -649,7 +649,7 @@ export class VolumeToolbar extends LitElement {
 					item.pick();
 				}}
       >
-        ${item.symbol ? html`<span class="symbol" aria-hidden="true">${item.symbol}</span>` : nothing}
+        ${item.symbol ? html`<span class="symbol" data-symbol=${item.symbol}></span>` : nothing}
         ${item.icon ? this.icon(item.icon) : nothing}
         <span class="name">${item.label}</span>
         ${item.key ? html`<kbd aria-hidden="true">${item.key}</kbd>` : nothing}

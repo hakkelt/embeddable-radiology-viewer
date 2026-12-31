@@ -153,6 +153,10 @@ export const toolbarStyles = css`
     cursor: default;
   }
   /* The mathematical sign of a representation, in place of an icon. */
+  /* A picture made of letters, not part of the button's label. */
+  .symbol::before {
+    content: attr(data-symbol) / '';
+  }
   .symbol {
     min-width: 18px;
     text-align: center;
