@@ -27,11 +27,11 @@
 		"@kvader/ui": "workspace:^"
 	},
 	"devDependencies": {
-		"@angular/core": "^19.0.0",
+		"@angular/core": "^22.3.4",
 		"rxjs": "^7.8.0",
 		"typescript": "catalog:",
 		"vite": "catalog:",
-		"zone.js": "^0.15.0"
+		"zone.js": "^0.16.4"
 	},
 	"license": "MIT",
 	"repository": {
