@@ -7,10 +7,8 @@ using Kvader
 const E = Kvader  # internal module functions live in Kvader's scope
 
 # ── helpers ────────────────────────────────────────────────────────────────
-decode_f32(enc) = reinterpret(Float32,
-    transcode(GzipDecompressor, base64decode(enc.base64)))
-decode_u16(enc) = reinterpret(UInt16,
-    transcode(GzipDecompressor, base64decode(enc.base64)))
+decode_f32(enc) = reinterpret(Float32, transcode(GzipDecompressor, base64decode(enc.base64)))
+decode_u16(enc) = reinterpret(UInt16, transcode(GzipDecompressor, base64decode(enc.base64)))
 
 @testset "encode: layout order" begin
     # voxel value == flat F-order index, so a stride mistake is visible
@@ -127,9 +125,16 @@ end
 
 @testset "view: builds config, state, sides without opening a comm" begin
     A = reshape(collect(Float32, 1:(2*2*2*3)), 2, 2, 2, 3)
-    w = E.view(A; dims=["echo"], labels=Dict("echo" => [10, 20, 30]),
-        unit=Dict("echo" => "ms"), select=Dict("echo" => 1), repr="magnitude",
-        layout="single", fps=12)
+    w = E.view(
+        A;
+        dims=["echo"],
+        labels=Dict("echo" => [10, 20, 30]),
+        unit=Dict("echo" => "ms"),
+        select=Dict("echo" => 1),
+        repr="magnitude",
+        layout="single",
+        fps=12,
+    )
     @test w.comm === nothing
     @test w.config["layout"] == "single"
     @test w.config["primary"]["deliversComplex"] == false

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CameraState } from "../model/types";
+import type { CameraState } from "../model/types.js";
 import {
 	applyCameraDiff,
 	cameraDiff,
@@ -10,7 +10,7 @@ import {
 	resolveVoi,
 	voiClose,
 	voiDiff,
-} from "./linkMath";
+} from "./linkMath.js";
 
 describe("linkMath — VOI", () => {
 	it("voiDiff / applyVoiDiff round-trip", () => {

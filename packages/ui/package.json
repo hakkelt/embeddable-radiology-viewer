@@ -1,35 +1,48 @@
 {
-  "name": "@kvader/ui",
-  "version": "0.0.0",
-  "description": "<kvader-viewer> custom element: toolbar, sliders, chrome around @kvader/core.",
-  "type": "module",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
-  "files": ["dist", "custom-elements.json"],
-  "customElements": "custom-elements.json",
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json && vite build",
-    "build:widget": "vite build -c vite.widget.config.ts",
-    "analyze": "custom-elements-manifest analyze",
-    "test": "vitest run --project unit",
-    "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@kvader/core": "workspace:*",
-    "lit": "^3.2.0"
-  },
-  "devDependencies": {
-    "@custom-elements-manifest/analyzer": "^0.10.0",
-    "typescript": "catalog:",
-    "vite": "catalog:",
-    "vitest": "catalog:"
-  },
-  "license": "MIT"
+	"name": "@kvader/ui",
+	"version": "0.1.0",
+	"description": "<kvader-viewer> custom element: toolbar, sliders, chrome around @kvader/core.",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"files": [
+		"dist",
+		"custom-elements.json"
+	],
+	"customElements": "custom-elements.json",
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json && vite build",
+		"build:widget": "vite build -c vite.widget.config.ts",
+		"analyze": "custom-elements-manifest analyze",
+		"test": "vitest run --project unit",
+		"test:watch": "vitest",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@kvader/core": "workspace:^",
+		"lit": "^3.2.0"
+	},
+	"devDependencies": {
+		"@custom-elements-manifest/analyzer": "^0.10.0",
+		"typescript": "catalog:",
+		"vite": "catalog:",
+		"vitest": "catalog:"
+	},
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/hakkelt/kvader.git",
+		"directory": "packages/ui"
+	},
+	"homepage": "https://hakkelt.github.io/kvader/",
+	"bugs": "https://github.com/hakkelt/kvader/issues",
+	"publishConfig": {
+		"access": "public"
+	}
 }

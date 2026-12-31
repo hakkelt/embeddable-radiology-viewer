@@ -1,4 +1,4 @@
-import type { Dtype } from "../model/types";
+import type { Dtype } from "../model/types.js";
 
 /**
  * One flat typed-array view over `buf` matching a volume's on-wire real dtype.

@@ -1,5 +1,5 @@
-import type { CameraState, LinkPolicy, VOIRange } from "../model/types";
-import type { Renderer } from "../render/Renderer";
+import type { CameraState, LinkPolicy, VOIRange } from "../model/types.js";
+import type { Renderer } from "../render/Renderer.js";
 import {
 	applyCameraDiff,
 	applyVoiDiff,
@@ -8,7 +8,7 @@ import {
 	resolveCamera,
 	resolveVoi,
 	voiDiff,
-} from "./linkMath";
+} from "./linkMath.js";
 
 const ZERO_VOI: VOIRange = { lower: 0, upper: 0 };
 
@@ -103,24 +103,21 @@ class LinkChannel<T> implements Channel {
 		const other = this.ops.read(sourceIsPrimary ? comparisonId : primaryId);
 		if (!source || !other) return;
 		if (!this.ops.usable(source) || !this.ops.usable(other)) return;
-		const prim = sourceIsPrimary ? source : other;
-		const comp = sourceIsPrimary ? other : source;
 
 		if (this.policy === "linked") {
-			if (sourceIsPrimary) this.ops.write(comparisonId, prim);
-			else this.ops.write(primaryId, comp);
-			return;
-		}
-
-		// offset
-		if (sourceIsPrimary) {
-			const diff = this.diffs.get(primaryId) ?? this.ops.identity();
-			const target = this.ops.resolve("offset", prim, diff);
-			if (target) this.ops.write(comparisonId, target);
+			this.ops.write(sourceIsPrimary ? comparisonId : primaryId, source);
+		} else if (sourceIsPrimary) {
+			this.applyOffset(primaryId, comparisonId, source);
 		} else {
 			// the user moved the comparison side — update the stored offset, leave primary alone
-			this.diffs.set(primaryId, this.ops.diff(comp, prim));
+			this.diffs.set(primaryId, this.ops.diff(source, other));
 		}
+	}
+
+	private applyOffset(primaryId: string, comparisonId: string, prim: T): void {
+		const diff = this.diffs.get(primaryId) ?? this.ops.identity();
+		const target = this.ops.resolve("offset", prim, diff);
+		if (target) this.ops.write(comparisonId, target);
 	}
 
 	clear(): void {
@@ -166,8 +163,7 @@ export class LinkManager {
 		this.voi = new LinkChannel<VOIRange>({
 			identity: () => ({ ...ZERO_VOI }),
 			read: (id) => renderer.getVoi(id),
-			write: (id, value) =>
-				this.quietly(() => renderer.updateVoi(id, value)),
+			write: (id, value) => this.quietly(() => renderer.updateVoi(id, value)),
 			diff: voiDiff,
 			applyDiff: applyVoiDiff,
 			resolve: resolveVoi,

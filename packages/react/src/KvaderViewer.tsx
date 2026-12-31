@@ -1,18 +1,17 @@
 import "@kvader/ui";
-import type { ViewerProps } from "@kvader/ui";
-import { applyViewerProps, KvaderViewerElement } from "@kvader/ui";
+// Re-exported from the element that dispatches it, so all three wrappers
+// describe one event contract rather than three copies of it.
+import type { RecordingCompleteDetail, ViewerProps } from "@kvader/ui";
+import { applyViewerProps, type KvaderViewerElement } from "@kvader/ui";
 import {
+	type CSSProperties,
 	createElement,
 	forwardRef,
 	useEffect,
 	useImperativeHandle,
 	useRef,
-	type CSSProperties,
 } from "react";
 
-// Re-exported from the element that dispatches it, so all three wrappers
-// describe one event contract rather than three copies of it.
-import type { RecordingCompleteDetail } from "@kvader/ui";
 export type { RecordingCompleteDetail };
 
 export interface KvaderViewerProps extends ViewerProps {
@@ -45,9 +44,15 @@ export const KvaderViewer = forwardRef<KvaderViewerHandle, KvaderViewerProps>(
 		} = props;
 		const elRef = useRef<KvaderViewerElement | null>(null);
 
-		useImperativeHandle(ref, () => ({ get element() {
-			return elRef.current;
-		} }), []);
+		useImperativeHandle(
+			ref,
+			() => ({
+				get element() {
+					return elRef.current;
+				},
+			}),
+			[],
+		);
 
 		// Keep the DOM listener stable across renders; read the latest callback
 		// through a ref so an inline `onRecordingComplete` prop does not churn it.
@@ -86,7 +91,8 @@ export const KvaderViewer = forwardRef<KvaderViewerHandle, KvaderViewerProps>(
 
 		useEffect(() => {
 			const el = elRef.current;
-			if (el) applyViewerProps(el, { comparisonSource: comparisonSource ?? null });
+			if (el)
+				applyViewerProps(el, { comparisonSource: comparisonSource ?? null });
 		}, [comparisonSource]);
 
 		// Built without JSX so no `kvader-viewer` entry in JSX.IntrinsicElements

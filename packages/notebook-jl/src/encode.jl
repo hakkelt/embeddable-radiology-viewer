@@ -11,9 +11,6 @@
 # Nothing is transposed, reduced, or combined: `view()` displays the array as
 # handed.
 
-using Base64
-using CodecZlib
-
 const EMBED_WARN_BYTES = 10 * 1024 * 1024
 const EMBED_AUTO_RAW_CEILING = 256 * 1024 * 1024
 
@@ -37,9 +34,7 @@ _iscomplex(A::AbstractArray{<:Complex}) = true
 _iscomplex(A::AbstractArray) = false
 
 function _wire_eltype(A::AbstractArray)
-    if _iscomplex(A)
-        return (Float32, "complex64", "complex64", true)
-    end
+    _iscomplex(A) && return (Float32, "complex64", "complex64", true)
     et = eltype(A)
     if haskey(_REAL_WIRE, et)
         name, stem = _REAL_WIRE[et]
@@ -52,8 +47,11 @@ end
 function _spatial_and_extra(sz::NTuple{N,Int}, dims::Vector{String}) where {N}
     N < 3 && throw(ArgumentError("volume needs at least 3 dimensions (x, y, z); got size $sz"))
     n_extra = N - 3
-    length(dims) == n_extra ||
-        throw(ArgumentError("dims has $(length(dims)) name(s) but the array has $n_extra axis/axes beyond (x, y, z)"))
+    length(dims) == n_extra || throw(
+        ArgumentError(
+            "dims has $(length(dims)) name(s) but the array has $n_extra axis/axes beyond (x, y, z)",
+        ),
+    )
     return sz[1:3], collect(zip(dims, sz[4:end]))
 end
 
@@ -90,13 +88,26 @@ function _value_ranges(A::AbstractArray, is_complex::Bool)
     )
 end
 
-function build_meta(A::AbstractArray;
+function _extra_axis(name::String, sz::Int, labels::Dict, unit::Dict)
+    entry = Dict{String,Any}("name" => name, "size" => sz)
+    if haskey(labels, name)
+        length(labels[name]) == sz ||
+            throw(ArgumentError("labels[$name] has $(length(labels[name])) entries, axis has $sz"))
+        entry["labels"] = String[string(v) for v in labels[name]]
+    end
+    haskey(unit, name) && (entry["unit"] = string(unit[name]))
+    return entry
+end
+
+function build_meta(
+    A::AbstractArray;
     dims::Vector{String}=String[],
     spacing=(1.0, 1.0, 1.0),
     origin=nothing,
     direction=nothing,
     labels::Dict=Dict(),
-    unit::Dict=Dict())
+    unit::Dict=Dict(),
+)
 
     is_complex = _iscomplex(A)
     (x, y, z), extra_pairs = _spatial_and_extra(size(A), dims)
@@ -105,17 +116,7 @@ function build_meta(A::AbstractArray;
         meta_dtype = eltype(A) == ComplexF32 ? "complex64" : "complex128"
     end
 
-    extra = Vector{Dict{String,Any}}()
-    for (name, sz) in extra_pairs
-        entry = Dict{String,Any}("name" => name, "size" => Int(sz))
-        if haskey(labels, name)
-            length(labels[name]) == sz ||
-                throw(ArgumentError("labels[$name] has $(length(labels[name])) entries, axis has $sz"))
-            entry["labels"] = String[string(v) for v in labels[name]]
-        end
-        haskey(unit, name) && (entry["unit"] = string(unit[name]))
-        push!(extra, entry)
-    end
+    extra = [_extra_axis(name, sz, labels, unit) for (name, sz) in extra_pairs]
 
     meta = Dict{String,Any}(
         "dims" => [Int(x), Int(y), Int(z)],
@@ -140,46 +141,46 @@ end
 
 `embed` is `"auto"` | `true` | `false` | `"preview"`.
 """
-function encode(A::AbstractArray; embed::Union{Bool,String}="auto",
-    dims::Vector{String}=String[], spacing=(1.0, 1.0, 1.0), kwargs...)
+function encode(
+    A::AbstractArray;
+    embed::Union{Bool,String}="auto",
+    dims::Vector{String}=String[],
+    spacing=(1.0, 1.0, 1.0),
+    kwargs...,
+)
 
-    meta, is_complex = build_meta(A; dims=dims, spacing=spacing, kwargs...)
+    embed == "preview" && return _encode_preview(A; dims, spacing, kwargs...)
+
+    meta, is_complex = build_meta(A; dims, spacing, kwargs...)
     wire, _, stem, delivers_complex = _wire_eltype(A)
-    per = is_complex ? 8 : sizeof(wire)
-    raw_nbytes = length(A) * per
+    kernel_only = EncodedVolume(meta, nothing, nothing, delivers_complex, A, dims)
+    embed === false && return kernel_only
 
-    kernel_only() = EncodedVolume(meta, nothing, nothing, delivers_complex, A, dims)
-
-    if embed === false
-        return kernel_only()
-    end
-
-    if embed == "preview"
-        step = ntuple(_ -> 2, 3)
-        idx = (ntuple(i -> 1:step[i]:size(A, i), 3)..., ntuple(i -> Colon(), ndims(A) - 3)...)
-        small = A[idx...]
-        # Half the voxels at twice the spacing: the volume keeps its physical size.
-        pmeta, pcomplex = build_meta(small; dims=dims, spacing=2 .* Tuple(spacing), kwargs...)
-        pwire, _, _, _ = _wire_eltype(small)
-        blob = transcode(GzipCompressor, _flatten(small, pcomplex, pwire))
-        return EncodedVolume(pmeta, "gzip-$stem", base64encode(blob), delivers_complex, A, dims)
-    end
-
-    # embed == "auto" or true
+    raw_nbytes = length(A) * (is_complex ? 8 : sizeof(wire))
     if embed == "auto" && raw_nbytes > EMBED_AUTO_RAW_CEILING
         _warn_not_embedded(raw_nbytes, "uncompressed")
-        return kernel_only()
+        return kernel_only
     end
 
     blob = transcode(GzipCompressor, _flatten(A, is_complex, wire))
-    if embed == "auto" && length(blob) > EMBED_WARN_BYTES
-        _warn_not_embedded(length(blob), "gzip-encoded")
-        return kernel_only()
-    end
-    if embed === true && length(blob) > EMBED_WARN_BYTES
+    if length(blob) > EMBED_WARN_BYTES
+        if embed == "auto"
+            _warn_not_embedded(length(blob), "gzip-encoded")
+            return kernel_only
+        end
         @warn "embedding $(round(length(blob) / 1e6; digits=1)) MB (gzip-encoded) into the notebook; " *
               "the file will carry every sample. Use embed=\"preview\" or embed=false to avoid this."
     end
+    return EncodedVolume(meta, "gzip-$stem", base64encode(blob), delivers_complex, A, dims)
+end
+
+function _encode_preview(A::AbstractArray; dims::Vector{String}, spacing, kwargs...)
+    idx = (ntuple(i -> 1:2:size(A, i), 3)..., ntuple(_ -> Colon(), ndims(A) - 3)...)
+    small = A[idx...]
+    # Half the voxels at twice the spacing: the volume keeps its physical size.
+    meta, is_complex = build_meta(small; dims, spacing=2 .* Tuple(spacing), kwargs...)
+    wire, _, stem, delivers_complex = _wire_eltype(small)
+    blob = transcode(GzipCompressor, _flatten(small, is_complex, wire))
     return EncodedVolume(meta, "gzip-$stem", base64encode(blob), delivers_complex, A, dims)
 end
 
@@ -201,8 +202,13 @@ One 3D volume (or z slice/range) at `sel`, F-order little-endian bytes:
 float32 for a real volume, interleaved `[re, im]` float32 for a complex one
 served without `repr_`.
 """
-function slab_bytes(A::AbstractArray, sel::AbstractDict, dims::Vector{String};
-    z=nothing, repr_=nothing)::Vector{UInt8}
+function slab_bytes(
+    A::AbstractArray,
+    sel::AbstractDict,
+    dims::Vector{String};
+    z=nothing,
+    repr_=nothing,
+)::Vector{UInt8}
 
     idx = Any[Colon(), Colon(), Colon()]
     for name in dims

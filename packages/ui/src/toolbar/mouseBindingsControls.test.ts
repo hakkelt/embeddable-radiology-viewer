@@ -4,7 +4,7 @@ import {
 	BINDABLE_TOOL_LABELS,
 	toBindingList,
 	toInputMap,
-} from "./mouseBindingsControls";
+} from "./mouseBindingsControls.js";
 
 const DEFAULT_MAP = toInputMap([]);
 

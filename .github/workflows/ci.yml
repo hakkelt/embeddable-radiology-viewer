@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # release.yml runs all of this first
 
 permissions:
   contents: read
@@ -24,8 +25,14 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm knip
+      - run: pnpm check:versions
       - run: pnpm build
-      - run: pnpm -r typecheck
+      - run: pnpm typecheck
+      - run: pnpm check:packages
+      - name: The published API manifest is up to date
+        run: pnpm --filter @kvader/ui analyze && git diff --exit-code packages/ui/custom-elements.json
       - run: pnpm --filter "./packages/{core,ui}" test
       - run: pnpm --filter @kvader/ui build:widget
       - uses: actions/upload-artifact@v7
@@ -39,8 +46,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
         package: [notebook-py, server]
+        python: ["3.9", "3.13"]
     defaults:
       run:
         working-directory: packages/${{ matrix.package }}
@@ -52,16 +61,22 @@ jobs:
           path: packages/notebook-py/src/kvader/static
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - run: python -m pip install -e ".[dev]"
         env:
           KVADER_SKIP_JS_BUILD: "1" # the packages job built it
+      - if: matrix.python == '3.13'
+        run: ruff check . && ruff format --check . && mypy
       - run: python -m pytest -q
 
   julia:
     needs: packages
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["1.10", "1"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -70,8 +85,57 @@ jobs:
           path: packages/notebook-py/src/kvader/static
       - uses: julia-actions/setup-julia@v3
         with:
-          version: "1"
+          version: ${{ matrix.version }}
+      - uses: julia-actions/cache@v3
       - run: julia --project=packages/notebook-jl -e 'using Pkg; Pkg.test()'
+      # Aqua, ExplicitImports, JET, CodeComplexity and JuliaFormatter.
+      - name: Quality
+        if: matrix.version == '1'
+        run: |
+          julia --project=packages/notebook-jl/quality -e 'using Pkg; Pkg.instantiate()'
+          julia --project=packages/notebook-jl/quality packages/notebook-jl/quality/runtests.jl
+
+  clean-install:
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [npm, python]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: widget
+          path: packages/notebook-py/src/kvader/static
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.kind == 'npm'
+        run: pnpm build && pnpm --filter @kvader/playground exec playwright install --with-deps chromium
+      - run: pnpm test:install ${{ matrix.kind }}
+
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/build-docs
+
+  # The one check to require on `main`: it needs no update when a job is renamed.
+  ci-passed:
+    if: always()
+    needs: [packages, python, julia, clean-install, docs, browser]
+    runs-on: ubuntu-latest
+    steps:
+      - run: ${{ !contains(join(needs.*.result, ','), 'failure') && !contains(join(needs.*.result, ','), 'cancelled') && !contains(join(needs.*.result, ','), 'skipped') }}
 
   browser:
     runs-on: ubuntu-latest

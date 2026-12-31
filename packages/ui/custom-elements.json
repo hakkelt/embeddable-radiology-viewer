@@ -68,7 +68,7 @@
           "name": "*",
           "declaration": {
             "name": "*",
-            "module": "src/viewerProps"
+            "module": "src/kvader-viewer-element.js"
           }
         },
         {
@@ -76,7 +76,7 @@
           "name": "*",
           "declaration": {
             "name": "*",
-            "module": "src/toolbar/axisControls"
+            "module": "src/toolbar/axisControls.js"
           }
         },
         {
@@ -84,7 +84,7 @@
           "name": "*",
           "declaration": {
             "name": "*",
-            "module": "src/toolbar/compareControls"
+            "module": "src/toolbar/compareControls.js"
           }
         },
         {
@@ -92,7 +92,7 @@
           "name": "*",
           "declaration": {
             "name": "*",
-            "module": "src/toolbar/Toolbar"
+            "module": "src/toolbar/Toolbar.js"
           }
         },
         {
@@ -100,7 +100,7 @@
           "name": "*",
           "declaration": {
             "name": "*",
-            "module": "src/kvader-viewer-element"
+            "module": "src/viewerProps.js"
           }
         }
       ]
@@ -873,6 +873,31 @@
             },
             {
               "kind": "method",
+              "name": "buildComparisonController",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "Promise<VolumeController | null>"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "source",
+                  "type": {
+                    "text": "VolumeSource"
+                  }
+                },
+                {
+                  "name": "gen",
+                  "type": {
+                    "text": "number"
+                  }
+                }
+              ],
+              "description": "Null when a newer activation overtook this one while the volume loaded."
+            },
+            {
+              "kind": "method",
               "name": "teardownComparison",
               "privacy": "private",
               "return": {
@@ -1139,6 +1164,17 @@
             },
             {
               "kind": "method",
+              "name": "captureView",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "() => void"
+                }
+              },
+              "description": "Remember what a recording moves; the returned function puts it back."
+            },
+            {
+              "kind": "method",
               "name": "runRecording",
               "privacy": "private",
               "return": {
@@ -1213,6 +1249,42 @@
                 }
               ],
               "description": "Best-effort restore. Missing pieces (no comparison, no time axis) are skipped."
+            },
+            {
+              "kind": "method",
+              "name": "applyComparisonState",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "state",
+                  "type": {
+                    "text": "ViewerState"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "dispatchState",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "detail",
+                  "type": {
+                    "text": "ViewerState"
+                  }
+                }
+              ]
             },
             {
               "kind": "field",
@@ -2125,6 +2197,25 @@
             },
             {
               "kind": "method",
+              "name": "renderLockButton",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "prop",
+                  "type": {
+                    "text": "\"camera\" | \"voi\""
+                  }
+                },
+                {
+                  "name": "what",
+                  "type": {
+                    "text": "string"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
               "name": "renderCompareGroup",
               "privacy": "private"
             },
@@ -2706,16 +2797,6 @@
       "declarations": [
         {
           "kind": "function",
-          "name": "loadMouseBindings",
-          "return": {
-            "type": {
-              "text": "MouseToolBinding[] | undefined"
-            }
-          },
-          "description": "Read the persisted mouse-button bindings, if any. Malformed entries are\ndropped rather than discarding the whole array; if the result isn't a\ncomplete bijection over the 4 tools/4 inputs, the defaults are used\ninstead — a partial mapping is worse than no mapping."
-        },
-        {
-          "kind": "function",
           "name": "saveMouseBindings",
           "return": {
             "type": {
@@ -2742,14 +2823,6 @@
         }
       ],
       "exports": [
-        {
-          "kind": "js",
-          "name": "loadMouseBindings",
-          "declaration": {
-            "name": "loadMouseBindings",
-            "module": "src/toolbar/mouseBindingsStorage.ts"
-          }
-        },
         {
           "kind": "js",
           "name": "saveMouseBindings",

@@ -1,32 +1,44 @@
 {
-  "name": "@kvader/core",
-  "version": "0.0.0",
-  "description": "Headless core for the volumetric viewer: cornerstone, state, timing, no chrome.",
-  "type": "module",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
-  "files": ["dist"],
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json && vite build",
-    "test": "vitest run --project unit --project browser",
-    "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@cornerstonejs/core": "catalog:",
-    "@cornerstonejs/tools": "catalog:",
-    "events": "^3.3.0"
-  },
-  "devDependencies": {
-    "typescript": "catalog:",
-    "vite": "catalog:",
-    "vitest": "catalog:"
-  },
-  "license": "MIT"
+	"name": "@kvader/core",
+	"version": "0.1.0",
+	"description": "Headless core for the volumetric viewer: cornerstone, state, timing, no chrome.",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json && vite build",
+		"test": "vitest run --project unit --project browser",
+		"test:watch": "vitest",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@cornerstonejs/core": "catalog:",
+		"@cornerstonejs/tools": "catalog:",
+		"events": "^3.3.0"
+	},
+	"devDependencies": {
+		"typescript": "catalog:",
+		"vite": "catalog:",
+		"vitest": "catalog:"
+	},
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/hakkelt/kvader.git",
+		"directory": "packages/core"
+	},
+	"homepage": "https://hakkelt.github.io/kvader/",
+	"bugs": "https://github.com/hakkelt/kvader/issues",
+	"publishConfig": {
+		"access": "public"
+	}
 }

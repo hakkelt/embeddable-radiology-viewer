@@ -60,7 +60,6 @@ async function mount(
 			_state: "",
 		};
 		const listeners: ((...args: unknown[]) => void)[] = [];
-		// biome-ignore lint/suspicious/noExplicitAny: test page globals
 		const w = window as any;
 		w.answers = [];
 		const model = {
@@ -93,7 +92,6 @@ async function mount(
 
 const shown = (page: Page) =>
 	page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: test page globals
 		const v = (window as any).viewer;
 		const camera = v.block
 			.getRenderer()
@@ -111,7 +109,6 @@ const shown = (page: Page) =>
 /** Let the stand-in kernel answer everything it is asked. */
 const answerAll = (page: Page) =>
 	page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: test page globals
 		for (const answer of (window as any).answers.splice(0)) answer();
 	});
 
@@ -124,7 +121,6 @@ test("a live kernel replaces the preview without moving the view", async ({
 
 	// The user zooms and changes the window while the preview is up.
 	await page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: test page globals
 		const { block } = (window as any).viewer;
 		const id = block.getCells()[0].primaryViewportId;
 		block.getRenderer().updateCamera(id, { parallelScale: 9 });

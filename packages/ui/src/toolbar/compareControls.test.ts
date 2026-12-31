@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cyclePolicy, toggleLockPolicy } from "./compareControls";
+import { cyclePolicy, toggleLockPolicy } from "./compareControls.js";
 
 describe("toggleLockPolicy — camera/voi two-state lock", () => {
 	it("free -> offset (unlocked -> locked)", () => {

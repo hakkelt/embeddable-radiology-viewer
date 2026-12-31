@@ -15,5 +15,6 @@ if isfile(SRC)
     cp(SRC, DEST; force=true)
     @info "Kvader: vendored widget bundle" bytes = filesize(DEST)
 else
-    @info "Kvader: no prebuilt widget bundle found; will read it from the notebook-py tree at runtime" expected = SRC
+    @info "Kvader: no prebuilt widget bundle found; will read it from the notebook-py tree at runtime" expected =
+        SRC
 end

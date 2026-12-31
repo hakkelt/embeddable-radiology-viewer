@@ -16,7 +16,7 @@ import { fixtureSource } from "../../src/lib/volumes";
  *   (no RenderingEngine id collision).
  */
 
-const row = document.getElementById("row")!;
+const row = document.getElementById("row") as HTMLElement;
 const a = document.getElementById("a") as KvaderViewerElement;
 const panel = mountPanel({
 	title: "layouts",

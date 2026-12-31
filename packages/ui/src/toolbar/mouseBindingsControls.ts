@@ -40,7 +40,10 @@ export function toInputMap(
 export function toBindingList(
 	map: Record<MouseInput, BindableTool>,
 ): MouseToolBinding[] {
-	return MOUSE_INPUTS.map((mouseButton) => ({ mouseButton, toolName: map[mouseButton] }));
+	return MOUSE_INPUTS.map((mouseButton) => ({
+		mouseButton,
+		toolName: map[mouseButton],
+	}));
 }
 
 /**
@@ -55,7 +58,9 @@ export function assignInput(
 	toolName: BindableTool,
 ): Record<MouseInput, BindableTool> {
 	if (current[input] === toolName) return current;
-	const previousInputForTool = MOUSE_INPUTS.find((i) => current[i] === toolName);
+	const previousInputForTool = MOUSE_INPUTS.find(
+		(i) => current[i] === toolName,
+	);
 	const displacedTool = current[input];
 	const next = { ...current, [input]: toolName };
 	if (previousInputForTool && previousInputForTool !== input) {

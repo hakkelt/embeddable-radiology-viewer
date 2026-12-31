@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { VolumeMeta } from "./types";
-import { defaultLinks, linkableAxes } from "./types";
+import type { VolumeMeta } from "./types.js";
+import { defaultLinks, linkableAxes } from "./types.js";
 
 const meta = (
 	extra: { name: string; size: number }[],

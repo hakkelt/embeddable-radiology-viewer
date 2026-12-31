@@ -24,7 +24,7 @@ def test_view_time_axis_and_initial_state():
 
 
 def test_view_dims_mismatch_raises():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="but dims="):
         view(np.zeros((8, 8, 4, 6), dtype=np.uint16), dims=[])
 
 

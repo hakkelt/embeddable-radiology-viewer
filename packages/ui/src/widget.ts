@@ -3,7 +3,6 @@ import {
 	encodeState,
 	type InlineEncoding,
 	InlineSource,
-	inlineSourceFromTyped,
 	type KernelComm,
 	type KernelResponse,
 	KernelSource,
@@ -11,8 +10,8 @@ import {
 	type VolumeMeta,
 	type VolumeSource,
 } from "@kvader/core";
-import "./index";
-import type { KvaderViewerElement } from "./kvader-viewer-element";
+import "./index.js";
+import type { KvaderViewerElement } from "./kvader-viewer-element.js";
 
 /**
  * anywidget entry point for `packages/notebook-py` (and, unchanged, the Julia

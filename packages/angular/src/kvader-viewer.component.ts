@@ -1,18 +1,11 @@
 import "@kvader/ui";
-import type {
-	LayoutConfig,
-	ToolConfig,
-	VolumeSource,
-	KvaderViewerElement,
-} from "@kvader/ui";
-import { applyViewerProps } from "@kvader/ui";
 import {
 	Component,
 	CUSTOM_ELEMENTS_SCHEMA,
-	ElementRef,
+	type ElementRef,
 	EventEmitter,
-	inject,
 	Input,
+	inject,
 	NgZone,
 	type OnChanges,
 	type OnDestroy,
@@ -21,10 +14,17 @@ import {
 	type SimpleChanges,
 	ViewChild,
 } from "@angular/core";
-
 // Re-exported from the element that dispatches it, so all three wrappers
 // describe one event contract rather than three copies of it.
-import type { RecordingCompleteDetail } from "@kvader/ui";
+import type {
+	KvaderViewerElement,
+	LayoutConfig,
+	RecordingCompleteDetail,
+	ToolConfig,
+	VolumeSource,
+} from "@kvader/ui";
+import { applyViewerProps } from "@kvader/ui";
+
 export type { RecordingCompleteDetail };
 
 /**
@@ -42,9 +42,7 @@ export type { RecordingCompleteDetail };
 	styles: [":host { display: block }"],
 	schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
-export class KvaderViewerComponent
-	implements OnInit, OnChanges, OnDestroy
-{
+export class KvaderViewerComponent implements OnInit, OnChanges, OnDestroy {
 	@Input() source: VolumeSource | null = null;
 	@Input() comparisonSource: VolumeSource | null = null;
 	@Input() layout?: LayoutConfig;
@@ -89,10 +87,10 @@ export class KvaderViewerComponent
 		// one does is `applyViewerProps`, shared with the React and Vue wrappers.
 		this.zone.runOutsideAngular(() => {
 			applyViewerProps(el, {
-				...(changes["layout"] ? { layout: this.layout } : {}),
-				...(changes["toolConfig"] ? { toolConfig: this.toolConfig } : {}),
-				...(changes["source"] ? { source: this.source } : {}),
-				...(changes["comparisonSource"]
+				...(changes.layout ? { layout: this.layout } : {}),
+				...(changes.toolConfig ? { toolConfig: this.toolConfig } : {}),
+				...(changes.source ? { source: this.source } : {}),
+				...(changes.comparisonSource
 					? { comparisonSource: this.comparisonSource }
 					: {}),
 			});

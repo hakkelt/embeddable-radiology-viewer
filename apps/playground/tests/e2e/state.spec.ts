@@ -46,9 +46,7 @@ test("every serialized field round-trips through the live element", async ({
 		layout: "mpr",
 	});
 	await page.evaluate(
-		(state) =>
-			// biome-ignore lint/suspicious/noExplicitAny: element method by name
-			(window as any).__kvader.viewers[0].applyState(state),
+		(state) => (window as any).__kvader.viewers[0].applyState(state),
 		saved,
 	);
 
@@ -64,7 +62,6 @@ test("an unknown key is ignored rather than fatal", async ({ page }) => {
 
 	const applied = await page.evaluate(async (state) => {
 		try {
-			// biome-ignore lint/suspicious/noExplicitAny: element method by name
 			await (window as any).__kvader.viewers[0].applyState({
 				...(state as Record<string, unknown>),
 				somethingFromTheFuture: { nested: true },
@@ -91,7 +88,6 @@ test("a state in the URL hash restores on load", async ({ page }) => {
 	await expect.poll(async () => (await viewer.selection()).channel).toBe(7);
 
 	const param = await page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: page module reach-in
 		const w = window as any;
 		// The page's own codec, so the link is built the way it is read.
 		return w.__kvaderState.encodeStateToParam(
@@ -132,15 +128,9 @@ test("undo and redo across ten mutations", async ({ page }) => {
 			() => new Promise((r) => requestAnimationFrame(() => r(null))),
 		);
 	const undo = () =>
-		page.evaluate(() =>
-			// biome-ignore lint/suspicious/noExplicitAny: element method by name
-			(window as any).__kvader.viewers[0].undo(),
-		);
+		page.evaluate(() => (window as any).__kvader.viewers[0].undo());
 	const redo = () =>
-		page.evaluate(() =>
-			// biome-ignore lint/suspicious/noExplicitAny: element method by name
-			(window as any).__kvader.viewers[0].redo(),
-		);
+		page.evaluate(() => (window as any).__kvader.viewers[0].redo());
 
 	const channel = viewer.toolbar.axisInput("channel");
 	await flush();

@@ -56,7 +56,6 @@ test("every measure tool draws an annotation", async ({ page }) => {
 		tool: "length" | "angle" | "rect-roi" | "ellipse-roi",
 	) => {
 		await page.evaluate(() =>
-			// biome-ignore lint/suspicious/noExplicitAny: element method by name
 			(window as any).__kvader.viewers[0].clearAnnotations(),
 		);
 		await viewer.toolbar.selectTool(tool);
@@ -70,7 +69,6 @@ test("every measure tool draws an annotation", async ({ page }) => {
 			await page.mouse.click(cx + 90, cy - 30);
 		}
 		return page.evaluate(() =>
-			// biome-ignore lint/suspicious/noExplicitAny: annotation shape is cornerstone's
 			((window as any).__kvader.viewers[0].getAnnotations() as any[]).map(
 				(a) => a.metadata?.toolName,
 			),
@@ -102,7 +100,6 @@ test("a length reads in millimetres, honouring the spacing", async ({
 	await page.mouse.up();
 
 	const length = await page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: annotation shape is cornerstone's
 		const anns = (window as any).__kvader.viewers[0].getAnnotations() as any[];
 		const stats = anns[0]?.data?.cachedStats ?? {};
 		for (const key of Object.keys(stats)) {
@@ -135,7 +132,6 @@ test("annotations are session-only but readable and restorable", async ({
 	await page.mouse.up();
 
 	const saved = await page.evaluate(() =>
-		// biome-ignore lint/suspicious/noExplicitAny: element method by name
 		(window as any).__kvader.viewers[0].getAnnotations(),
 	);
 	expect(Array.isArray(saved) && saved.length).toBeGreaterThan(0);
@@ -148,7 +144,6 @@ test("annotations are session-only but readable and restorable", async ({
 	expect(
 		await page.evaluate(
 			() =>
-				// biome-ignore lint/suspicious/noExplicitAny: element method by name
 				((window as any).__kvader.viewers[0].getAnnotations() as unknown[])
 					.length,
 		),
@@ -156,15 +151,12 @@ test("annotations are session-only but readable and restorable", async ({
 
 	// …but the host can put them back.
 	await page.evaluate(
-		(anns) =>
-			// biome-ignore lint/suspicious/noExplicitAny: element method by name
-			(window as any).__kvader.viewers[0].setAnnotations(anns),
+		(anns) => (window as any).__kvader.viewers[0].setAnnotations(anns),
 		saved,
 	);
 	expect(
 		await page.evaluate(
 			() =>
-				// biome-ignore lint/suspicious/noExplicitAny: element method by name
 				((window as any).__kvader.viewers[0].getAnnotations() as unknown[])
 					.length,
 		),
@@ -184,7 +176,6 @@ test("clear measurements empties the session", async ({ page }) => {
 		.poll(() =>
 			page.evaluate(
 				() =>
-					// biome-ignore lint/suspicious/noExplicitAny: element method by name
 					((window as any).__kvader.viewers[0].getAnnotations() as unknown[])
 						.length,
 			),
@@ -195,7 +186,6 @@ test("clear measurements empties the session", async ({ page }) => {
 	expect(
 		await page.evaluate(
 			() =>
-				// biome-ignore lint/suspicious/noExplicitAny: element method by name
 				((window as any).__kvader.viewers[0].getAnnotations() as unknown[])
 					.length,
 		),
@@ -286,10 +276,7 @@ test("a `groups` filter removes a group and `extra` adds a host button", async (
 	await expect(hostButton).toHaveText("Host X");
 	await hostButton.click();
 	await hostButton.click();
-	expect(
-		// biome-ignore lint/suspicious/noExplicitAny: page-side test counter
-		await page.evaluate(() => (window as any).__hostExtraClicks),
-	).toBe(2);
+	expect(await page.evaluate(() => (window as any).__hostExtraClicks)).toBe(2);
 });
 
 test("every control has a keyboard shortcut", async ({ page }) => {

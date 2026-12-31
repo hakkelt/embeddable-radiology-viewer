@@ -1,19 +1,14 @@
-import { groupCount, groupIndexFromSelection } from "../model/group";
+import { groupCount, groupIndexFromSelection } from "../model/group.js";
 import {
 	type Dtype,
 	isComplexDtype,
 	isValidSelection,
-	type Representation,
-	type Selection,
 	type VolumeMeta,
-} from "../model/types";
-import type { GetSlabRequest, VolumeSource } from "./VolumeSource";
+} from "../model/types.js";
+import type { GetSlabRequest, VolumeSource } from "./VolumeSource.js";
 
 export type RealTypedArray =
-	| Uint8Array
-	| Int16Array
-	| Uint16Array
-	| Float32Array;
+	Uint8Array | Int16Array | Uint16Array | Float32Array;
 
 /** Raw typed array or base64 blob already in the page. */
 export type InlineData =
@@ -120,8 +115,7 @@ export class InlineSource implements VolumeSource {
 
 	private readonly meta: VolumeMeta;
 	private readonly components: 1 | 2;
-	private buffer: RealTypedArray | Float32Array | null = null;
-	private decodePromise: Promise<void> | null = null;
+	private decodePromise: Promise<RealTypedArray | Float32Array> | null = null;
 	private readonly rawData: InlineData;
 
 	constructor(meta: VolumeMeta, data: InlineData) {
@@ -146,30 +140,24 @@ export class InlineSource implements VolumeSource {
 		return this.meta;
 	}
 
-	private async ensureDecoded(): Promise<void> {
-		if (this.buffer) return;
-		if (!this.decodePromise) {
-			this.decodePromise = decodeInlineData(this.rawData).then((buf) => {
-				this.buffer = buf;
-			});
-		}
-		await this.decodePromise;
+	private decoded(): Promise<RealTypedArray | Float32Array> {
+		this.decodePromise ??= decodeInlineData(this.rawData);
+		return this.decodePromise;
 	}
 
 	/** Byte length of the fully-decoded resident buffer, for the caller's own budgeting. */
 	async residentByteLength(): Promise<number> {
-		await this.ensureDecoded();
-		return this.buffer!.byteLength;
+		return (await this.decoded()).byteLength;
 	}
 
 	/** The 3D-volume-sized (voxel-count) view into the resident buffer for one group. */
 	async getGroupSamples(group: number): Promise<RealTypedArray | Float32Array> {
-		await this.ensureDecoded();
+		const buffer = await this.decoded();
 		const [x, y, z] = this.meta.dims;
 		const voxelsPerVolume = x * y * z;
 		const start = group * voxelsPerVolume * this.components;
 		const end = start + voxelsPerVolume * this.components;
-		return this.buffer!.subarray(start, end) as RealTypedArray | Float32Array;
+		return buffer.subarray(start, end) as RealTypedArray | Float32Array;
 	}
 
 	/** One z slice (or the whole group when z is omitted) as a components-wide view. */
@@ -203,6 +191,3 @@ export function inlineSourceFromTyped(
 ): InlineSource {
 	return new InlineSource(meta, { kind: "typed", data });
 }
-
-/** Unused type-only re-export so callers can name a Representation without a second import. */
-export type { Representation, Selection };

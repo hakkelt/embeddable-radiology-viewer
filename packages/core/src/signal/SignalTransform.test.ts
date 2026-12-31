@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { dequantizeComplex, project, quantizeComplex, rescale } from "./SignalTransform";
+import {
+	dequantizeComplex,
+	project,
+	quantizeComplex,
+	rescale,
+} from "./SignalTransform.js";
 
 describe("SignalTransform.project", () => {
 	const samples = new Float32Array([3, 4, -1, 0, 0, -2]); // 3 complex samples

@@ -52,37 +52,3 @@ export function resetGlStats(): void {
 export function readGlStats(): GlUploadStats {
 	return { ...stats };
 }
-
-export function diffGlStats(before: GlUploadStats): GlUploadStats {
-	const now = readGlStats();
-	return {
-		texImage3D: now.texImage3D - before.texImage3D,
-		texSubImage3D: now.texSubImage3D - before.texSubImage3D,
-		texImage2D: now.texImage2D - before.texImage2D,
-		bytes: now.bytes - before.bytes,
-	};
-}
-
-export interface RendererInfo {
-	vendor: string;
-	renderer: string;
-	software: boolean;
-}
-
-export function rendererInfo(): RendererInfo {
-	const canvas = document.createElement("canvas");
-	const gl = canvas.getContext("webgl2");
-	if (!gl) return { vendor: "none", renderer: "no webgl2", software: true };
-	const ext = gl.getExtension("WEBGL_debug_renderer_info");
-	const vendor = ext
-		? String(gl.getParameter(ext.UNMASKED_VENDOR_WEBGL))
-		: "unknown";
-	const renderer = ext
-		? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL))
-		: "unknown";
-	return {
-		vendor,
-		renderer,
-		software: /swiftshader|llvmpipe|software|angle \(google/i.test(renderer),
-	};
-}

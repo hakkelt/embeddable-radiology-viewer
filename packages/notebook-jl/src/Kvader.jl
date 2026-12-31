@@ -21,14 +21,24 @@ order given — nothing is transposed, reduced or combined.
 """
 module Kvader
 
+using Base64: base64encode
+using CodecZlib: GzipCompressor
+using IJulia: Comm
+using IJulia.CommManager: send_comm
+using JSON3: JSON3
+using UUIDs: uuid4
+
 export view
 
 include("encode.jl")
 include("widget.jl")
 
 function _initial_state(layout, select, repr_, fps, split, links)
-    st = Dict{String,Any}("version" => 1, "layout" => layout,
-        "selection" => select === nothing ? Dict{String,Any}() : select)
+    st = Dict{String,Any}(
+        "version" => 1,
+        "layout" => layout,
+        "selection" => select === nothing ? Dict{String,Any}() : select,
+    )
     repr_ === nothing || (st["representation"] = repr_)
     st["playback"] = Dict("fps" => Int(fps), "loop" => "wrap")
     split === nothing || (st["divider"] = Int(split))
@@ -39,8 +49,7 @@ end
 _side_config(e::EncodedVolume) = Dict{String,Any}(
     "meta" => e.meta,
     "deliversComplex" => e.delivers_complex,
-    "embed" => e.base64 === nothing ? nothing :
-               Dict("encoding" => e.encoding, "base64" => e.base64),
+    "embed" => e.base64 === nothing ? nothing : Dict("encoding" => e.encoding, "base64" => e.base64),
 )
 
 """
@@ -49,7 +58,8 @@ _side_config(e::EncodedVolume) = Dict{String,Any}(
 
 Render `array` in a Jupyter notebook and return the widget.
 """
-function view(array::AbstractArray;
+function view(
+    array::AbstractArray;
     dims::AbstractVector=String[],
     spacing=(1.0, 1.0, 1.0),
     origin=nothing,
@@ -63,7 +73,8 @@ function view(array::AbstractArray;
     compare::Union{Nothing,AbstractArray}=nothing,
     split::Integer=50,
     links::Union{Nothing,Dict}=nothing,
-    embed::Union{Bool,String}="auto")
+    embed::Union{Bool,String}="auto",
+)
 
     dims = String[string(d) for d in dims]
     ndims(array) - 3 == length(dims) ||
@@ -72,24 +83,33 @@ function view(array::AbstractArray;
     mk = (; dims, spacing, origin, direction, labels, unit)
     primary = encode(array; embed=embed, mk...)
 
-    config = Dict{String,Any}(
-        "primary" => _side_config(primary),
-        "comparison" => nothing,
-        "layout" => layout,
-    )
+    config = Dict{String,Any}("primary" => _side_config(primary), "comparison" => nothing, "layout" => layout)
     sides = Dict{String,Tuple{EncodedVolume,Vector{String}}}("primary" => (primary, dims))
 
     if compare !== nothing
         cmp_dims = ndims(compare) - 3 == length(dims) ? dims : String[]
-        cmp = encode(compare; embed=embed, dims=cmp_dims, spacing=spacing,
-            origin=origin, direction=direction, labels=labels, unit=unit)
+        cmp = encode(
+            compare;
+            embed=embed,
+            dims=cmp_dims,
+            spacing=spacing,
+            origin=origin,
+            direction=direction,
+            labels=labels,
+            unit=unit,
+        )
         config["comparison"] = _side_config(cmp)
         sides["comparison"] = (cmp, cmp_dims)
     end
 
-    state = _initial_state(layout, select, repr, fps,
+    state = _initial_state(
+        layout,
+        select,
+        repr,
+        fps,
         compare === nothing ? nothing : split,
-        compare === nothing ? nothing : links)
+        compare === nothing ? nothing : links,
+    )
 
     return KvaderViewer(nothing, "", config, state, sides, _read_bundle())
 end

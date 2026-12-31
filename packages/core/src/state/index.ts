@@ -1,1 +1,1 @@
-export * from "./StateCodec";
+export * from "./StateCodec.js";

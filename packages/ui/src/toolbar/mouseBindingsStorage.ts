@@ -4,10 +4,10 @@ import {
 	type MouseToolBinding,
 } from "@kvader/core";
 import {
-	type BindableTool,
 	BINDABLE_TOOLS,
+	type BindableTool,
 	MOUSE_INPUTS,
-} from "./mouseBindingsControls";
+} from "./mouseBindingsControls.js";
 
 const STORAGE_KEY = "kvader:mouseBindings";
 
@@ -26,7 +26,7 @@ function isValidBinding(b: unknown): b is MouseToolBinding {
  * complete bijection over the 4 tools/4 inputs, the defaults are used
  * instead — a partial mapping is worse than no mapping.
  */
-export function loadMouseBindings(): MouseToolBinding[] | undefined {
+function loadMouseBindings(): MouseToolBinding[] | undefined {
 	try {
 		const raw = localStorage.getItem(STORAGE_KEY);
 		if (!raw) return undefined;

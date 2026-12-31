@@ -13,24 +13,28 @@ import {
 	type MouseToolBinding,
 	PRIMARY_TOOL_LABELS,
 	type PrimaryToolId,
-	type Representation,
 	REPRESENTATIONS,
+	type Representation,
 	type Selection,
 	type VolumeMeta,
 } from "@kvader/core";
 import { css, html, LitElement } from "lit";
 import { property } from "lit/decorators.js";
-import { planDimensions } from "./axisControls";
-import { cyclePolicy, planCompare, toggleLockPolicy } from "./compareControls";
+import { planDimensions } from "./axisControls.js";
 import {
+	cyclePolicy,
+	planCompare,
+	toggleLockPolicy,
+} from "./compareControls.js";
+import {
+	assignInput,
 	BINDABLE_TOOL_LABELS,
 	BINDABLE_TOOLS,
 	type BindableTool,
 	MOUSE_INPUT_LABELS,
-	assignInput,
 	toBindingList,
 	toInputMap,
-} from "./mouseBindingsControls";
+} from "./mouseBindingsControls.js";
 
 export interface LinkChangeDetail {
 	prop: "camera" | "voi" | { axis: string };
@@ -420,32 +424,32 @@ export class VolumeToolbar extends LitElement {
 			this.style.display = "none";
 			return html``;
 		}
-		const plan = planDimensions(this.meta);
-		const showSignal = isComplexDtype(this.meta.dtype);
-		const showCompare = !!this.comparisonMeta;
-		const showExport = this.availableTrackKinds().length > 0;
-		const showLayout = this.layouts.length > 1;
-
 		// Layout, Manipulation, Measure and Output are unconditional — they
 		// operate on any volume. The *data-driven* groups (Signal, Dimensions,
 		// Playback, Compare) are what a zero-config volume renders none of: no
 		// empty pill, no disabled controls. That distinction is the zero-config
 		// guarantee, and it is asserted by the e2e suite.
 		this.style.display = "";
+		const { selectors, player } = planDimensions(this.meta);
+		const group = (
+			name: ToolbarGroupName,
+			applies: boolean,
+			draw: () => unknown,
+		): unknown => (applies && this.allow(name) ? draw() : "");
 
 		return html`
-      ${showLayout && this.allow("layout") ? this.renderLayoutGroup() : ""}
-      ${this.allow("bindings") ? this.renderBindingsGroup() : ""}
-      ${this.allow("manipulation") ? this.renderManipulationGroup() : ""}
-      ${this.allow("measure") ? this.renderMeasureGroup() : ""}
-      ${showSignal && this.allow("signal") ? this.renderSignalGroup() : ""}
-      ${this.layout === "single" && this.sliceCount > 1 && this.allow("dimensions") ? this.renderSliceGroup() : ""}
-      ${plan.selectors.length > 0 && this.allow("dimensions") ? this.renderDimensionsGroup(plan.selectors) : ""}
-      ${plan.player && this.allow("playback") ? this.renderPlaybackGroup(plan.player) : ""}
-      ${showCompare && this.allow("compare") ? this.renderCompareGroup() : ""}
-      ${this.has3d && this.allow("3d") ? this.render3dGroup() : ""}
-      ${this.allow("output") ? this.renderOutputGroup(showExport) : ""}
-      ${this.extra.length > 0 && this.allow("extra") ? this.renderExtraGroup() : ""}
+      ${group("layout", this.layouts.length > 1, () => this.renderLayoutGroup())}
+      ${group("bindings", true, () => this.renderBindingsGroup())}
+      ${group("manipulation", true, () => this.renderManipulationGroup())}
+      ${group("measure", true, () => this.renderMeasureGroup())}
+      ${group("signal", isComplexDtype(this.meta.dtype), () => this.renderSignalGroup())}
+      ${group("dimensions", this.layout === "single" && this.sliceCount > 1, () => this.renderSliceGroup())}
+      ${group("dimensions", selectors.length > 0, () => this.renderDimensionsGroup(selectors))}
+      ${player ? group("playback", true, () => this.renderPlaybackGroup(player)) : ""}
+      ${group("compare", !!this.comparisonMeta, () => this.renderCompareGroup())}
+      ${group("3d", this.has3d, () => this.render3dGroup())}
+      ${group("output", true, () => this.renderOutputGroup(this.availableTrackKinds().length > 0))}
+      ${group("extra", this.extra.length > 0, () => this.renderExtraGroup())}
     `;
 	}
 
@@ -851,7 +855,10 @@ export class VolumeToolbar extends LitElement {
                   @change=${(e: Event) => {
 										this.exportRangeStart = Math.max(
 											bounds[0],
-											Math.min(bounds[1], Number((e.target as HTMLInputElement).value)),
+											Math.min(
+												bounds[1],
+												Number((e.target as HTMLInputElement).value),
+											),
 										);
 									}}
                 />
@@ -867,7 +874,10 @@ export class VolumeToolbar extends LitElement {
                   @change=${(e: Event) => {
 										this.exportRangeEnd = Math.max(
 											bounds[0],
-											Math.min(bounds[1], Number((e.target as HTMLInputElement).value)),
+											Math.min(
+												bounds[1],
+												Number((e.target as HTMLInputElement).value),
+											),
 										);
 									}}
                 />
@@ -904,11 +914,26 @@ export class VolumeToolbar extends LitElement {
     `;
 	}
 
+	private renderLockButton(prop: "camera" | "voi", what: string) {
+		const policy = this.links?.[prop] ?? "offset";
+		const free = policy === "free";
+		return this.renderPolicyButton({
+			label: prop,
+			policy,
+			glyph: free ? "🔓" : "🔒",
+			title: `${what} — ${free ? "unlocked" : "locked"}`,
+			clearTarget: prop,
+			onClick: () =>
+				this.emit<LinkChangeDetail>("kvader-link-change", {
+					prop,
+					policy: toggleLockPolicy(policy),
+				}),
+		});
+	}
+
 	private renderCompareGroup() {
 		if (!this.meta || !this.comparisonMeta) return "";
 		const links = this.links;
-		const cameraP = links?.camera ?? "offset";
-		const voiP = links?.voi ?? "offset";
 		const plan =
 			this.compareActive && links
 				? planCompare(this.meta, this.comparisonMeta, links)
@@ -920,37 +945,15 @@ export class VolumeToolbar extends LitElement {
           aria-pressed=${this.compareActive}
           title="Comparison split"
           @click=${() =>
-					this.emit<boolean>("kvader-compare-toggle", !this.compareActive)}
+						this.emit<boolean>("kvader-compare-toggle", !this.compareActive)}
         >
           ${this.compareActive ? "Compare ✕" : "Compare"}
         </button>
         ${
 					this.compareActive
 						? html`
-              ${this.renderPolicyButton({
-								label: "camera",
-								policy: cameraP,
-								glyph: cameraP === "free" ? "🔓" : "🔒",
-								title: `Camera: pan, zoom and slice position — ${cameraP === "free" ? "unlocked" : "locked"}`,
-								clearTarget: "camera",
-								onClick: () =>
-									this.emit<LinkChangeDetail>("kvader-link-change", {
-										prop: "camera",
-										policy: toggleLockPolicy(cameraP),
-									}),
-							})}
-              ${this.renderPolicyButton({
-								label: "voi",
-								policy: voiP,
-								glyph: voiP === "free" ? "🔓" : "🔒",
-								title: `VOI: window and level (brightness/contrast) — ${voiP === "free" ? "unlocked" : "locked"}`,
-								clearTarget: "voi",
-								onClick: () =>
-									this.emit<LinkChangeDetail>("kvader-link-change", {
-										prop: "voi",
-										policy: toggleLockPolicy(voiP),
-									}),
-							})}
+              ${this.renderLockButton("camera", "Camera: pan, zoom and slice position")}
+              ${this.renderLockButton("voi", "VOI: window and level (brightness/contrast)")}
               ${plan.axes.map((axis) =>
 								this.renderPolicyButton({
 									label: axis.name,
