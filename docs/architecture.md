@@ -58,6 +58,8 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
 - Setting a volume resets the camera, and a colormap outlives the volume it was set for. `Block` restores the
   first and sets the second every time.
 - Orbiting a 3D viewport, or linking two, uploads no textures. The cost of a 3D split is rasterization alone.
+- vtk.js reaches Node's `events` through `xmlbuilder2` without declaring it. `@kvader/core` depends on the npm
+  package of that name; without it a Vite app fails while loading, before anything is drawn.
 
 ## Notebook constraints
 

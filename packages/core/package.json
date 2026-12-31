@@ -20,7 +20,8 @@
   },
   "dependencies": {
     "@cornerstonejs/core": "catalog:",
-    "@cornerstonejs/tools": "catalog:"
+    "@cornerstonejs/tools": "catalog:",
+    "events": "^3.3.0"
   },
   "devDependencies": {
     "typescript": "catalog:",
