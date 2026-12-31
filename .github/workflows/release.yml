@@ -1,0 +1,90 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: node scripts/check-versions.mjs "$GITHUB_REF_NAME"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build && pnpm --filter @kvader/ui build:widget
+      - run: |
+          for name in core ui react vue; do
+            (cd "packages/$name" && pnpm pack --pack-destination "$GITHUB_WORKSPACE/npm")
+          done
+          python -m pip install build
+          KVADER_SKIP_JS_BUILD=1 python -m build --outdir pypi packages/notebook-py
+      - uses: actions/upload-artifact@v7
+        with: { name: npm, path: npm, if-no-files-found: error }
+      - uses: actions/upload-artifact@v7
+        with: { name: pypi, path: pypi, if-no-files-found: error }
+
+  npm:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write # provenance, and trusted publishing once it is set up
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: npm, path: npm }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # Dependencies first. A version that is already there is skipped, so a
+      # release that failed halfway can be run again.
+      - run: |
+          for name in core ui react vue; do
+            version="${GITHUB_REF_NAME#v}"
+            if npm view "@kvader/$name@$version" version 2>/dev/null | grep -q .; then continue; fi
+            npm publish "./npm/kvader-$name-$version.tgz" --access public --provenance
+          done
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # trusted publishing: no token is stored
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: pypi, path: dist }
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+
+  github:
+    needs: [npm, pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          awk -v v="## ${GITHUB_REF_NAME#v}" 'index($0, "## ") == 1 { on = index($0, v) == 1; next } on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
