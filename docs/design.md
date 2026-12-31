@@ -50,6 +50,7 @@ A feature that serves none of these needs a strong reason to be here.
 | Comparison | Two volumes, split by a divider in each viewport. Camera and window can be locked together. |
 | Transports | Inline, HTTP and live kernel behind one `VolumeSource` interface. Only inline survives export. |
 | Notebook embedding | Inline below 10 MB encoded. Above that it stays in the kernel, with a warning. A preview is a coarse copy that a live kernel replaces with the full volume. |
+| Precision of inlined data | Real samples are packed to uint16 where the rounding cannot be seen, which about halves an export. `exact=True` turns it off. Complex samples are not packed. |
 | Orientation | Slices are labelled L/R, A/P, S/I only when the volume has a direction matrix. A guessed label is worse than none. |
 | Phase | Drawn with a cyclic colormap, because -π and π are the same phase. Everything else is grey. |
 | Annotations | Readable and writable by the host page, never stored. |
@@ -70,7 +71,6 @@ Must be done first:
 Next:
 
 - The Julia package, once a live IJulia session has been tested. The code exists.
-- uint16 quantization of inlined data, which halves the size of real-valued exports.
 - Wrappers that can be imported during server-side rendering.
 
 Later, if someone asks:

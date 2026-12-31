@@ -58,16 +58,17 @@ class EncodedVolume:
     base64: str | None
     delivers_complex: bool
     raw: np.ndarray  # kept for the kernel-mode slab server
-    # Set for a preview: `meta` and `base64` describe a downsampled copy of `raw`,
-    # and these are the arguments that describe `raw` itself.
-    preview_of: dict | None = None
+    preview: bool = False  # `meta` and `base64` are a downsampled copy of `raw`
+    # Set when `meta` does not describe `raw` (a preview, or packed to uint16):
+    # the arguments that do.
+    raw_meta_args: dict | None = None
 
     @cached_property
-    def full_meta(self) -> dict:
-        """Metadata of `raw`. Built on demand: it walks the whole array."""
-        if self.preview_of is None:
+    def raw_meta(self) -> dict:
+        """Metadata of `raw`, which is what the slab server sends. Built on demand: it walks the whole array."""
+        if self.raw_meta_args is None:
             return self.meta
-        return build_meta(self.raw, **self.preview_of)[0]
+        return build_meta(self.raw, **self.raw_meta_args)[0]
 
 
 def _spatial_and_extra(shape: tuple[int, ...], dims: list[str] | None):
@@ -109,6 +110,46 @@ def _value_ranges(arr: np.ndarray, is_complex: bool) -> dict:
     if hi <= lo:
         hi = lo + 1.0
     return {"magnitude": {"lower": lo, "upper": hi}}
+
+
+# The narrowest tenth of the samples must span this many steps to be packed.
+_MIN_STEPS = 32
+
+
+def pack_uint16(arr: np.ndarray) -> tuple[np.ndarray, float, float] | None:
+    """`(packed, slope, intercept)` for a real array, or None to leave it as it is.
+
+    Whole numbers are packed only when that is exact: they may be labels. Other
+    values are rounded to 1/65534 of the full range, and only if that is fine
+    enough for the values that are there. One hot pixel can stretch the range
+    until everything else falls on a handful of steps, and it would show.
+    """
+    if arr.dtype.kind not in "iuf" or arr.dtype.itemsize < 4 or arr.size == 0:
+        return None
+    lo, hi = float(arr.min()), float(arr.max())
+    if not (np.isfinite(lo) and np.isfinite(hi)):
+        return None
+
+    if arr.dtype.kind != "f" or np.array_equal(arr, np.rint(arr)):
+        if hi - lo > 65535 or max(abs(lo), abs(hi)) > 2**53:
+            return None
+        return (arr - arr.min()).astype(np.uint16), 1.0, lo
+
+    step = (hi - lo) / 65534
+    if not np.isfinite(step) or step <= 0:
+        return None
+    # An even sample is enough to see how the values are spread. Background is
+    # left out: a constant loses nothing.
+    values = arr.ravel(order="K")[:: max(1, arr.size // 1_000_000)].astype(np.float64)
+    values = values[(values != 0) & (values != lo)]
+    if values.size < 100:
+        return None
+    if np.diff(np.quantile(values, np.linspace(0, 1, 11))).min() < _MIN_STEPS * step:
+        return None
+    # The origin is a whole number of steps from zero, so zero stays exactly zero.
+    first = np.floor(lo / step)
+    packed = np.rint(arr.astype(np.float64) / step - first)
+    return np.clip(packed, 0, 65535).astype(np.uint16), step, float(first * step)
 
 
 def build_meta(
@@ -166,9 +207,14 @@ def encode(
     arr: np.ndarray,
     *,
     embed: bool | str = "auto",
+    exact: bool = False,
     **meta_kwargs,
 ) -> EncodedVolume:
-    """Encode `arr` for the widget. `embed` is 'auto' | True | False | 'preview'."""
+    """Encode `arr` for the widget. `embed` is 'auto' | True | False | 'preview'.
+
+    Inlined samples are packed to uint16 where `pack_uint16` allows it, unless
+    `exact` is set. The kernel always serves the array itself.
+    """
     delivers_complex = bool(np.iscomplexobj(arr))
     if delivers_complex:
         stem = "complex64"
@@ -180,7 +226,7 @@ def encode(
     if embed == "preview":
         # Downsample every spatial axis by 2 for the inline copy.
         # The meta is built from the downsampled array only; a live kernel builds
-        # the full one when the frontend asks for it (`full_meta`).
+        # the full one when the frontend asks for it (`raw_meta`).
         sl = tuple(slice(None, None, 2) for _ in range(3)) + tuple(
             slice(None) for _ in range(arr.ndim - 3)
         )
@@ -190,7 +236,9 @@ def encode(
         prev_meta, is_complex, prev_wire = build_meta(
             small, **{**meta_kwargs, "spacing": spacing}
         )
-        raw_bytes = _flatten(small, is_complex, prev_wire)
+        raw_bytes, prev_meta, stem, _ = _inline_bytes(
+            small, prev_meta, stem, prev_wire, exact
+        )
         blob = gzip.compress(raw_bytes, 5)
         return EncodedVolume(
             meta=prev_meta,
@@ -198,7 +246,8 @@ def encode(
             base64=base64.b64encode(blob).decode("ascii"),
             delivers_complex=delivers_complex,
             raw=arr,
-            preview_of=meta_kwargs,
+            preview=True,
+            raw_meta_args=meta_kwargs,
         )
 
     meta, is_complex, wire_dtype = build_meta(arr, **meta_kwargs)
@@ -215,7 +264,7 @@ def encode(
         _warn_not_embedded(_wire_nbytes(arr, is_complex, wire_dtype), "uncompressed")
         return EncodedVolume(meta, None, None, delivers_complex, arr)
 
-    raw_bytes = _flatten(arr, is_complex, wire_dtype)
+    raw_bytes, inline_meta, stem, packed = _inline_bytes(arr, meta, stem, wire_dtype, exact)
     blob = gzip.compress(raw_bytes, 5)
     encoded_len = len(blob)
 
@@ -232,12 +281,26 @@ def encode(
         )
 
     return EncodedVolume(
-        meta=meta,
+        meta=inline_meta,
         encoding=f"gzip-{stem}",
         base64=base64.b64encode(blob).decode("ascii"),
         delivers_complex=delivers_complex,
         raw=arr,
+        raw_meta_args=meta_kwargs if packed else None,
     )
+
+
+def _inline_bytes(
+    arr: np.ndarray, meta: dict, stem: str, wire_dtype, exact: bool
+) -> tuple[bytes, dict, str, bool]:
+    """Samples to inline, the metadata and encoding that go with them, and whether they were packed."""
+    is_complex = np.iscomplexobj(arr)
+    packed = None if exact or is_complex else pack_uint16(arr)
+    if packed is None:
+        return _flatten(arr, is_complex, wire_dtype), meta, stem, False
+    samples, slope, intercept = packed
+    meta = {**meta, "dtype": "uint16", "slope": slope, "intercept": intercept}
+    return _flatten(samples, False, np.uint16), meta, "uint16", True
 
 
 def _warn_not_embedded(nbytes: int, kind: str) -> None:

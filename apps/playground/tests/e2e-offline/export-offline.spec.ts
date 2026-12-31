@@ -34,6 +34,7 @@ const BUNDLE = path.join(NOTEBOOK_PKG, "src/kvader/static/widget.js");
 const ONE = path.join(OUT_DIR, "one-viewer.html");
 const TWO = path.join(OUT_DIR, "two-viewers.html");
 const COMPLEX = path.join(OUT_DIR, "complex-viewer.html");
+const FLOAT = path.join(OUT_DIR, "float-viewer.html");
 const SAVED = path.join(OUT_DIR, "saved-view.html");
 
 test.beforeAll(async () => {
@@ -42,7 +43,7 @@ test.beforeAll(async () => {
 		"needs packages/notebook-py/.venv and the widget bundle " +
 			"(pnpm --filter @kvader/ui build:widget)",
 	);
-	if ([ONE, TWO, COMPLEX, SAVED].every((p) => existsSync(p))) return;
+	if ([ONE, TWO, COMPLEX, FLOAT, SAVED].every((p) => existsSync(p))) return;
 	execFileSync(PYTHON, ["scripts/export_notebook.py", OUT_DIR], {
 		cwd: NOTEBOOK_PKG,
 		timeout: 600_000,
@@ -296,6 +297,40 @@ test("a representation switch works offline on an embedded complex volume", asyn
 	// Round-trips: back to magnitude restores the first picture.
 	await select.selectOption("magnitude");
 	await expect.poll(hash).toBe(before);
+});
+
+test("fractional values packed to uint16 are shown as themselves", async ({
+	page,
+}) => {
+	await open(page, FLOAT, { offline: true });
+	await waitPainted(page);
+	const { dtype, voi, row } = await page.evaluate(() => {
+		const host = document.querySelector("kvader-viewer");
+		// biome-ignore lint/suspicious/noExplicitAny: element reach-in
+		const viewer = host as any;
+		const canvas = host?.shadowRoot?.querySelector(
+			"canvas",
+		) as HTMLCanvasElement;
+		const y = Math.floor(canvas.height / 2);
+		const d = canvas
+			.getContext("2d")
+			?.getImageData(0, y, canvas.width, 1).data as Uint8ClampedArray;
+		return {
+			dtype: viewer.currentController.meta.dtype,
+			voi: viewer.block.getPrimaryVoi(),
+			row: Array.from({ length: canvas.width }, (_, x) => d[4 * x]),
+		};
+	});
+	expect(dtype).toBe("uint16");
+	expect(voi.lower).toBeCloseTo(-2, 5);
+	expect(voi.upper).toBeCloseTo(2, 5);
+	// The volume is a ramp from -2 to 2 along x, so the row is the grey ramp:
+	// all 24 values, evenly spaced from black to white.
+	const greys = [...new Set(row)].sort((a, b) => a - b);
+	expect(greys).toHaveLength(24);
+	greys.forEach((grey, i) => {
+		expect(Math.abs(grey - (255 * i) / 23)).toBeLessThan(3);
+	});
 });
 
 test("the exported page opens on the author's saved view", async ({ page }) => {

@@ -30,7 +30,7 @@ def test_extra_axis_declared_order_is_slowest():
     arr = np.arange(x * y * z * s0 * s1, dtype=np.float32).reshape(
         (x, y, z, s0, s1), order="F"
     )
-    enc = encode(arr, dims=["echo", "channel"])
+    enc = encode(arr, dims=["echo", "channel"], exact=True)
     assert [d["name"] for d in enc.meta["extra"]] == ["echo", "channel"]
     got = np.frombuffer(gzip.decompress(base64.b64decode(enc.base64)), dtype=np.float32)
     assert np.array_equal(got, np.arange(arr.size))
@@ -108,3 +108,102 @@ def test_preview_downsamples_spatial_axes():
     assert enc.meta["dims"] == [4, 4, 4]
     assert list(enc.meta["spacing"]) == [2.0, 2.0, 6.0]  # same physical size
     assert enc.base64 is not None
+
+
+def _unpack(enc):
+    raw = np.frombuffer(gzip.decompress(base64.b64decode(enc.base64)), dtype=np.uint16)
+    return raw * enc.meta["slope"] + enc.meta["intercept"]
+
+
+def _map(shape=(24, 24, 12)):
+    rng = np.random.default_rng(0)
+    arr = 80 + 10 * rng.standard_normal(shape)
+    arr[:4] = 0  # background
+    return arr
+
+
+def test_fractional_values_are_packed_within_half_a_step():
+    arr = _map()
+    enc = encode(arr, dims=[])
+    assert enc.encoding == "gzip-uint16" and enc.meta["dtype"] == "uint16"
+    flat = arr.ravel(order="F")
+    back = _unpack(enc)
+    assert np.abs(back - flat).max() <= enc.meta["slope"] * 0.501
+    assert np.all(back[flat == 0] == 0)
+    assert enc.meta["valueRanges"]["magnitude"]["upper"] == arr.max()
+    assert len(enc.base64) < 0.7 * len(encode(arr, dims=[], exact=True).base64)
+
+
+def test_zero_stays_zero_when_the_range_spans_it():
+    arr = _map() - 80
+    arr[:4] = 0
+    enc = encode(arr, dims=[])
+    assert enc.encoding == "gzip-uint16"
+    assert np.all(_unpack(enc)[arr.ravel(order="F") == 0] == 0)
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.int64, np.float32, np.float64])
+def test_whole_numbers_are_packed_exactly(dtype):
+    arr = np.arange(-1000, -1000 + 4 * 4 * 4 * 7, 7).reshape((4, 4, 4)).astype(dtype)
+    enc = encode(arr, dims=[])
+    assert enc.encoding == "gzip-uint16"
+    assert np.array_equal(_unpack(enc), arr.ravel(order="F"))
+
+
+def test_int32_extremes_do_not_wrap():
+    arr = np.full((4, 4, 4), np.iinfo(np.int32).min, dtype=np.int32)
+    arr[0, 0, 0] += 5
+    assert np.array_equal(_unpack(encode(arr, dims=[])), arr.ravel(order="F"))
+
+
+def _hot_pixel():
+    arr = _map()
+    arr[10, 10, 5] = 1e6
+    return arr
+
+
+def _two_scales():
+    arr = _map()
+    arr[12:] *= 1e6
+    return arr
+
+
+def _with_nan():
+    arr = _map()
+    arr[0, 0, 0] = np.nan
+    return arr
+
+
+@pytest.mark.parametrize(
+    "arr",
+    [
+        _hot_pixel(),
+        _two_scales(),
+        _with_nan(),
+        np.arange(64, dtype=np.int32).reshape((4, 4, 4)) * 5000,  # labels: exact or not at all
+        _map().astype(np.complex64),
+        np.full((4, 4, 4), 0.5),
+    ],
+    ids=["hot pixel", "two scales", "nan", "wide integers", "complex", "constant"],
+)
+def test_data_that_would_suffer_is_not_packed(arr):
+    enc = encode(arr, dims=[])
+    assert "uint16" not in enc.encoding and "slope" not in enc.meta
+
+
+def test_exact_turns_packing_off():
+    assert encode(_map(), dims=[], exact=True).encoding == "gzip-float32"
+
+
+def test_the_kernel_describes_and_serves_the_array_itself():
+    arr = _map().astype(np.float32)
+    enc = encode(arr, dims=[])
+    assert enc.raw_meta["dtype"] == "float32" and "slope" not in enc.raw_meta
+    got = np.frombuffer(slab_bytes(enc.raw, sel={}, dims=[]), dtype=np.float32)
+    assert np.array_equal(got, arr.ravel(order="F"))
+
+
+def test_a_packed_preview_is_still_marked_as_one():
+    enc = encode(_map(), dims=[], embed="preview")
+    assert enc.preview and enc.encoding == "gzip-uint16"
+    assert enc.raw_meta["dims"] == [24, 24, 12] and enc.raw_meta["dtype"] == "float32"

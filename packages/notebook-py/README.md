@@ -36,6 +36,13 @@ lie in the patient and labelled L/R, A/P and S/I; without it there are no labels
 | `False`     | kernel-only — slabs fetched lazily while the kernel is alive |
 | `"preview"` | inline a 2×-downsampled volume; a live kernel replaces it with the full one, an export keeps the preview |
 
+Inlined `float32`, `float64`, `int32` and `int64` samples are packed to `uint16`,
+which roughly halves noisy data. Whole numbers are packed only when nothing is lost.
+Other values are rounded to 1/65534 of the volume's range, so a probe can differ
+from the array in the fifth digit of that range. A volume where that would be too
+coarse (one very bright pixel, for example) or that holds NaN is left as it is.
+Pass `exact=True` to never round. The kernel always serves the array itself.
+
 Inlined data rides in the notebook JSON, so an `nbconvert`-ed HTML stays
 interactive with the kernel dead. Complex multi-coil data embeds the raw
 complex samples (16× the real-`uint16` size), so representation switching and

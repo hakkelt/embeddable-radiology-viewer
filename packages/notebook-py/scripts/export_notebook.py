@@ -128,6 +128,18 @@ def _complex_cell() -> str:
     )
 
 
+def _float_cell() -> str:
+    """Fractional values from -2 to 2 along x, which are inlined as uint16."""
+    return textwrap.dedent(
+        """
+        import numpy as np
+        from kvader import view
+        ramp = np.linspace(-2, 2, 24)[:, None, None]
+        view(np.broadcast_to(ramp, (24, 24, 24)), layout="single", embed=True)
+        """
+    )
+
+
 def _saved_view_cell() -> str:
     """`view(...)` writes a serialized ViewerState into the export, so the
     page opens on the author's layout / divider / playback rate, not the
@@ -169,6 +181,7 @@ def main() -> int:
     _export([_cell(0.0)], out_dir / "one-viewer.html")
     _export([_cell(0.0), _cell(0.45)], out_dir / "two-viewers.html")
     _export([_complex_cell()], out_dir / "complex-viewer.html")
+    _export([_float_cell()], out_dir / "float-viewer.html")
     _export([_saved_view_cell()], out_dir / "saved-view.html")
     return 0
 
