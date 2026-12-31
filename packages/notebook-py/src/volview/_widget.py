@@ -1,8 +1,8 @@
 """`volview.view(...)` and the anywidget it returns.
 
 The frontend bundle (`static/widget.js`) is the single-file ESM built from
-`packages/ui` — see that package's `vite.widget.config.ts` and the
-`anywidget-bundle` spike for why it must be one file.
+`packages/ui` — see that package's `vite.widget.config.ts` for why
+it must be one file.
 """
 
 from __future__ import annotations

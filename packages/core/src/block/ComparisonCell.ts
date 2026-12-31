@@ -31,7 +31,7 @@ export interface ComparisonCellOptions {
  *
  * Both viewport elements fill the whole cell; the split is done with
  * `clip-path`, never by resizing, so dragging the divider issues **zero**
- * cornerstone resizes or texture uploads (the `dual-3d` spike's finding).
+ * cornerstone resizes or texture uploads.
  * Replaces `image-view`'s `ComparisonSlider`, which resized the panes and
  * split the entire container rather than each viewport.
  *

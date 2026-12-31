@@ -42,7 +42,7 @@ The packages are not published yet, and their `volview` names are provisional.
 | `packages/notebook-py` | Python/Jupyter binding (anywidget) |
 | `packages/notebook-jl` | Julia/IJulia binding |
 | `packages/server` | Reference HTTP backend (FastAPI) |
-| `apps/playground` | [Examples](apps/playground/examples/README.md), browser tests, cornerstone experiments |
+| `apps/playground` | [Examples](apps/playground/examples/README.md), browser tests |
 
 [docs/architecture.md](docs/architecture.md) covers how it fits together, the constraints behind it, and the
 known gaps. [docs/SPEC.html](docs/SPEC.html) is the original design document.

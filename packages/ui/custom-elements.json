@@ -103,7 +103,7 @@
       "declarations": [
         {
           "kind": "class",
-          "description": "`<volume-viewer>` — the implementation, not a wrapper. The React/Vue/Angular\npackages (phase 4) generate or hand-write thin adapters around this\nelement; nothing about them is duplicated here.\n\nRenders inside an open shadow root (the `shadow-dom` spike found trusted\nmouse interaction works unchanged there). Two instances on one page never\ncollide: each owns its own `Block`, which owns its own cornerstone\n`RenderingEngine` — the fix for structural change 1.\n\nPhase 2 adds comparison: `setComparisonSource` brings up a second volume in\na divider split, with per-property link policies driven from the toolbar.",
+          "description": "`<volume-viewer>` — the implementation, not a wrapper. The React/Vue/Angular\npackages (phase 4) generate or hand-write thin adapters around this\nelement; nothing about them is duplicated here.\n\nRenders inside an open shadow root (cornerstone's mouse\ninteraction works unchanged there). Two instances on one page never\ncollide: each owns its own `Block`, which owns its own cornerstone\n`RenderingEngine` — the fix for structural change 1.\n\nPhase 2 adds comparison: `setComparisonSource` brings up a second volume in\na divider split, with per-property link policies driven from the toolbar.",
           "name": "VolumeViewerElement",
           "members": [
             {

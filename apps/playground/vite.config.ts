@@ -3,8 +3,6 @@ import react from "@vitejs/plugin-react";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
-const spike = (name: string) =>
-	resolve(__dirname, "spikes", name, "index.html");
 const example = (name: string) =>
 	resolve(__dirname, "examples", name, "index.html");
 
@@ -34,12 +32,6 @@ export default defineConfig({
 		rollupOptions: {
 			input: {
 				hub: resolve(__dirname, "index.html"),
-				shadowDom: spike("shadow-dom"),
-				dual3d: spike("dual-3d"),
-				fourD: spike("4d-timepoint"),
-				projection: spike("projection-cost"),
-				lazy: spike("lazy-priority"),
-				anywidget: spike("anywidget-bundle"),
 				fixture: example("fixture"),
 				basics: example("basics"),
 				signalNdim: example("signal-ndim"),

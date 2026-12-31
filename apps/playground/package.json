@@ -7,9 +7,6 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 4173 --strictPort",
-    "spikes": "node scripts/run-spikes.mjs",
-    "spikes:widget": "vite build -c vite.widget.config.ts",
-    "spikes:notebook": "pnpm spikes:widget && node scripts/run-notebook-spike.mjs",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test"
   },

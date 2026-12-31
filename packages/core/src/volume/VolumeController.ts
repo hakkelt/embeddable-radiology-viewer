@@ -86,7 +86,7 @@ let controllerSeq = 0;
  *   place — the caller re-sets it on the viewport.
  * - `extra.length > 0`: a single `StreamingDynamicImageVolume` whose
  *   `dimensionGroupNumber` (1-based) walks every extra-dim combination,
- *   flattened per model/group.ts. Per the `4d-timepoint` spike there is no
+ *   flattened per model/group.ts. There is no
  *   `createLocalVolume` equivalent for 4D — the source must expose itself as
  *   a registered cornerstone image loader over synthetic per-slice imageIds.
  *   A representation switch rebuilds the dynamic volume (its imageId list is
@@ -510,7 +510,7 @@ export class VolumeController {
 	}
 
 	/**
-	 * Advances `dimensionGroupNumber` in place — per the phase-0 spike, this
+	 * Advances `dimensionGroupNumber` in place — this
 	 * issues zero new requests when the group is already resident. A volume with
 	 * no extra dims has exactly one selection (`{}`), so this is a no-op there
 	 * rather than an error: callers should not have to branch on `isDynamic`.

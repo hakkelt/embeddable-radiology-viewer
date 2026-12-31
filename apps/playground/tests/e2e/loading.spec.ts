@@ -60,7 +60,7 @@ test("a fast scrub abandons prefetches but never the displayed slab", async ({
 test("moving within a loaded volume issues no new requests", async ({
 	page,
 }) => {
-	// The `lazy-priority` spike's finding: changing the *slice* reuses the
+	// Changing the *slice* reuses the
 	// loader; only a new selection costs traffic.
 	const viewer = await ViewerHandle.open(page, {
 		volume: "ct",

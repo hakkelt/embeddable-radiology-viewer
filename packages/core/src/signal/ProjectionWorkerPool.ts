@@ -3,8 +3,8 @@ import { project } from "./SignalTransform";
 
 /**
  * The worker body, inlined as a string rather than referenced with
- * `new URL('./worker.ts', import.meta.url)`. The `anywidget-bundle` spike
- * found that inside a notebook host `import.meta.url` is a `blob:` URL and
+ * `new URL('./worker.ts', import.meta.url)`. Inside a
+ * notebook host `import.meta.url` is a `blob:` URL and
  * anything resolved relative to it — including a module worker — throws.
  * A worker built from `Blob`/data URLs has no such dependency, so this is
  * the one shape that works in every host (page, Angular, notebook).
@@ -59,7 +59,7 @@ interface ProjectResponse {
 
 /**
  * Below this many complex samples, project() on the main thread is cheaper
- * than the worker round trip (the projection-cost spike measured ~10ms
+ * than the worker round trip (measured at ~10ms
  * transfer overhead at 128^3, dominated by the copy the caller must make
  * when it cannot give up ownership of the samples).
  */

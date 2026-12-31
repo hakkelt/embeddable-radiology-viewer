@@ -4,7 +4,7 @@ import { ViewerHandle } from "../support/viewer";
 
 /**
  * Risk 1 — the element lives in an open shadow root inside somebody else's
- * page. The spike proved cornerstone works there; these keep it working when
+ * page. Cornerstone works there; these keep it working when
  * the host's CSS, scroll position and transforms are all against us.
  */
 test.describe.configure({ mode: "serial" });
