@@ -1,0 +1,71 @@
+# Architecture
+
+How the viewer is built today, and the constraints that are not obvious from the code. The original design
+rationale is in [SPEC.html](SPEC.html); where the two disagree, this file describes the code.
+
+## Shape
+
+```
+VolumeSource ──> VolumeController ──> Block (≤ 4 cells) ──> cornerstone viewports
+ inline/http/     cache, prefetch,      each cell: primary + comparison viewport,
+ kernel           complex projection    clipped by a divider
+                        ▲
+        <volume-viewer> (packages/ui): toolbar, links, playback, export, state
+```
+
+- **`packages/core`** is headless: cornerstone, state and timing, no chrome.
+- **`packages/ui`** is the implementation users embed. React, Vue and Angular are thin wrappers over the
+  element; what a prop *does* lives once, in `applyViewerProps`.
+- **`VolumeSource`** is the only thing that knows where data comes from. Nothing above it may depend on the
+  transport.
+- Cornerstone's `init()` is process-global; every viewer owns its own `RenderingEngine`. Several viewers on
+  one page is a supported case, and the normal one in a notebook.
+
+## Data rules
+
+- Three spatial axes, then any number of **named** extra axes. `time` (case-insensitive) is reserved and arms
+  the player; if two axes claim it, the first wins.
+- Buffer order is `x` fastest, then `y`, `z`, then the extra axes as declared. Complex samples are interleaved
+  `[re, im]`. Python, Julia, the server and the browser all share this rule, and each has a stride test.
+- The viewer displays, it does not derive: no sum, mean, RSS or MIP across an axis. Complex representation
+  (magnitude, phase, …) is a per-sample display transform and is allowed.
+- The complex projection exists in TypeScript, Python (twice: notebook and server) and Julia. Change all of
+  them together.
+- An unknown axis name or out-of-range index is an error, never a silent index 0.
+
+## Cornerstone constraints
+
+Measured on cornerstone 4.20.
+
+- A 4D volume is a `StreamingDynamicImageVolume` advanced by `dimensionGroupNumber`, which is **1-based**. It
+  cannot be created from a local array: it needs per-slice `imageId`s and a registered image loader.
+- Advancing it re-uploads the whole texture. It is used because it holds one volume in texture memory rather
+  than one per position, not because it is faster.
+- A locally created volume renders black until `volume.invalidate()` is called.
+- Request priority only orders requests of the same `RequestType`, and the pool starts draining on the first
+  `addRequest`. So the displayed slab must be enqueued first, on the same type as everything else.
+- `filterRequests` cancels queued requests, not running ones; those need the source's `AbortSignal`. An aborted
+  request must settle rather than reject, or it surfaces as an unhandled rejection.
+- Cornerstone's own load order for dynamic volumes puts the displayed group last, so it is bypassed.
+- Orbiting a 3D viewport, or linking two, uploads no textures. The cost of a 3D split is rasterization alone.
+
+## Notebook constraints
+
+- anywidget serves the module from a `blob:` URL, so nothing relative to `import.meta.url` resolves. The widget
+  bundle must be one file with its workers inlined; the build fails if a second file is emitted.
+- Projection runs in a worker for large volumes (phase takes about 1.1 s on a 256³ complex volume on the main
+  thread), so that worker must stay inlinable.
+- nbconvert's HTML normally loads its widget manager from CDNs. `scripts/export_notebook.py` vendors those
+  files so the export opens with no network.
+
+## Known gaps
+
+- `setSource` has no ordering guard: when two calls overlap, the slower one wins, not the later one.
+- `embed="preview"` shows only the downsampled copy. It does not stream full resolution, and it keeps the
+  original spacing, so the volume appears at half size.
+- `embed="auto"` falls back to kernel-only above 10 MB without a warning, so the export silently loses the data.
+- `slope`/`intercept` are ignored for volumes without extra axes.
+- There are no patient-orientation labels, and phase has no cyclic colormap.
+- The Angular package ships JIT output only; AOT consumers cannot use it as published.
+- The wrappers import the element at module load, so they are not safe to server-render.
+- VS Code notebooks and a live IJulia session have not been tested.

@@ -4,7 +4,7 @@ import { defineConfig, devices } from "@playwright/test";
 /**
  * End-to-end checks for behaviour the unit suites cannot reach — anything that
  * needs a real WebGL context, `requestAnimationFrame`, and a live cornerstone
- * render loop. The plan is docs/TEST_PLAN_E2E.md; §1.2 defines these projects.
+ * render loop.
  *
  * Runs the playground's own Vite dev server on a dedicated port so it never
  * collides with a hand-started `pnpm dev` on 5180.

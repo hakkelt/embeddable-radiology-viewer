@@ -11,45 +11,59 @@ from a live notebook kernel.
 - The viewer **displays** data. It does not derive it — no reduction, combination or projection across an
   axis.
 
-## Documents
+## Use
 
-| | |
-|---|---|
-| [docs/SPEC.html](docs/SPEC.html) | Architecture spec. Also published at <https://claude.ai/code/artifact/ac877c6c-4878-4fb8-be73-349af79743c8> |
-| [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Phased plan, from the phase 0 spikes onward |
-| [docs/SPIKE_RESULTS.md](docs/SPIKE_RESULTS.md) | What the six phase 0 spikes answered, and what changed because of them |
+```ts
+import "@volview/ui";
+import { inlineSourceFromTyped } from "@volview/core";
+
+const viewer = document.querySelector("volume-viewer");
+await viewer.setSource(inlineSourceFromTyped(meta, samples));
+```
+
+In a notebook:
+
+```python
+from volview import view
+
+view(ct, spacing=(1, 1, 1), layout="mpr+3d")
+view(series, dims=["time"], fps=10)
+```
+
+The packages are not published yet, and their `volview` names are provisional.
 
 ## Layout
 
-```
-packages/core          @volview/core     headless: cornerstone, state, timing, no chrome
-packages/ui            @volview/ui       <volume-viewer> element, toolbar, sliders
-packages/angular       @volview/angular  hand-written wrapper (the committed target)
-packages/react         @volview/react    generated from the custom-elements manifest
-packages/vue           @volview/vue      generated
-packages/notebook-py   volview           anywidget binding for Python kernels
-packages/notebook-jl   VolView.jl        IJulia binding (phase 7)
-packages/server                          reference backend
-apps/playground                          examples, and the phase 0 spikes
-fixtures                                 generated test volumes, not committed
-```
+| Path | Contents |
+|---|---|
+| `packages/core` | Headless core: cornerstone, state, timing |
+| `packages/ui` | The `<volume-viewer>` element, its toolbar, and the notebook bundle |
+| `packages/{react,vue,angular}` | Thin wrappers over the element |
+| `packages/notebook-py` | Python/Jupyter binding (anywidget) |
+| `packages/notebook-jl` | Julia/IJulia binding |
+| `packages/server` | Reference HTTP backend (FastAPI) |
+| `apps/playground` | [Examples](apps/playground/examples/README.md), browser tests, cornerstone experiments |
 
-`packages/notebook-py`, `packages/notebook-jl` and `packages/server` are outside the pnpm workspace — they
-have their own toolchains (uv/hatchling and Julia's Pkg).
+[docs/architecture.md](docs/architecture.md) covers how it fits together, the constraints behind it, and the
+known gaps. [docs/SPEC.html](docs/SPEC.html) is the original design document.
 
-## Prototypes
+## Develop
 
-`../dataClient2`, `../dataServer` and `../image-view` sit outside this repository. They are the two earlier
-attempts this project replaces; `image-view` is the source of the code that seeds `packages/core`. They are
-deliberately not tracked here.
-
-## Status
-
-Phase 0 complete. The six blocking spikes have been run and answered — see
-[docs/SPIKE_RESULTS.md](docs/SPIKE_RESULTS.md). Nothing in `packages/` is implemented yet; phase 1 is next.
+Needs Node 22+ and pnpm. The Python packages use [uv](https://docs.astral.sh/uv/).
 
 ```bash
 pnpm install
-pnpm spikes                                        # the five browser spikes
-pnpm --filter @volview/playground spikes:notebook  # the JupyterLab half (needs uv)
+pnpm build
+pnpm test
+pnpm --filter @volview/playground dev
 ```
+
+Browser tests start the reference backend, so create its environment first:
+
+```bash
+(cd packages/server && uv sync --extra dev)
+pnpm --filter @volview/playground exec playwright test --project chromium
+```
+
+The `offline` project also needs the widget bundle (`pnpm --filter @volview/ui build:widget`) and an
+environment in `packages/notebook-py`.

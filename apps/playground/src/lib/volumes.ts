@@ -6,7 +6,7 @@ import {
 } from "@volview/core";
 
 /**
- * The named fixture volumes of the e2e test plan (docs/TEST_PLAN_E2E.md §2).
+ * The named fixture volumes the example pages and e2e specs share.
  *
  * One definition, used by both the example pages and the Playwright specs, so a
  * fixture drift breaks both at once. Arrays are generated at load time —
