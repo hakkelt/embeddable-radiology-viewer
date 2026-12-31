@@ -29,7 +29,7 @@
 		"lit": "^3.2.0"
 	},
 	"devDependencies": {
-		"@custom-elements-manifest/analyzer": "^0.10.0",
+		"@custom-elements-manifest/analyzer": "^0.11.0",
 		"@vitest/coverage-v8": "^3.0.0",
 		"typescript": "catalog:",
 		"vite": "catalog:",
