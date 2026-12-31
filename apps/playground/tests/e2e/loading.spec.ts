@@ -23,6 +23,9 @@ test("the displayed slab is requested first and paints before the rest", async (
 	const log = await probes.requestLog(page);
 	expect(log.length).toBeGreaterThan(0);
 	expect(log[0].tier).toBe(1);
+	// The whole displayed frame (32 slices) goes out before any other.
+	expect(log.slice(0, 32).every((r) => r.id.includes("time=0|"))).toBe(true);
+	expect(log[32].id).not.toContain("time=0|");
 	// Nothing beyond the on-screen slab may be requested before it lands.
 	const firstTierTwo = log.find((r) => r.tier > 1);
 	if (firstTierTwo) expect(firstTierTwo.t).toBeGreaterThanOrEqual(log[0].t);

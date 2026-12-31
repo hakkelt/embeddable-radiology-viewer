@@ -23,7 +23,7 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/hakkelt/embeddable-radiology-viewer"
+Homepage = "https://github.com/hakkelt/kvader"
 
 [tool.hatch.build]
 artifacts = ["src/kvader/static/widget.js"]

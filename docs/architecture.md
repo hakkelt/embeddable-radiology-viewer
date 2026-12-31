@@ -52,7 +52,9 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
   `addRequest`. So the displayed slab must be enqueued first, on the same type as everything else.
 - `filterRequests` cancels queued requests, not running ones; those need the source's `AbortSignal`. An aborted
   request must settle rather than reject, or it surfaces as an unhandled rejection.
-- Cornerstone's own load order for dynamic volumes puts the displayed group last, so it is bypassed.
+- Cornerstone queues a dynamic volume's requests backwards, displayed group last; `render/volumes.ts` turns the
+  list around. It also redraws only per 2% of all slices, and loads the middle slice of the series to guess a
+  window unless a metadata provider supplies one; both are handled there too.
 - Browsers keep about 16 WebGL contexts per page and drop the oldest beyond that. Cornerstone would open a pool
   of 7 per viewer and use one of them, so the pool size is set to 1.
 - Setting a volume resets the camera, and a colormap outlives the volume it was set for. `Block` restores the
