@@ -181,7 +181,7 @@ export class ViewerHandle {
 				const block = viewerIn(i as number).block;
 				const viewportId =
 					which === "b" ? match.comparisonViewportId : match.primaryViewportId;
-				const viewport = block.getRenderingEngine().getViewport(viewportId);
+				const viewport = block.getRenderer().engine.getViewport(viewportId);
 				return want === "camera"
 					? (viewport?.getCamera?.() ?? null)
 					: (viewport?.getProperties?.()?.voiRange ?? null);

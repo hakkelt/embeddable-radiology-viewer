@@ -1,18 +1,3 @@
-import {
-	cache as csCache,
-	Enums,
-	imageLoader,
-	StreamingDynamicImageVolume,
-	utilities,
-	volumeLoader,
-} from "@cornerstonejs/core";
-import type {
-	Point3 as CsPoint3,
-	IImage,
-	IImageVolume,
-	Mat3,
-	Metadata,
-} from "@cornerstonejs/core/types";
 import { cacheKey, Prefetcher, VolumeCache } from "../cache";
 import {
 	groupCount,
@@ -20,13 +5,19 @@ import {
 	selectionFromGroupIndex,
 } from "../model/group";
 import {
-	DEFAULT_DIRECTION,
 	type Representation,
 	type Selection,
 	type VolumeMeta,
 } from "../model/types";
+import {
+	createStaticVolume,
+	type DynamicVolume,
+	DynamicVolumeLoader,
+	removeVolume,
+	type Samples,
+} from "../render/volumes";
 import { ProjectionWorkerPool } from "../signal/ProjectionWorkerPool";
-import type { VolumeSource } from "../source/VolumeSource";
+import type { GetSlabRequest, VolumeSource } from "../source/VolumeSource";
 
 const DEFAULT_REPR: Representation = "magnitude";
 
@@ -40,61 +31,21 @@ const SLAB_CACHE_BYTES = 64 * 1024 * 1024;
  */
 const PREFETCH_KEEP_RADIUS = 8;
 
-function buildMetadata(meta: VolumeMeta): Metadata {
-	const range = meta.valueRanges.magnitude ??
-		meta.valueRanges.real ?? { lower: 0, upper: 1600 };
-	return {
-		BitsAllocated: 16,
-		BitsStored: 16,
-		SamplesPerPixel: 1,
-		HighBit: 15,
-		PhotometricInterpretation: "MONOCHROME2",
-		PixelRepresentation: 0,
-		Modality: "OT",
-		ImageOrientationPatient: [1, 0, 0, 0, 1, 0],
-		PixelSpacing: [meta.spacing[1], meta.spacing[0]],
-		FrameOfReferenceUID: "kvader_FOR",
-		Columns: meta.dims[0],
-		Rows: meta.dims[1],
-		voiLut: [
-			{
-				windowWidth: range.upper - range.lower,
-				windowCenter: (range.upper + range.lower) / 2,
-			},
-		],
-		VOILUTFunction: "LINEAR",
-	} as unknown as Metadata;
-}
-
-function dataTypeName(samples: ArrayBufferView): string {
-	if (samples instanceof Uint8Array) return "Uint8Array";
-	if (samples instanceof Int16Array) return "Int16Array";
-	if (samples instanceof Uint16Array) return "Uint16Array";
-	return "Float32Array";
-}
-
 let controllerSeq = 0;
 
 /**
- * Bridges a `VolumeSource` to cornerstone3D. Two paths, chosen by whether the
+ * Bridges a `VolumeSource` to the renderer. Two paths, chosen by whether the
  * volume has extra dimensions:
  *
- * - `extra: []` (the common, zero-config case): one static local volume via
- *   `volumeLoader.createLocalVolume`. A representation switch creates a
- *   second cached local volume under its own id (cheap: one CPU projection,
- *   no streaming machinery) rather than mutating cornerstone's cache in
- *   place — the caller re-sets it on the viewport.
- * - `extra.length > 0`: a single `StreamingDynamicImageVolume` whose
- *   `dimensionGroupNumber` (1-based) walks every extra-dim combination,
- *   flattened per model/group.ts. There is no
- *   `createLocalVolume` equivalent for 4D — the source must expose itself as
- *   a registered cornerstone image loader over synthetic per-slice imageIds.
- *   A representation switch rebuilds the dynamic volume (its imageId list is
- *   fixed at creation), same "new id, caller re-sets" contract as the static
- *   path — but only one dynamic volume is ever active: the previous
- *   representation's `StreamingDynamicImageVolume` is decached as soon as
- *   the new one lands, and the new one resumes the current axis position
- *   instead of resetting to group 0 (see `buildDynamicVolume`).
+ * - `extra: []` (the common, zero-config case): one static volume. A
+ *   representation switch creates a second one under its own id (cheap: one CPU
+ *   projection, no streaming machinery) and the caller re-sets it on the
+ *   viewport.
+ * - `extra.length > 0`: a single dynamic volume that walks every extra-dim
+ *   combination (see `DynamicVolumeLoader`). A representation switch rebuilds
+ *   it, same "new id, caller re-sets" contract as the static path — but only
+ *   one is ever alive: the previous one is removed as soon as the new one
+ *   lands, and the new one resumes the current axis position.
  *
  * CPU projection of complex samples goes through a shared `ProjectionWorkerPool`
  * (large volumes move off the main thread) and derived per-slice results are
@@ -111,20 +62,18 @@ export class VolumeController {
 	private readonly source: VolumeSource;
 	private readonly instanceId = `kvader-${++controllerSeq}`;
 	private readonly scheme = `kvader-scheme-${this.instanceId}`;
-	private registered = false;
 	private currentRepr: Representation = DEFAULT_REPR;
 	private currentGroup = 0;
 	/** volumeId cache keyed by representation (and, for the dynamic path, doubling as the only volume). */
 	private readonly volumeIds = new Map<Representation, string>();
-	private dynamicVolume: IImageVolume | null = null;
+	private dynamicLoader: DynamicVolumeLoader | null = null;
+	private dynamicVolume: DynamicVolume | null = null;
 	/** Static builds in progress, so asking twice for one representation loads it once. */
 	private readonly pendingStatic = new Map<Representation, Promise<string>>();
 	private destroyed = false;
 
 	private readonly projectionPool = new ProjectionWorkerPool();
-	private readonly slabCache = new VolumeCache<
-		ArrayBufferView & { byteLength: number }
-	>(SLAB_CACHE_BYTES);
+	private readonly slabCache = new VolumeCache<Samples>(SLAB_CACHE_BYTES);
 	private readonly prefetcher = new Prefetcher();
 	/**
 	 * Slabs currently being fetched+projected, keyed the same way as `slabCache`.
@@ -132,10 +81,7 @@ export class VolumeController {
 	 * the same (group, z, repr) at once; without this both would issue the source
 	 * read *and* run the CPU projection.
 	 */
-	private readonly inFlightSlabs = new Map<
-		string,
-		Promise<ArrayBufferView & { byteLength: number }>
-	>();
+	private readonly inFlightSlabs = new Map<string, Promise<Samples>>();
 
 	private constructor(source: VolumeSource, meta: VolumeMeta) {
 		this.source = source;
@@ -150,7 +96,16 @@ export class VolumeController {
 		if (meta.extra.length === 0) {
 			await controller.buildStaticVolume(controller.currentRepr);
 		} else {
-			controller.registerDynamicLoader();
+			controller.dynamicLoader = new DynamicVolumeLoader(
+				controller.scheme,
+				meta,
+				controller.groupCount,
+				// Only the group on display is asked for this way: tier 1.
+				(group, z, repr) =>
+					controller.loadSlab(selectionFromGroupIndex(meta, group), z, repr, {
+						priority: 0,
+					}),
+			);
 			await controller.buildDynamicVolume(controller.currentRepr);
 		}
 		return controller;
@@ -192,15 +147,18 @@ export class VolumeController {
 
 	// ─── Shared: project (worker pool) + cache a group's z slab ────────────
 
-	/** Projects `raw` if the source delivers complex samples, off the main thread above the pool's sync threshold. */
-	private async projectIfNeeded(
-		raw: Float32Array | Uint8Array | Int16Array | Uint16Array,
-		repr: Representation,
-	) {
+	/**
+	 * Ask the source for samples and turn them into what is displayed. Complex
+	 * samples are projected, off the main thread above the pool's sync threshold.
+	 */
+	private async fetchSamples(
+		req: GetSlabRequest & { repr: Representation },
+	): Promise<Samples> {
+		const raw = (await this.source.getSlab(req)) as Samples;
 		if (!this.source.deliversComplex) return raw;
 		// `raw` may be a subarray view onto a source-owned buffer; the pool copies
 		// before it transfers, so nothing here ever detaches it.
-		return this.projectionPool.project(raw as Float32Array, repr);
+		return this.projectionPool.project(raw as Float32Array, req.repr);
 	}
 
 	/**
@@ -215,24 +173,20 @@ export class VolumeController {
 		z: number,
 		repr: Representation,
 		opts: { priority?: number; signal?: AbortSignal } = {},
-	): Promise<ArrayBufferView & { byteLength: number }> {
+	): Promise<Samples> {
 		const key = cacheKey({ volumeId: this.scheme, sel, repr, level: z });
 		const cached = this.slabCache.get(key);
 		if (cached) return cached;
 		const pending = this.inFlightSlabs.get(key);
 		if (pending) return pending;
 		const load = (async () => {
-			const raw = (await this.source.getSlab({
+			const scalarData = await this.fetchSamples({
 				sel,
 				z,
-				// A source that projects server-side needs to be told which
-				// representation; one that delivers complex ignores this and the
-				// projection happens below.
 				repr,
 				priority: opts.priority,
 				signal: opts.signal,
-			})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
-			const scalarData = await this.projectIfNeeded(raw, repr);
+			});
 			this.slabCache.set(key, scalarData);
 			return scalarData;
 		})();
@@ -258,30 +212,6 @@ export class VolumeController {
 		return typeof n === "number" && n > 1 ? 1 : 0;
 	}
 
-	private makeStaticVolume(
-		volumeId: string,
-		scalarData: ArrayBufferView,
-		level: number,
-	): void {
-		const step = 2 ** level;
-		const dims = this.meta.dims.map((d) => Math.ceil(d / step));
-		const spacing = this.meta.spacing.map((s) => s * step);
-		const volume = volumeLoader.createLocalVolume(volumeId, {
-			scalarData: scalarData as never,
-			metadata: buildMetadata(this.meta),
-			dimensions: dims as unknown as CsPoint3,
-			spacing: spacing as unknown as CsPoint3,
-			origin: (this.meta.origin ?? [0, 0, 0]) as unknown as CsPoint3,
-			direction: (this.meta.direction ?? DEFAULT_DIRECTION) as unknown as Mat3,
-		});
-		// The pixels are already here, so no image ever "loads" and nothing marks
-		// the streaming texture's frames dirty — the volume renders black until
-		// something does. `invalidate()` marks every frame updated, which is what
-		// the streaming path gets for free as slices arrive. Without this the
-		// whole zero-config case (`extra: []`) shows an empty viewport.
-		volume.invalidate();
-	}
-
 	private async buildStaticVolume(repr: Representation): Promise<string> {
 		const cached = this.volumeIds.get(repr);
 		if (cached) return cached;
@@ -302,30 +232,24 @@ export class VolumeController {
 			// Progressive: paint a decimated level immediately, then
 			// fetch full resolution and swap the viewport onto it.
 			const coarseId = `${level0Id}__L${coarse}`;
-			const coarseRaw = (await this.source.getSlab({
+			const samples = await this.fetchSamples({
 				sel: {},
 				repr,
 				priority: 0,
 				level: coarse,
-			})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
-			const coarseSamples = await this.projectIfNeeded(coarseRaw, repr);
+			});
 			// Nothing would ever free a volume created after teardown.
 			if (this.destroyed) return coarseId;
-			this.makeStaticVolume(coarseId, coarseSamples, coarse);
+			createStaticVolume(coarseId, this.meta, samples, coarse);
 			this.volumeIds.set(repr, coarseId);
 			void this.refineStaticVolume(repr, level0Id);
 			return coarseId;
 		}
 
 		// The one volume the viewer is about to display: tier 1.
-		const raw = (await this.source.getSlab({ sel: {}, repr, priority: 0 })) as
-			| Float32Array
-			| Uint8Array
-			| Int16Array
-			| Uint16Array;
-		const samples = await this.projectIfNeeded(raw, repr);
+		const samples = await this.fetchSamples({ sel: {}, repr, priority: 0 });
 		if (this.destroyed) return level0Id;
-		this.makeStaticVolume(level0Id, samples, 0);
+		createStaticVolume(level0Id, this.meta, samples, 0);
 		this.volumeIds.set(repr, level0Id);
 		return level0Id;
 	}
@@ -335,18 +259,16 @@ export class VolumeController {
 		level0Id: string,
 	): Promise<void> {
 		try {
-			const raw = (await this.source.getSlab({
+			const samples = await this.fetchSamples({
 				sel: {},
 				repr,
 				priority: 1,
 				level: 0,
-			})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
+			});
 			// A representation switch (or teardown) may have moved on while the
 			// full-resolution slab was in flight.
 			if (this.destroyed || this.currentRepr !== repr) return;
-			const samples = await this.projectIfNeeded(raw, repr);
-			if (this.destroyed || this.currentRepr !== repr) return;
-			this.makeStaticVolume(level0Id, samples, 0);
+			createStaticVolume(level0Id, this.meta, samples, 0);
 			this.volumeIds.set(repr, level0Id);
 			this.onVolumeRefined?.(level0Id);
 		} catch {
@@ -356,176 +278,24 @@ export class VolumeController {
 
 	// ─── Dynamic (extra.length > 0) path ────────────────────────────────────
 
-	private imageId(group: number, z: number, repr: Representation): string {
-		return `${this.scheme}:g${group}/s${z}/r${repr}`;
-	}
-
-	private parseImageId(imageId: string): {
-		group: number;
-		z: number;
-		repr: Representation;
-	} {
-		const m = /^.+:g(\d+)\/s(\d+)\/r(\w+)$/.exec(imageId);
-		if (!m) throw new Error(`Unparseable kvader imageId: ${imageId}`);
-		return {
-			group: Number(m[1]),
-			z: Number(m[2]),
-			repr: m[3] as Representation,
-		};
-	}
-
-	private registerDynamicLoader(): void {
-		if (this.registered) return;
-		this.registered = true;
-
-		imageLoader.registerImageLoader(this.scheme, ((imageId: string) => {
-			const { group, z, repr } = this.parseImageId(imageId);
-			const promise = (async (): Promise<IImage> => {
-				const sel = selectionFromGroupIndex(this.meta, group);
-				// cornerstone asks its loader for the group it is displaying: tier 1.
-				const scalarData = await this.loadSlab(sel, z, repr, { priority: 0 });
-				const [x, y] = this.meta.dims;
-				const voxelManager = utilities.VoxelManager.createImageVoxelManager({
-					width: x,
-					height: y,
-					numberOfComponents: 1,
-					scalarData: scalarData as never,
-					id: imageId,
-				});
-				const range = this.meta.valueRanges[repr] ?? { lower: 0, upper: 1600 };
-				return {
-					imageId,
-					intercept: this.meta.intercept ?? 0,
-					slope: this.meta.slope ?? 1,
-					windowCenter: (range.upper + range.lower) / 2,
-					windowWidth: range.upper - range.lower,
-					color: false,
-					numberOfComponents: 1,
-					dataType: dataTypeName(scalarData),
-					minPixelValue: range.lower,
-					maxPixelValue: range.upper,
-					rows: y,
-					columns: x,
-					height: y,
-					width: x,
-					columnPixelSpacing: this.meta.spacing[0],
-					rowPixelSpacing: this.meta.spacing[1],
-					FrameOfReferenceUID: "kvader_FOR",
-					invert: false,
-					getPixelData: () => voxelManager.getScalarData(),
-					voxelManager,
-					sizeInBytes: scalarData.byteLength,
-					imageQualityStatus: Enums.ImageQualityStatus.FULL_RESOLUTION,
-				} as unknown as IImage;
-			})();
-
-			return {
-				promise,
-				cancelFn: () => undefined,
-				decache: () => undefined,
-			};
-		}) as never);
-
-		volumeLoader.registerVolumeLoader(this.scheme, ((
-			volumeId: string,
-			options: { imageIdGroups: string[][] },
-		) => {
-			const { imageIdGroups } = options;
-			const flat = imageIdGroups.flat();
-			// Resume the axis position already in effect (e.g. after a
-			// representation switch) rather than always starting a freshly built
-			// volume at group 1 — see buildDynamicVolume's doc comment.
-			const voxelManager =
-				utilities.VoxelManager.createScalarDynamicVolumeVoxelManager({
-					dimensions: this.meta.dims as unknown as CsPoint3,
-					imageIdGroups,
-					dimensionGroupNumber: this.currentGroup + 1,
-					numberOfComponents: 1,
-				});
-			const [x, y, z] = this.meta.dims;
-			const volume = new StreamingDynamicImageVolume(
-				{
-					volumeId,
-					metadata: buildMetadata(this.meta),
-					dimensions: this.meta.dims as unknown as CsPoint3,
-					spacing: this.meta.spacing as unknown as CsPoint3,
-					origin: (this.meta.origin ?? [0, 0, 0]) as unknown as CsPoint3,
-					direction: (this.meta.direction ??
-						DEFAULT_DIRECTION) as unknown as Mat3,
-					sizeInBytes: x * y * z * 4,
-					imageIds: flat,
-					imageIdGroups,
-					splittingTag: "KvaderExtraDims",
-					voxelManager,
-					numberOfComponents: 1,
-					dataType: "Float32Array",
-				} as never,
-				{
-					imageIds: flat,
-					loadStatus: {
-						loaded: false,
-						loading: false,
-						cancelled: false,
-						cachedFrames: [],
-						callbacks: [],
-					},
-				} as never,
-			);
-			return {
-				promise: Promise.resolve(volume),
-				decache: () => volume.destroy?.(),
-				cancel: () =>
-					(
-						volume as unknown as { cancelLoading?: () => void }
-					).cancelLoading?.(),
-			};
-		}) as never);
-	}
-
 	private async buildDynamicVolume(repr: Representation): Promise<string> {
-		// cornerstone's volumeLoader dispatches by the scheme prefix (before the
-		// first ':') of the volumeId — without it, createAndCacheVolume silently
-		// falls through to the default streaming loader instead of the one
-		// registered above, and that loader rejects for want of imageIds.
-		const volumeId = `${this.scheme}:${this.instanceId}__dyn__${repr}`;
-		const [, , z] = this.meta.dims;
-		const imageIdGroups = Array.from({ length: this.groupCount }, (_, g) =>
-			Array.from({ length: z }, (_, zi) => this.imageId(g, zi, repr)),
-		);
-		const volume = await volumeLoader.createAndCacheVolume(volumeId, {
-			imageIdGroups,
-		} as never);
-
-		// Only one dynamic volume is ever displayed at a time. Decache every
-		// previously built representation's StreamingDynamicImageVolume before
-		// adopting the new one — otherwise toggling Signal repeatedly
-		// accumulates one full streaming volume per representation ever
-		// viewed, none of them ever freed until final teardown.
+		if (!this.dynamicLoader) throw new Error("not a dynamic volume");
+		const volume = await this.dynamicLoader.build(repr, this.currentGroup);
+		// Only one dynamic volume is ever displayed at a time. Free the previous
+		// representation's, or toggling Signal would accumulate one full streaming
+		// volume per representation ever viewed.
 		for (const [oldRepr, oldId] of this.volumeIds) {
-			if (oldId === volumeId) continue;
-			try {
-				csCache.removeVolumeLoadObject(oldId);
-			} catch {
-				// already gone
-			}
+			if (oldId === volume.volumeId) continue;
+			removeVolume(oldId);
 			this.volumeIds.delete(oldRepr);
 		}
-
 		this.dynamicVolume = volume;
-		this.volumeIds.set(repr, volumeId);
-		// Belt-and-suspenders: the voxel manager above is already built with
-		// the resumed group, but set it on the volume object too in case
-		// cornerstone reads dimensionGroupNumber from the volume rather than
-		// (or in addition to) the voxel manager.
-		(
-			volume as unknown as { dimensionGroupNumber: number }
-		).dimensionGroupNumber = this.currentGroup + 1;
-		(volume as unknown as { load: () => void }).load();
-		return volumeId;
+		this.volumeIds.set(repr, volume.volumeId);
+		return volume.volumeId;
 	}
 
 	/**
-	 * Advances `dimensionGroupNumber` in place — this
+	 * Moves the dynamic volume to another group in place — this
 	 * issues zero new requests when the group is already resident. A volume with
 	 * no extra dims has exactly one selection (`{}`), so this is a no-op there
 	 * rather than an error: callers should not have to branch on `isDynamic`.
@@ -534,10 +304,7 @@ export class VolumeController {
 		if (!this.isDynamic) return;
 		const group = groupIndexFromSelection(this.meta, sel);
 		this.currentGroup = group;
-		const volume = this.dynamicVolume as unknown as {
-			dimensionGroupNumber: number;
-		} | null;
-		if (volume) volume.dimensionGroupNumber = group + 1; // 1-based
+		this.dynamicVolume?.setGroup(group);
 
 		// Tier 2: warm the neighbouring groups so the next step is instant.
 		// Only work for groups the sweep has left well behind is abandoned:
@@ -646,13 +413,7 @@ export class VolumeController {
 		this.prefetcher.destroy();
 		this.projectionPool.destroy();
 		this.slabCache.clear();
-		for (const id of this.volumeIds.values()) {
-			try {
-				csCache.removeVolumeLoadObject(id);
-			} catch {
-				// already gone
-			}
-		}
+		for (const id of this.volumeIds.values()) removeVolume(id);
 		this.dynamicVolume = null;
 		this.volumeIds.clear();
 	}
