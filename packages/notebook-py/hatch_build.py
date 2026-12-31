@@ -5,8 +5,8 @@ emits exactly one file, `src/volview/static/widget.js`, because the
 notebook host cannot serve sibling files. This hook runs that build so `pip install .`
 and `hatch build` produce a working wheel without a separate manual step.
 
-If pnpm is unavailable but the bundle is already present (the common case in
-CI, where JS is built first), the hook is a no-op.
+An existing bundle is used as it is when pnpm is unavailable, or when
+VOLVIEW_SKIP_JS_BUILD=1 (CI, where the bundle is built first).
 """
 
 from __future__ import annotations
