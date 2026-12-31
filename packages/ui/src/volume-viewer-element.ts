@@ -91,6 +91,10 @@ export class VolumeViewerElement extends HTMLElement {
 	private readonly stage: HTMLDivElement;
 	private readonly toolbar: VolumeToolbar;
 	private attachPromise: Promise<unknown> | null = null;
+	/** Bumped per `setSource`, so a superseded load bails instead of replacing a newer one. */
+	private sourceGen = 0;
+	/** The same guard for representation switches. */
+	private representationGen = 0;
 	private layout: LayoutConfig = "single";
 	private toolConfig: ToolConfig | "default" = "default";
 	/** Mouse-button -> tool mapping (spec §10 bindings menu), persisted to localStorage. */
@@ -360,6 +364,8 @@ export class VolumeViewerElement extends HTMLElement {
 
 	disconnectedCallback(): void {
 		window.removeEventListener("keydown", this.onKeydown);
+		this.sourceGen++;
+		this.representationGen++;
 		this.comparisonGen++;
 		if (this.statePending) cancelAnimationFrame(this.statePending);
 		this.statePending = 0;
@@ -641,39 +647,53 @@ export class VolumeViewerElement extends HTMLElement {
 		};
 	}
 
-	/** The one entry point: hand the element a VolumeSource and it renders. */
+	/**
+	 * The one entry point: hand the element a VolumeSource and it renders. When
+	 * calls overlap the latest one wins; a superseded call resolves without effect.
+	 */
 	async setSource(source: VolumeSource): Promise<void> {
+		const gen = ++this.sourceGen;
 		if (this.attachPromise) await this.attachPromise;
 		else this.attachPromise = this.block.attach(this.stage, this.layout);
 		await this.attachPromise;
+		if (gen !== this.sourceGen) return;
 
 		// A new primary invalidates any existing comparison and stops playback.
+		this.representationGen++;
+		this.comparisonGen++;
 		this.driver.pause();
 		this.toolbar.playing = false;
 		this.teardownComparison();
 
+		// Freed before the new one loads, so two volumes are never resident at once.
 		this.controller?.destroy();
-		this.controller = await VolumeController.create(source);
+		this.controller = null;
+		const controller = await VolumeController.create(source);
+		if (gen !== this.sourceGen) {
+			controller.destroy();
+			return;
+		}
+		this.controller = controller;
 		// Progressive load (spec §13): when the controller paints a coarse
 		// pyramid level first, re-point the viewport at the full-resolution
 		// build once it lands.
-		this.controller.onVolumeRefined = (volumeId) => {
-			const voi = this.controller?.voiRange;
-			if (!voi) return;
-			void this.block.setVolume(volumeId, voi).then(() => {
+		controller.onVolumeRefined = (volumeId) => {
+			if (this.controller !== controller) return;
+			void this.block.setVolume(volumeId, controller.voiRange).then(() => {
 				this.block.getRenderingEngine().render();
 			});
 		};
 
 		this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
 		await this.block.setVolume(
-			this.controller.activeVolumeId,
-			this.controller.voiRange,
+			controller.activeVolumeId,
+			controller.voiRange,
 		);
+		if (gen !== this.sourceGen) return;
 
-		this.toolbar.meta = this.controller.meta;
-		this.toolbar.selection = this.controller.selection;
-		this.toolbar.representation = this.controller.representation;
+		this.toolbar.meta = controller.meta;
+		this.toolbar.selection = controller.selection;
+		this.toolbar.representation = controller.representation;
 		// A layout chosen before the first source (the `layout` attribute, or
 		// `setLayout` on a not-yet-connected element) never went through
 		// `afterLayoutChange`, so the 3D group would otherwise stay hidden on a
@@ -884,9 +904,14 @@ export class VolumeViewerElement extends HTMLElement {
 	}
 
 	private async applyRepresentation(repr: Representation): Promise<void> {
-		if (!this.controller) return;
-		const volumeId = await this.controller.setRepresentation(repr);
-		await this.block.setVolume(volumeId, this.controller.voiRange);
+		const controller = this.controller;
+		if (!controller) return;
+		const gen = ++this.representationGen;
+		const volumeId = await controller.setRepresentation(repr);
+		// A slow build must not land on top of a representation chosen after it.
+		if (gen !== this.representationGen) return;
+		await this.block.setVolume(volumeId, controller.voiRange);
+		if (gen !== this.representationGen) return;
 		this.toolbar.representation = repr;
 		// Representation is always synced while a comparison is active — it is
 		// not a link property (see `activateComparison`).
@@ -897,12 +922,16 @@ export class VolumeViewerElement extends HTMLElement {
 	private async syncComparisonRepresentation(
 		repr: Representation,
 	): Promise<void> {
-		if (!this.comparisonController) return;
-		const id = await this.comparisonController.setRepresentation(repr);
-		await this.block.setComparisonVolume(
-			id,
-			this.comparisonController.voiRange,
-		);
+		const comparison = this.comparisonController;
+		if (!comparison) return;
+		const gen = this.representationGen;
+		const id = await comparison.setRepresentation(repr);
+		if (
+			gen !== this.representationGen ||
+			comparison !== this.comparisonController
+		)
+			return;
+		await this.block.setComparisonVolume(id, comparison.voiRange);
 	}
 
 	// ─── Motion (phase 3) ────────────────────────────────────────────────────

@@ -117,6 +117,9 @@ export class VolumeController {
 	/** volumeId cache keyed by representation (and, for the dynamic path, doubling as the only volume). */
 	private readonly volumeIds = new Map<Representation, string>();
 	private dynamicVolume: IImageVolume | null = null;
+	/** Static builds in progress, so asking twice for one representation loads it once. */
+	private readonly pendingStatic = new Map<Representation, Promise<string>>();
+	private destroyed = false;
 
 	private readonly projectionPool = new ProjectionWorkerPool();
 	private readonly slabCache = new VolumeCache<
@@ -282,7 +285,16 @@ export class VolumeController {
 	private async buildStaticVolume(repr: Representation): Promise<string> {
 		const cached = this.volumeIds.get(repr);
 		if (cached) return cached;
+		const pending = this.pendingStatic.get(repr);
+		if (pending) return pending;
+		const build = this.loadStaticVolume(repr).finally(() =>
+			this.pendingStatic.delete(repr),
+		);
+		this.pendingStatic.set(repr, build);
+		return build;
+	}
 
+	private async loadStaticVolume(repr: Representation): Promise<string> {
 		const coarse = this.coarseLevel();
 		const level0Id = `${this.instanceId}__static__${repr}`;
 
@@ -296,11 +308,10 @@ export class VolumeController {
 				priority: 0,
 				level: coarse,
 			})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
-			this.makeStaticVolume(
-				coarseId,
-				await this.projectIfNeeded(coarseRaw, repr),
-				coarse,
-			);
+			const coarseSamples = await this.projectIfNeeded(coarseRaw, repr);
+			// Nothing would ever free a volume created after teardown.
+			if (this.destroyed) return coarseId;
+			this.makeStaticVolume(coarseId, coarseSamples, coarse);
 			this.volumeIds.set(repr, coarseId);
 			void this.refineStaticVolume(repr, level0Id);
 			return coarseId;
@@ -312,7 +323,9 @@ export class VolumeController {
 			| Uint8Array
 			| Int16Array
 			| Uint16Array;
-		this.makeStaticVolume(level0Id, await this.projectIfNeeded(raw, repr), 0);
+		const samples = await this.projectIfNeeded(raw, repr);
+		if (this.destroyed) return level0Id;
+		this.makeStaticVolume(level0Id, samples, 0);
 		this.volumeIds.set(repr, level0Id);
 		return level0Id;
 	}
@@ -330,8 +343,10 @@ export class VolumeController {
 			})) as Float32Array | Uint8Array | Int16Array | Uint16Array;
 			// A representation switch (or teardown) may have moved on while the
 			// full-resolution slab was in flight.
-			if (this.currentRepr !== repr) return;
-			this.makeStaticVolume(level0Id, await this.projectIfNeeded(raw, repr), 0);
+			if (this.destroyed || this.currentRepr !== repr) return;
+			const samples = await this.projectIfNeeded(raw, repr);
+			if (this.destroyed || this.currentRepr !== repr) return;
+			this.makeStaticVolume(level0Id, samples, 0);
 			this.volumeIds.set(repr, level0Id);
 			this.onVolumeRefined?.(level0Id);
 		} catch {
@@ -627,6 +642,7 @@ export class VolumeController {
 	}
 
 	destroy(): void {
+		this.destroyed = true;
 		this.prefetcher.destroy();
 		this.projectionPool.destroy();
 		this.slabCache.clear();

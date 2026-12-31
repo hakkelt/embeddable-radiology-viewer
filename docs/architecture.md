@@ -35,7 +35,7 @@ VolumeSource ──> VolumeController ──> Block (≤ 4 cells) ──> corner
 
 ## Cornerstone constraints
 
-Measured on cornerstone 4.20.
+Measured on cornerstone 4.20; the browser suite checks the ones that affect behaviour on the current 5.x.
 
 - A 4D volume is a `StreamingDynamicImageVolume` advanced by `dimensionGroupNumber`, which is **1-based**. It
   cannot be created from a local array: it needs per-slice `imageId`s and a registered image loader.
@@ -60,10 +60,7 @@ Measured on cornerstone 4.20.
 
 ## Known gaps
 
-- `setSource` has no ordering guard: when two calls overlap, the slower one wins, not the later one.
-- `embed="preview"` shows only the downsampled copy. It does not stream full resolution, and it keeps the
-  original spacing, so the volume appears at half size.
-- `embed="auto"` falls back to kernel-only above 10 MB without a warning, so the export silently loses the data.
+- `embed="preview"` shows only the downsampled copy; it does not stream full resolution from a live kernel.
 - `slope`/`intercept` are ignored for volumes without extra axes.
 - There are no patient-orientation labels, and phase has no cyclic colormap.
 - The Angular package ships JIT output only; AOT consumers cannot use it as published.
