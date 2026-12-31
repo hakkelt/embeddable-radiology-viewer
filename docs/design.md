@@ -63,7 +63,7 @@ Out of scope: reconstruction, segmentation, registration, DICOM networking, and 
 
 ## First release
 
-Published: the Python package, and the `core`, `ui`, `react` and `vue` npm packages.
+0.1.0 has the Python package, and the `core`, `ui`, `react` and `vue` npm packages.
 
 Must be done first:
 

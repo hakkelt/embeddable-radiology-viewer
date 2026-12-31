@@ -79,6 +79,6 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
 ## Known gaps
 
 - `embed="preview"` is replaced by the full volume only with a Python kernel; the Julia package does not offer it.
-- The Angular wrapper is private: it ships JIT output only, targets Angular 19, and has no browser test.
+- The Angular wrapper is private: it ships JIT output only and has no browser test.
 - The wrappers import the element at module load, so they are not safe to server-render.
 - VS Code notebooks and a live IJulia session have not been tested.

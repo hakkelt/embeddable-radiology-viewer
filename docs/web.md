@@ -1,10 +1,5 @@
 # In a web page
 
-::: warning Not published yet
-The npm packages are not released. Until then, build them from the
-[repository](https://github.com/hakkelt/kvader).
-:::
-
 ```bash
 npm install @kvader/ui @kvader/core
 ```
@@ -37,6 +32,8 @@ The element needs a height. Controls appear only when the data calls for them: t
 so this volume gets a player.
 
 With Vite, set `worker: { format: "es" }`.
+
+The viewer needs WebGL 2, and Chrome or Edge 123, Firefox 128, Safari 17.5 or later.
 
 ## Where the data comes from
 
