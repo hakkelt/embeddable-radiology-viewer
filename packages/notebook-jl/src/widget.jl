@@ -26,15 +26,17 @@ function _bundle_path()
     for c in candidates
         isfile(c) && return c
     end
-    error("""
+    error(
+        """
         kvader frontend bundle not found. Build it once:
             pnpm --filter @kvader/ui build:widget
         then either copy packages/notebook-py/src/kvader/static/widget.js to
         packages/notebook-jl/assets/widget.js, or set ENV["KVADER_WIDGET_JS"].
-        """)
+        """
+    )
 end
 
-const _BUNDLE_CACHE = Ref{Union{Nothing,String}}(nothing)
+const _BUNDLE_CACHE = Ref{Union{Nothing, String}}(nothing)
 
 """The frontend bundle text, read from disk once per session and memoized —
 it is ~1 MB and every `view()` embeds a copy in its widget state."""
@@ -46,17 +48,17 @@ function _read_bundle()
 end
 
 mutable struct KvaderViewer
-    comm::Union{Comm,Nothing}
+    comm::Union{Comm, Nothing}
     model_id::String
-    config::Dict{String,Any}
+    config::Dict{String, Any}
     state::String
     # one entry per side: (EncodedVolume, dims) — the kernel-mode slab server
-    sides::Dict{String,Tuple{EncodedVolume,Vector{String}}}
+    sides::Dict{String, Tuple{EncodedVolume, Vector{String}}}
     esm::String
 end
 
 function _model_state(w::KvaderViewer)
-    return Dict{String,Any}(
+    return Dict{String, Any}(
         "_model_name" => "AnyModel",
         "_model_module" => "anywidget",
         "_model_module_version" => _ANYWIDGET_MODULE_VERSION,
@@ -112,19 +114,19 @@ function _handle_custom(w::KvaderViewer, content, _buffers)
 
     z = get(content, "z", nothing)
     bytes =
-        slab_bytes(encoded.raw, get(content, "sel", Dict()), dims; z=z, repr_=get(content, "repr", nothing))
-    _send_custom(w, Dict("_id" => reply_id), [bytes])
+        slab_bytes(encoded.raw, get(content, "sel", Dict()), dims; z = z, repr_ = get(content, "repr", nothing))
+    return _send_custom(w, Dict("_id" => reply_id), [bytes])
 end
 
-function _send_custom(w::KvaderViewer, payload, buffers=Vector{UInt8}[])
-    _send(w, Dict("method" => "custom", "content" => payload), buffers)
+function _send_custom(w::KvaderViewer, payload, buffers = Vector{UInt8}[])
+    return _send(w, Dict("method" => "custom", "content" => payload), buffers)
 end
 
 # Nothing to answer before the widget is displayed: that is what opens the comm.
-function _send(w::KvaderViewer, data, buffers=Vector{UInt8}[])
+function _send(w::KvaderViewer, data, buffers = Vector{UInt8}[])
     comm = w.comm
     comm === nothing && return
-    send_comm(comm, data, Dict{String,Any}(), buffers)
+    send_comm(comm, data, Dict{String, Any}(), buffers)
     return
 end
 
@@ -137,8 +139,8 @@ function _open!(w::KvaderViewer)
         "jupyter.widget",
         id,
         true;
-        data=Dict("state" => _model_state(w), "buffer_paths" => Any[]),
-        metadata=Dict("version" => "2.1.0"),
+        data = Dict("state" => _model_state(w), "buffer_paths" => Any[]),
+        metadata = Dict("version" => "2.1.0"),
     )
     comm.on_msg = m -> _on_msg(w, m)
     w.comm = comm
@@ -148,7 +150,7 @@ end
 
 function Base.show(io::IO, ::MIME"application/vnd.jupyter.widget-view+json", w::KvaderViewer)
     _open!(w)
-    JSON3.write(io, Dict("version_major" => 2, "version_minor" => 0, "model_id" => w.model_id))
+    return JSON3.write(io, Dict("version_major" => 2, "version_minor" => 0, "model_id" => w.model_id))
 end
 
 # a text fallback for non-Jupyter frontends

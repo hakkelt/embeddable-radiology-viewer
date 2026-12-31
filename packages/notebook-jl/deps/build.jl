@@ -12,7 +12,7 @@ const DEST = joinpath(DEST_DIR, "widget.js")
 
 if isfile(SRC)
     isdir(DEST_DIR) || mkpath(DEST_DIR)
-    cp(SRC, DEST; force=true)
+    cp(SRC, DEST; force = true)
     @info "Kvader: vendored widget bundle" bytes = filesize(DEST)
 else
     @info "Kvader: no prebuilt widget bundle found; will read it from the notebook-py tree at runtime" expected =
