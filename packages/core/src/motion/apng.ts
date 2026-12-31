@@ -1,9 +1,8 @@
 /**
- * A dependency-free animated-PNG encoder. The implementation plan names
- * `upng-js`; it is not used, because an APNG is a short, well-specified chunk
+ * A dependency-free animated-PNG encoder. No library is used, because an APNG is a short, well-specified chunk
  * stream and the one hard part — DEFLATE — is a browser primitive
  * (`CompressionStream('deflate')`, the same family the InlineSource already
- * relies on for gzip). Zero external assets keeps phase 5's single-file
+ * relies on for gzip). Zero external assets keeps the single-file
  * notebook bundle honest.
  *
  * Every frame is written full-frame, 8-bit RGBA, no inter-frame diffing

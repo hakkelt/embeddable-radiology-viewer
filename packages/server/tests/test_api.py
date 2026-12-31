@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from volview_server import ArrayVolume, VolumeStore, create_app
+from kvader_server import ArrayVolume, VolumeStore, create_app
 
 
 @pytest.fixture
@@ -59,7 +59,7 @@ def test_malformed_z_is_400_not_500(client):
 
 
 def test_head_does_not_build_the_slab(client, monkeypatch):
-    import volview_server.volume as vol_mod
+    import kvader_server.volume as vol_mod
 
     def boom(*a, **k):
         raise AssertionError("HEAD built the slab bytes")

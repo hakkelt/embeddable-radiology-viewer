@@ -53,7 +53,7 @@ function buildMetadata(meta: VolumeMeta): Metadata {
 		Modality: "OT",
 		ImageOrientationPatient: [1, 0, 0, 0, 1, 0],
 		PixelSpacing: [meta.spacing[1], meta.spacing[0]],
-		FrameOfReferenceUID: "volview_FOR",
+		FrameOfReferenceUID: "kvader_FOR",
 		Columns: meta.dims[0],
 		Rows: meta.dims[1],
 		voiLut: [
@@ -109,8 +109,8 @@ export class VolumeController {
 	readonly isDynamic: boolean;
 	readonly groupCount: number;
 	private readonly source: VolumeSource;
-	private readonly instanceId = `vv-${++controllerSeq}`;
-	private readonly scheme = `vv-scheme-${this.instanceId}`;
+	private readonly instanceId = `kvader-${++controllerSeq}`;
+	private readonly scheme = `kvader-scheme-${this.instanceId}`;
 	private registered = false;
 	private currentRepr: Representation = DEFAULT_REPR;
 	private currentGroup = 0;
@@ -299,7 +299,7 @@ export class VolumeController {
 		const level0Id = `${this.instanceId}__static__${repr}`;
 
 		if (coarse > 0) {
-			// Progressive (spec §13): paint a decimated level immediately, then
+			// Progressive: paint a decimated level immediately, then
 			// fetch full resolution and swap the viewport onto it.
 			const coarseId = `${level0Id}__L${coarse}`;
 			const coarseRaw = (await this.source.getSlab({
@@ -366,7 +366,7 @@ export class VolumeController {
 		repr: Representation;
 	} {
 		const m = /^.+:g(\d+)\/s(\d+)\/r(\w+)$/.exec(imageId);
-		if (!m) throw new Error(`Unparseable volview imageId: ${imageId}`);
+		if (!m) throw new Error(`Unparseable kvader imageId: ${imageId}`);
 		return {
 			group: Number(m[1]),
 			z: Number(m[2]),
@@ -410,7 +410,7 @@ export class VolumeController {
 					width: x,
 					columnPixelSpacing: this.meta.spacing[0],
 					rowPixelSpacing: this.meta.spacing[1],
-					FrameOfReferenceUID: "volview_FOR",
+					FrameOfReferenceUID: "kvader_FOR",
 					invert: false,
 					getPixelData: () => voxelManager.getScalarData(),
 					voxelManager,
@@ -455,7 +455,7 @@ export class VolumeController {
 					sizeInBytes: x * y * z * 4,
 					imageIds: flat,
 					imageIdGroups,
-					splittingTag: "VolviewExtraDims",
+					splittingTag: "KvaderExtraDims",
 					voxelManager,
 					numberOfComponents: 1,
 					dataType: "Float32Array",

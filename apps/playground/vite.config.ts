@@ -10,7 +10,7 @@ export default defineConfig({
 	server: { port: 5180, strictPort: true },
 	preview: { port: 4173, strictPort: true },
 	worker: { format: "es" },
-	// The framework example apps (spec §11 / §15). React and Vue transform only
+	// The framework example apps. React and Vue transform only
 	// their own files.
 	plugins: [
 		react({ include: "**/examples/framework-react/**/*.{ts,tsx}" }),
@@ -19,7 +19,7 @@ export default defineConfig({
 	resolve: {
 		alias: {
 			// Runtime template compilation for the Vue example's raw
-			// `<volume-viewer>` (exercises `compilerOptions.isCustomElement`).
+			// `<kvader-viewer>` (exercises `compilerOptions.isCustomElement`).
 			vue: "vue/dist/vue.esm-bundler.js",
 		},
 	},

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * §16.6 — one canonical frame per phase, `@gpu` so it runs nightly on the
+ * One canonical frame per phase, `@gpu` so it runs nightly on the
  * chromium-gpu project only. Snapshots are GPU-dependent and per project;
  * update them deliberately (`--update-snapshots`), never to make a red run go
  * green.

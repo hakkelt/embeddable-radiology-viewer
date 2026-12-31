@@ -26,7 +26,7 @@ export interface MotionTrack {
 	seek(frame: number): void | Promise<void>;
 	/**
 	 * The positions this track will visit next, so a caller can warm them
-	 * before they are needed (phase 3's Prefetcher cooperation). Optional —
+	 * before they are needed. Optional —
 	 * only the axis track, whose frames cost a texture upload, implements it.
 	 */
 	upcoming?(frame: number, count: number): void;

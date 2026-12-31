@@ -12,7 +12,7 @@
           "name": "LayoutConfig",
           "declaration": {
             "name": "LayoutConfig",
-            "module": "@volview/core"
+            "module": "@kvader/core"
           }
         },
         {
@@ -20,7 +20,7 @@
           "name": "Representation",
           "declaration": {
             "name": "Representation",
-            "module": "@volview/core"
+            "module": "@kvader/core"
           }
         },
         {
@@ -28,7 +28,7 @@
           "name": "Selection",
           "declaration": {
             "name": "Selection",
-            "module": "@volview/core"
+            "module": "@kvader/core"
           }
         },
         {
@@ -36,7 +36,7 @@
           "name": "ToolConfig",
           "declaration": {
             "name": "ToolConfig",
-            "module": "@volview/core"
+            "module": "@kvader/core"
           }
         },
         {
@@ -44,7 +44,7 @@
           "name": "ViewerState",
           "declaration": {
             "name": "ViewerState",
-            "module": "@volview/core"
+            "module": "@kvader/core"
           }
         },
         {
@@ -52,7 +52,7 @@
           "name": "VolumeMeta",
           "declaration": {
             "name": "VolumeMeta",
-            "module": "@volview/core"
+            "module": "@kvader/core"
           }
         },
         {
@@ -60,7 +60,7 @@
           "name": "VolumeSource",
           "declaration": {
             "name": "VolumeSource",
-            "module": "@volview/core"
+            "module": "@kvader/core"
           }
         },
         {
@@ -92,19 +92,19 @@
           "name": "*",
           "declaration": {
             "name": "*",
-            "module": "src/volume-viewer-element"
+            "module": "src/kvader-viewer-element"
           }
         }
       ]
     },
     {
       "kind": "javascript-module",
-      "path": "src/volume-viewer-element.ts",
+      "path": "src/kvader-viewer-element.ts",
       "declarations": [
         {
           "kind": "class",
-          "description": "`<volume-viewer>` — the implementation, not a wrapper. The React/Vue/Angular\npackages (phase 4) generate or hand-write thin adapters around this\nelement; nothing about them is duplicated here.\n\nRenders inside an open shadow root (cornerstone's mouse\ninteraction works unchanged there). Two instances on one page never\ncollide: each owns its own `Block`, which owns its own cornerstone\n`RenderingEngine` — the fix for structural change 1.\n\nPhase 2 adds comparison: `setComparisonSource` brings up a second volume in\na divider split, with per-property link policies driven from the toolbar.",
-          "name": "VolumeViewerElement",
+          "description": "`<kvader-viewer>` — the implementation, not a wrapper. The React/Vue/Angular\npackages generate or hand-write thin adapters around this\nelement; nothing about them is duplicated here.\n\nRenders inside an open shadow root (cornerstone's mouse\ninteraction works unchanged there). Two instances on one page never\ncollide: each owns its own `Block`, which owns its own cornerstone\n`RenderingEngine` — the fix for structural change 1.\n\nPhase 2 adds comparison: `setComparisonSource` brings up a second volume in\na divider split, with per-property link policies driven from the toolbar.",
+          "name": "KvaderViewerElement",
           "members": [
             {
               "kind": "field",
@@ -182,7 +182,7 @@
                 "text": "MouseToolBinding[]"
               },
               "privacy": "private",
-              "description": "Mouse-button -> tool mapping (spec §10 bindings menu), persisted to localStorage."
+              "description": "Mouse-button -> tool mapping (bindings menu), persisted to localStorage."
             },
             {
               "kind": "field",
@@ -316,7 +316,7 @@
               },
               "privacy": "private",
               "default": "false",
-              "description": "Burn-in overlay on exported frames (spec §9). Off by default."
+              "description": "Burn-in overlay on exported frames. Off by default."
             },
             {
               "kind": "field",
@@ -350,7 +350,7 @@
               "name": "onKeydown",
               "privacy": "private",
               "readonly": true,
-              "description": "Spec §10: every control carries a single-key shortcut. Bound while the\nviewer (or anything in its shadow tree) holds focus, so two viewers on one\npage never both react and a key never fires while the host is typing\nelsewhere. A shortcut is ignored when focus is in a text field."
+              "description": "Every control carries a single-key shortcut. Bound while the\nviewer (or anything in its shadow tree) holds focus, so two viewers on one\npage never both react and a key never fires while the host is typing\nelsewhere. A shortcut is ignored when focus is in a text field."
             },
             {
               "kind": "method",
@@ -361,7 +361,7 @@
                   "text": "void"
                 }
               },
-              "description": "A host that nests `<volume-viewer>` inside its own *closed* shadow root\nis documented as unsupported: nothing outside that root — devtools,\nanalytics, this library's own harness — has a way in. The element itself\nstill renders fine (its own shadow root is open, unaffected by an\nancestor's), but it says so once, loudly, since the host otherwise has\nno signal that they've boxed their own tooling out."
+              "description": "A host that nests `<kvader-viewer>` inside its own *closed* shadow root\nis documented as unsupported: nothing outside that root — devtools,\nanalytics, this library's own harness — has a way in. The element itself\nstill renders fine (its own shadow root is open, unaffected by an\nancestor's), but it says so once, loudly, since the host otherwise has\nno signal that they've boxed their own tooling out."
             },
             {
               "kind": "method",
@@ -379,7 +379,7 @@
                   }
                 }
               ],
-              "description": "Restrict the Layout menu. One entry hides the menu entirely (spec §10:\n\"hidden when only one layout is permitted\")."
+              "description": "Restrict the Layout menu. One entry hides the menu entirely (\"hidden when only one layout is permitted\")."
             },
             {
               "kind": "method",
@@ -397,7 +397,7 @@
                   }
                 }
               ],
-              "description": "Host-facing toolbar surface (spec §10 `toolbar: {...}`): where the bar\nfloats, whether it rests at reduced opacity, which groups are permitted,\nand any extra buttons the host adds. Each field is independent — passing\n`{ groups }` alone leaves position and auto-hide untouched."
+              "description": "Host-facing toolbar surface (`toolbar: {...}`): where the bar\nfloats, whether it rests at reduced opacity, which groups are permitted,\nand any extra buttons the host adds. Each field is independent — passing\n`{ groups }` alone leaves position and auto-hide untouched."
             },
             {
               "kind": "method",
@@ -465,7 +465,7 @@
                   "text": "void"
                 }
               },
-              "description": "Push the single-layout slice index/count to the toolbar (spec §10 \"single\" slice field)."
+              "description": "Push the single-layout slice index/count to the toolbar (the \"single\" slice field)."
             },
             {
               "kind": "method",
@@ -502,7 +502,7 @@
                   "text": "SessionAnnotation[]"
                 }
               },
-              "description": "Session annotations: readable and writable, never persisted (spec §1)."
+              "description": "Session annotations: readable and writable, never persisted."
             },
             {
               "kind": "method",
@@ -574,7 +574,7 @@
                   }
                 }
               ],
-              "description": "Spec §10: the draggable opacity transfer graph's control points."
+              "description": "The draggable opacity transfer graph's control points."
             },
             {
               "kind": "method",
@@ -601,7 +601,7 @@
                   "text": "void"
                 }
               },
-              "description": "Reset view: cameras back to their default framing and the window back to\nthe value range of the representation *currently* shown — reading the\nlive representation's range is the whole point (spec §5: reset after a\nrepresentation change must not land on a blank image)."
+              "description": "Reset view: cameras back to their default framing and the window back to\nthe value range of the representation *currently* shown — reading the\nlive representation's range is the whole point (reset after a\nrepresentation change must not land on a blank image)."
             },
             {
               "kind": "method",
@@ -629,7 +629,7 @@
                   }
                 }
               ],
-              "description": "Host control over what an export contains beyond the pixels (spec §9)."
+              "description": "Host control over what an export contains beyond the pixels."
             },
             {
               "kind": "method",
@@ -1231,13 +1231,13 @@
           ],
           "events": [
             {
-              "name": "vv-recording-complete",
+              "name": "kvader-recording-complete",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-state-change",
+              "name": "kvader-state-change",
               "type": {
                 "text": "CustomEvent"
               }
@@ -1257,25 +1257,25 @@
           "superclass": {
             "name": "HTMLElement"
           },
-          "tagName": "volume-viewer",
+          "tagName": "kvader-viewer",
           "customElement": true
         }
       ],
       "exports": [
         {
           "kind": "js",
-          "name": "VolumeViewerElement",
+          "name": "KvaderViewerElement",
           "declaration": {
-            "name": "VolumeViewerElement",
-            "module": "src/volume-viewer-element.ts"
+            "name": "KvaderViewerElement",
+            "module": "src/kvader-viewer-element.ts"
           }
         },
         {
           "kind": "custom-element-definition",
-          "name": "volume-viewer",
+          "name": "kvader-viewer",
           "declaration": {
-            "name": "VolumeViewerElement",
-            "module": "src/volume-viewer-element.ts"
+            "name": "KvaderViewerElement",
+            "module": "src/kvader-viewer-element.ts"
           }
         }
       ]
@@ -1724,7 +1724,7 @@
             "text": "Record<PrimaryToolId, string>"
           },
           "default": "{ pan: \"p\", zoom: \"z\", wwwc: \"w\", scroll: \"s\", length: \"l\", angle: \"a\", \"rect-roi\": \"r\", \"ellipse-roi\": \"e\", probe: \"b\", }",
-          "description": "Single-key shortcut for each primary-tool button (spec §10: every control carries one)."
+          "description": "Single-key shortcut for each primary-tool button (every control carries one)."
         },
         {
           "kind": "variable",
@@ -1925,7 +1925,7 @@
                 "text": "Set<ToolbarGroupName> | null"
               },
               "default": "null",
-              "description": "Allow-list of groups the host permits. `null` means every group; otherwise\na group is rendered only when it is in the set *and* its data condition\nholds. Set from `<volume-viewer>.configureToolbar({ groups })`."
+              "description": "Allow-list of groups the host permits. `null` means every group; otherwise\na group is rendered only when it is in the set *and* its data condition\nholds. Set from `<kvader-viewer>.configureToolbar({ groups })`."
             },
             {
               "kind": "field",
@@ -1934,7 +1934,7 @@
                 "text": "ToolbarExtraButton[]"
               },
               "default": "[]",
-              "description": "Host-supplied buttons appended to the bar; a click emits `vv-extra-action`."
+              "description": "Host-supplied buttons appended to the bar; a click emits `kvader-extra-action`."
             },
             {
               "kind": "method",
@@ -2023,7 +2023,7 @@
                 "text": "[number, number][]"
               },
               "default": "[ [0, 0], [1, 1], ]",
-              "description": "Opacity transfer graph control points, `[x, y]` in [0, 1], sorted by x (spec §10)."
+              "description": "Opacity transfer graph control points, `[x, y]` in [0, 1], sorted by x."
             },
             {
               "kind": "field",
@@ -2413,7 +2413,7 @@
               "kind": "method",
               "name": "renderOpacityGraph",
               "privacy": "private",
-              "description": "The draggable opacity transfer *graph* (spec §10). A small SVG whose\ncontrol points map to `opacityCurve3d`; dragging one emits\n`vv-opacity-curve-change` with the whole point list. Endpoints keep their\nx (0 and 1); interior points move freely and stay x-sorted."
+              "description": "The draggable opacity transfer *graph*. A small SVG whose\ncontrol points map to `opacityCurve3d`; dragging one emits\n`kvader-opacity-curve-change` with the whole point list. Endpoints keep their\nx (0 and 1); interior points move freely and stay x-sorted."
             },
             {
               "kind": "method",
@@ -2427,13 +2427,13 @@
                   }
                 }
               ],
-              "description": "Output (spec §10): reset view, save image, save animation. Always\npresent; the animation half degrades to a disabled control when the\ncurrent volume and layout offer no track to sweep."
+              "description": "Output: reset view, save image, save animation. Always\npresent; the animation half degrades to a disabled control when the\ncurrent volume and layout offer no track to sweep."
             },
             {
               "kind": "method",
               "name": "renderExtraGroup",
               "privacy": "private",
-              "description": "Host-supplied buttons (spec §10 `toolbar.extra`): a viewer embedded in a\nlarger product extends the one control surface rather than rebuilding it.\nA click emits `vv-extra-action` carrying the button id; the element routes\nit back to the host's callback."
+              "description": "Host-supplied buttons (`toolbar.extra`): a viewer embedded in a\nlarger product extends the one control surface rather than rebuilding it.\nA click emits `kvader-extra-action` carrying the button id; the element routes\nit back to the host's callback."
             },
             {
               "kind": "method",
@@ -2458,7 +2458,7 @@
               "kind": "method",
               "name": "renderExportControls",
               "privacy": "private",
-              "description": "One button opening a popover for export configuration (spec §10): the\nmenu's content changes with the selected track kind — a static/orbit/\nsplit sweep has no \"which frames\" range, so no range inputs are shown."
+              "description": "One button opening a popover for export configuration: the\nmenu's content changes with the selected track kind — a static/orbit/\nsplit sweep has no \"which frames\" range, so no range inputs are shown."
             },
             {
               "kind": "method",
@@ -2495,7 +2495,7 @@
                   }
                 }
               ],
-              "description": "Two-state lock button for camera/voi (spec §10): 🔒 locked (`offset` —\nmaintains the diff captured when locked, zero by default) or 🔓 unlocked\n(`free` — independent). `description` is the richer tooltip explaining\nwhat the property covers; right-click while locked clears the diff back\nto zero, same as the per-axis link buttons."
+              "description": "Two-state lock button for camera/voi: 🔒 locked (`offset` —\nmaintains the diff captured when locked, zero by default) or 🔓 unlocked\n(`free` — independent). `description` is the richer tooltip explaining\nwhat the property covers; right-click while locked clears the diff back\nto zero, same as the per-axis link buttons."
             },
             {
               "kind": "method",
@@ -2594,73 +2594,73 @@
               }
             },
             {
-              "name": "vv-compare-toggle",
+              "name": "kvader-compare-toggle",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-binding-change",
+              "name": "kvader-binding-change",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-slice-change",
+              "name": "kvader-slice-change",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-link-change",
+              "name": "kvader-link-change",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-clear-diff",
+              "name": "kvader-clear-diff",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-selection-change",
+              "name": "kvader-selection-change",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-representation-change",
+              "name": "kvader-representation-change",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-playback-toggle",
+              "name": "kvader-playback-toggle",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-fps-change",
+              "name": "kvader-fps-change",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-loop-change",
+              "name": "kvader-loop-change",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-comparison-selection-change",
+              "name": "kvader-comparison-selection-change",
               "type": {
                 "text": "CustomEvent"
               }
             },
             {
-              "name": "vv-record",
+              "name": "kvader-record",
               "type": {
                 "text": "CustomEvent"
               }

@@ -3,7 +3,7 @@ import {
 	inlineSourceFromTyped,
 	type RealTypedArray,
 	type VolumeMeta,
-} from "@volview/core";
+} from "@kvader/core";
 
 /**
  * The named fixture volumes the example pages and e2e specs share.
@@ -13,7 +13,7 @@ import {
  * nothing binary is committed.
  *
  * Layout rule everywhere below: x fastest, then y, z, then the extra dims in
- * declared order (`@volview/core` model/group).
+ * declared order (`@kvader/core` model/group).
  */
 export type FixtureName =
 	| "ct"
@@ -140,7 +140,7 @@ function ct(): Fixture {
 	};
 }
 
-/** Same field with only the four required meta fields — §3.6, optional metadata is optional. */
+/** Same field with only the four required meta fields: the rest is optional. */
 function ctMinimal(): Fixture {
 	const full = ct();
 	return {
@@ -338,7 +338,7 @@ function phaseRamp(): Fixture {
 }
 
 /**
- * Twelve extra axes — the toolbar-overflow subject (§8.4). Spatial dims are
+ * Twelve extra axes — the toolbar-overflow subject. Spatial dims are
  * 8×8×4 rather than the plan's 32×32×16: 2¹² groups of the larger volume is
  * 134 MB, and this fixture exists to stress the toolbar, not the renderer.
  */

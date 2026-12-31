@@ -2,9 +2,9 @@ using Test
 using Base64
 using CodecZlib
 using JSON3
-using VolView
+using Kvader
 
-const E = VolView  # internal module functions live in VolView's scope
+const E = Kvader  # internal module functions live in Kvader's scope
 
 # ── helpers ────────────────────────────────────────────────────────────────
 decode_f32(enc) = reinterpret(Float32,
@@ -128,7 +128,7 @@ end
     @test st["representation"] == "magnitude"
     @test st["playback"]["fps"] == 12
     @test Set(keys(w.sides)) == Set(["primary"])
-    @test occursin("volume-viewer", w.esm) || length(w.esm) > 1000
+    @test occursin("kvader-viewer", w.esm) || length(w.esm) > 1000
 end
 
 @testset "view: comparison adds a second side + divider state" begin

@@ -2,14 +2,14 @@ import {
 	DEFAULT_MOUSE_BINDINGS,
 	type MouseInput,
 	type MouseToolBinding,
-} from "@volview/core";
+} from "@kvader/core";
 import {
 	type BindableTool,
 	BINDABLE_TOOLS,
 	MOUSE_INPUTS,
 } from "./mouseBindingsControls";
 
-const STORAGE_KEY = "volview:mouseBindings";
+const STORAGE_KEY = "kvader:mouseBindings";
 
 function isValidBinding(b: unknown): b is MouseToolBinding {
 	if (!b || typeof b !== "object") return false;

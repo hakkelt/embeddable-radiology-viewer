@@ -40,16 +40,22 @@ importers:
       '@kitware/vtk.js':
         specifier: 'catalog:'
         version: 36.4.1(autoprefixer@10.5.4(postcss@8.5.27))(wslink@2.5.0)
-      '@volview/core':
+      '@kvader/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@volview/ui':
+      '@kvader/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
       '@axe-core/playwright':
         specifier: ^4.13.0
         version: 4.13.0(playwright-core@1.62.1)
+      '@kvader/react':
+        specifier: workspace:^
+        version: link:../../packages/react
+      '@kvader/vue':
+        specifier: workspace:^
+        version: link:../../packages/vue
       '@playwright/test':
         specifier: ^1.50.0
         version: 1.62.1
@@ -68,12 +74,6 @@ importers:
       '@vitejs/plugin-vue':
         specifier: ^5
         version: 5.2.4(vite@6.4.3(@types/node@26.4.1)(sass@1.85.0)(terser@5.51.2))(vue@3.5.42(typescript@5.9.3))
-      '@volview/react':
-        specifier: workspace:^
-        version: link:../../packages/react
-      '@volview/vue':
-        specifier: workspace:^
-        version: link:../../packages/vue
       react:
         specifier: ^19
         version: 19.2.8
@@ -95,7 +95,7 @@ importers:
 
   packages/angular:
     dependencies:
-      '@volview/ui':
+      '@kvader/ui':
         specifier: workspace:*
         version: link:../ui
     devDependencies:
@@ -136,7 +136,7 @@ importers:
 
   packages/react:
     dependencies:
-      '@volview/ui':
+      '@kvader/ui':
         specifier: workspace:*
         version: link:../ui
     devDependencies:
@@ -158,7 +158,7 @@ importers:
 
   packages/ui:
     dependencies:
-      '@volview/core':
+      '@kvader/core':
         specifier: workspace:*
         version: link:../core
       lit:
@@ -180,7 +180,7 @@ importers:
 
   packages/vue:
     dependencies:
-      '@volview/ui':
+      '@kvader/ui':
         specifier: workspace:*
         version: link:../ui
     devDependencies:

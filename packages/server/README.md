@@ -1,4 +1,4 @@
-# volview-server
+# kvader-server
 
 Reference HTTP backend for the volumetric viewer. Fresh code — shares nothing
 with the old `dataServer`.
@@ -7,7 +7,7 @@ with the old `dataServer`.
 
 ```bash
 uv pip install -e ".[serve]"
-volview-server --host 127.0.0.1 --port 8000
+kvader-server --host 127.0.0.1 --port 8000
 ```
 
 Synthetic volumes: `ct` (plain 3D `int16`), `mese` (6-echo `float32`),
@@ -36,14 +36,14 @@ HEAD /v1/volumes/{id}/slab?...         -> Content-Length only, for client-side b
 ## Embed in an app
 
 ```python
-from volview_server import ArrayVolume, VolumeStore, create_app
+from kvader_server import ArrayVolume, VolumeStore, create_app
 
 store = VolumeStore()
 store.add("study1", ArrayVolume(my_array, dims=["time"], spacing=(1, 1, 1)))
 app = create_app(store, cors_origins=["https://my-app.example"])
 ```
 
-The frontend consumes it with `HttpSource` from `@volview/core`:
+The frontend consumes it with `HttpSource` from `@kvader/core`:
 
 ```ts
 new HttpSource("http://127.0.0.1:8000", "study1", { deliversComplex: false })

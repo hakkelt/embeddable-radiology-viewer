@@ -272,9 +272,9 @@ def slab_bytes(
 def _project(block: np.ndarray, repr_: str) -> np.ndarray:
     """Complex -> real, one representation.
 
-    Mirrors `volview_server.volume._project` (and `project()` in
-    `core/src/signal/SignalTransform.ts`) deliberately: `volview` and
-    `volview-server` are independent distributions sharing only numpy, so
+    Mirrors `kvader_server.volume._project` (and `project()` in
+    `core/src/signal/SignalTransform.ts`) deliberately: `kvader` and
+    `kvader-server` are independent distributions sharing only numpy, so
     importing across them would drag fastapi into notebooks or anywidget into
     the server. Any change here belongs in all three — the wire-format tests
     on both sides assert they agree.

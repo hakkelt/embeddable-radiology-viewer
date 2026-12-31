@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 
 /**
- * Spec §12, §13, §14 — the product claim: a notebook exported to one HTML file
+ * The product claim: a notebook exported to one HTML file
  * stays interactive with the kernel dead.
  *
  * The artifact is the real one — `scripts/export_notebook.py` runs a notebook
@@ -29,7 +29,7 @@ const PYTHON = path.join(
 		? ".venv/Scripts/python.exe"
 		: ".venv/bin/python",
 );
-const BUNDLE = path.join(NOTEBOOK_PKG, "src/volview/static/widget.js");
+const BUNDLE = path.join(NOTEBOOK_PKG, "src/kvader/static/widget.js");
 
 const ONE = path.join(OUT_DIR, "one-viewer.html");
 const TWO = path.join(OUT_DIR, "two-viewers.html");
@@ -40,7 +40,7 @@ test.beforeAll(async () => {
 	test.skip(
 		!existsSync(PYTHON) || !existsSync(BUNDLE),
 		"needs packages/notebook-py/.venv and the widget bundle " +
-			"(pnpm --filter @volview/ui build:widget)",
+			"(pnpm --filter @kvader/ui build:widget)",
 	);
 	if ([ONE, TWO, COMPLEX, SAVED].every((p) => existsSync(p))) return;
 	execFileSync(PYTHON, ["scripts/export_notebook.py", OUT_DIR], {
@@ -76,7 +76,7 @@ async function open(
 /** The exported page carries no harness, so read the pixels off the canvas. */
 function stats(page: Page, index = 0) {
 	return page.evaluate((i) => {
-		const host = document.querySelectorAll("volume-viewer")[i];
+		const host = document.querySelectorAll("kvader-viewer")[i];
 		const canvas = host?.shadowRoot?.querySelector(
 			"canvas",
 		) as HTMLCanvasElement | null;
@@ -103,7 +103,7 @@ function stats(page: Page, index = 0) {
 }
 
 async function waitPainted(page: Page, index = 0): Promise<void> {
-	await page.waitForSelector("volume-viewer", { timeout: 60_000 });
+	await page.waitForSelector("kvader-viewer", { timeout: 60_000 });
 	await expect
 		.poll(async () => (await stats(page, index)).variance, { timeout: 60_000 })
 		.toBeGreaterThan(1);
@@ -128,7 +128,7 @@ test("the viewer's own payload is inline — no file: sibling is fetched", async
 	await waitPainted(page);
 
 	// Risk 7: a worker chunk, a WASM sibling or a font next to the HTML would
-	// show up here. The bundle, its compute worker and the volume are all inline,
+	// show up here. The bundle, its projection worker and the volume are all inline,
 	// and anywidget is now a named module registered in the page, so requirejs
 	// no longer probes for `anywidget.js` next to the document either.
 	expect(fileRequests).toEqual([]);
@@ -138,7 +138,7 @@ test("a fully offline open mounts the viewer", async ({ page }) => {
 	// Every non-local request is refused. The export carries its own require.js,
 	// embed-amd and anywidget module, so the widget still mounts and paints.
 	await open(page, ONE, { offline: true });
-	await page.waitForSelector("volume-viewer", { timeout: 20_000 });
+	await page.waitForSelector("kvader-viewer", { timeout: 20_000 });
 	expect((await stats(page)).variance).toBeGreaterThan(1);
 });
 
@@ -148,8 +148,8 @@ test("the export's remaining network dependencies are only the notebook shell", 
 	const remote = await open(page, ONE);
 	await waitPainted(page);
 
-	// Nothing of volview's own is fetched: every remote host here belongs to the
-	// notebook shell. If a volview asset ever appears in this list, the
+	// Nothing of kvader's own is fetched: every remote host here belongs to the
+	// notebook shell. If a kvader asset ever appears in this list, the
 	// single-file guarantee has regressed.
 	const hosts = [...new Set(remote)].sort();
 	expect(hosts).toEqual(
@@ -167,7 +167,7 @@ test("slice scroll and window/level work in the exported page", async ({
 	await waitPainted(page);
 
 	const box = (await page
-		.locator("volume-viewer canvas")
+		.locator("kvader-viewer canvas")
 		.first()
 		.boundingBox())!;
 	const cx = box.x + box.width / 2;
@@ -191,6 +191,65 @@ test("slice scroll and window/level work in the exported page", async ({
 	await expect.poll(hash).not.toBe(beforeVoi);
 });
 
+// The notebook bundle leaves out libraries the viewer does not reach, and
+// drawing tools are where a wrong guess about that surfaces.
+for (const tool of ["Length", "PlanarFreehandROI", "SplineROI"] as const) {
+	test(`${tool} can be drawn in the exported page`, async ({ page }) => {
+		const errors: string[] = [];
+		page.on("pageerror", (e) => errors.push(String(e)));
+		await open(page, ONE);
+		await waitPainted(page);
+
+		const viewer = page.locator("kvader-viewer").first();
+		await viewer.evaluate((el, name) => {
+			// biome-ignore lint/suspicious/noExplicitAny: no typings in the export
+			(el as any).setToolConfig({
+				bindings: [
+					{ toolName: "WindowLevel", mouseButton: "right" },
+					{ toolName: "Pan", mouseButton: "middle" },
+				],
+				activeAnnotations: [name],
+			});
+		}, tool);
+
+		const box = (await viewer.locator("canvas").first().boundingBox())!;
+		const cx = box.x + box.width / 2;
+		const cy = box.y + box.height / 2;
+		const r = Math.min(box.width, box.height) / 5;
+		if (tool === "SplineROI") {
+			for (const [dx, dy] of [
+				[-r, -r],
+				[r, -r],
+				[r, r],
+				[-r, r],
+				[-r, -r], // back on the first point closes the curve
+			]) {
+				await page.mouse.click(cx + dx, cy + dy);
+				await page.waitForTimeout(350); // slower than a double click
+			}
+		} else {
+			await page.mouse.move(cx + r, cy);
+			await page.mouse.down();
+			const turns = tool === "Length" ? 20 : 40; // half a turn, or a closed loop
+			for (let i = 1; i <= turns; i++) {
+				const a = (i * Math.PI) / 20;
+				await page.mouse.move(cx + r * Math.cos(a), cy + r * Math.sin(a));
+			}
+			await page.mouse.up();
+		}
+
+		await expect
+			.poll(() =>
+				viewer.evaluate(
+					// biome-ignore lint/suspicious/noExplicitAny: no typings in the export
+					(el) => (el as any).getAnnotations().length,
+				),
+			)
+			.toBe(1);
+		expect(errors).toEqual([]);
+	});
+}
+
 test("two exported viewers keep independent state", async ({ page }) => {
 	await open(page, TWO);
 	await waitPainted(page, 0);
@@ -204,7 +263,7 @@ test("two exported viewers keep independent state", async ({ page }) => {
 	const beforeB = b.hash;
 	await page.locator('[data-tool="scroll"]').first().click();
 	const box = (await page
-		.locator("volume-viewer canvas")
+		.locator("kvader-viewer canvas")
 		.first()
 		.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -251,7 +310,7 @@ test("the exported page opens on the author's saved view", async ({ page }) => {
 	await waitPainted(page);
 
 	const state = await page.evaluate(() => {
-		const host = document.querySelector("volume-viewer") as
+		const host = document.querySelector("kvader-viewer") as
 			| (HTMLElement & { getState(): Record<string, unknown> })
 			| null;
 		return host?.getState() ?? null;

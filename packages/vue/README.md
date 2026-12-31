@@ -1,14 +1,14 @@
-# @volview/vue
+# @kvader/vue
 
-Vue 3 wrapper for the `<volume-viewer>` custom element.
+Vue 3 wrapper for the `<kvader-viewer>` custom element.
 
 ```vue
 <script setup lang="ts">
-import { VolumeViewer } from "@volview/vue";
+import { KvaderViewer } from "@kvader/vue";
 </script>
 
 <template>
-  <VolumeViewer
+  <KvaderViewer
     :source="source"
     :comparison-source="other"
     layout="mpr+3d"
@@ -18,5 +18,5 @@ import { VolumeViewer } from "@volview/vue";
 ```
 
 Props map to the element's imperative methods. `expose({ element })` gives the raw element via a
-template ref. Templating `<volume-viewer>` directly still needs
+template ref. Templating `<kvader-viewer>` directly still needs
 `compilerOptions.isCustomElement` in your build; this component does not.

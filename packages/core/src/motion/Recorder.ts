@@ -49,7 +49,7 @@ export class FrameComposer {
 
 	/**
 	 * Compose `layers`, then — if `overlay` is a non-empty string — burn it into
-	 * the bottom-left corner (spec §9). The text sits on a translucent plate so
+	 * the bottom-left corner. The text sits on a translucent plate so
 	 * it stays legible over any slice, and it is drawn last so nothing covers it.
 	 */
 	compose(layers: CanvasLayer[], overlay?: string): void {
@@ -143,7 +143,7 @@ export interface RecordOptions {
 	waitForRender?: () => Promise<void>;
 	onProgress?: (done: number, total: number) => void;
 	signal?: AbortSignal;
-	/** Burn-in text for frame `i` (spec §9). Empty / undefined draws nothing. */
+	/** Burn-in text for frame `i`. Empty / undefined draws nothing. */
 	overlayFor?: (frame: number) => string | undefined;
 }
 

@@ -1,6 +1,6 @@
-import "@volview/ui";
-import { isLayoutPreset } from "@volview/core";
-import type { VolumeViewerElement } from "@volview/ui";
+import "@kvader/ui";
+import { isLayoutPreset } from "@kvader/core";
+import type { KvaderViewerElement } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel } from "../../src/lib/showcase";
 import { fixtureSource } from "../../src/lib/volumes";
@@ -12,12 +12,12 @@ import { fixtureSource } from "../../src/lib/volumes";
  * - `setLayouts([...])` restricts the toolbar Layout menu (one entry hides it);
  * - the `layout` attribute is set to a bad value on purpose — the element
  *   warns once and falls back to `single` (watch the console);
- * - "add viewer" mounts a second independent `<volume-viewer>` on the page
+ * - "add viewer" mounts a second independent `<kvader-viewer>` on the page
  *   (no RenderingEngine id collision).
  */
 
 const row = document.getElementById("row")!;
-const a = document.getElementById("a") as VolumeViewerElement;
+const a = document.getElementById("a") as KvaderViewerElement;
 const panel = mountPanel({
 	title: "layouts",
 	intro: "presets · setLayouts allow-list · invalid layout attribute",
@@ -60,7 +60,7 @@ let added = false;
 panel.addButton("add viewer", () => {
 	if (added) return;
 	added = true;
-	const b = document.createElement("volume-viewer") as VolumeViewerElement;
+	const b = document.createElement("kvader-viewer") as KvaderViewerElement;
 	row.appendChild(b);
 	void b
 		.setSource(fixtureSource("ct-oblique"))

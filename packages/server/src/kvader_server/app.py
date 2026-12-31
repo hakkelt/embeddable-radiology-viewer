@@ -48,7 +48,7 @@ def _parse_selection(params) -> dict[str, int]:
 
 
 def create_app(store: VolumeStore, *, cors_origins: list[str] | None = None) -> FastAPI:
-    app = FastAPI(title="volview-server", version="0.1.0")
+    app = FastAPI(title="kvader-server", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins if cors_origins is not None else ["*"],

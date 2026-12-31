@@ -1,5 +1,5 @@
-import type { LayoutConfig, ToolConfig, VolumeSource } from "@volview/core";
-import type { VolumeViewerElement } from "./volume-viewer-element";
+import type { LayoutConfig, ToolConfig, VolumeSource } from "@kvader/core";
+import type { KvaderViewerElement } from "./kvader-viewer-element";
 
 /**
  * The declarative surface every framework wrapper exposes: the subset of the
@@ -23,7 +23,7 @@ export interface ViewerProps {
  * which is why presence, not truthiness, decides whether it is acted on.
  */
 export function applyViewerProps(
-	el: VolumeViewerElement,
+	el: KvaderViewerElement,
 	props: ViewerProps,
 ): void {
 	if (props.layout !== undefined) el.setLayout(props.layout);

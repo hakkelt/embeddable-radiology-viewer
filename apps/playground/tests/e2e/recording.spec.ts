@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { installPageHelpers, ViewerHandle } from "../support/viewer";
 
 /**
- * Phase 3 — motion. These checks need a real WebGL context and a live
+ * Motion. These checks need a real WebGL context and a live
  * `requestAnimationFrame`, so they run here rather than in the node unit suite.
  *
  * The four scenarios live on one page, `examples/motion-3d/`, selected by
@@ -57,7 +57,7 @@ test("APNG export downloads a file and restores the selection", async ({
 	await viewer.toolbar.clickRecord();
 	const download = await downloadPromise;
 
-	expect(download.suggestedFilename()).toMatch(/^volview-axis-\d+\.png$/);
+	expect(download.suggestedFilename()).toMatch(/^kvader-axis-\d+\.png$/);
 
 	// biome-ignore lint/suspicious/noExplicitAny: window reach-in
 	const rec = await page.evaluate(() => (window as any).__LAST_RECORDING__);
@@ -116,7 +116,7 @@ test("orbit export spins the 3D camera and restores it", async ({ page }) => {
 	const downloadPromise = page.waitForEvent("download", { timeout: 45_000 });
 	await viewer.toolbar.clickRecord();
 	const download = await downloadPromise;
-	expect(download.suggestedFilename()).toMatch(/^volview-orbit-\d+\.png$/);
+	expect(download.suggestedFilename()).toMatch(/^kvader-orbit-\d+\.png$/);
 
 	const after = await camPos();
 	for (let i = 0; i < 3; i++) {

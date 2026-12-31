@@ -3,7 +3,7 @@ import {
 	findTimeAxis,
 	isTimeAxis,
 	type VolumeMeta,
-} from "@volview/core";
+} from "@kvader/core";
 
 export interface AxisSelectorSpec {
 	name: string;

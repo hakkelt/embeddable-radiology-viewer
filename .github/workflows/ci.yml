@@ -27,11 +27,11 @@ jobs:
       - run: pnpm build
       - run: pnpm -r typecheck
       - run: pnpm --filter "./packages/{core,ui}" test
-      - run: pnpm --filter @volview/ui build:widget
+      - run: pnpm --filter @kvader/ui build:widget
       - uses: actions/upload-artifact@v7
         with:
           name: widget
-          path: packages/notebook-py/src/volview/static/widget.js
+          path: packages/notebook-py/src/kvader/static/widget.js
           if-no-files-found: error
 
   python:
@@ -49,13 +49,13 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: widget
-          path: packages/notebook-py/src/volview/static
+          path: packages/notebook-py/src/kvader/static
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev]"
         env:
-          VOLVIEW_SKIP_JS_BUILD: "1" # the packages job built it
+          KVADER_SKIP_JS_BUILD: "1" # the packages job built it
       - run: python -m pytest -q
 
   julia:
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: widget
-          path: packages/notebook-py/src/volview/static
+          path: packages/notebook-py/src/kvader/static
       - uses: julia-actions/setup-julia@v3
         with:
           version: "1"
@@ -94,6 +94,15 @@ jobs:
       - run: pnpm build
       - name: Set up the reference server
         working-directory: packages/server
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -e ".[dev]"
+      # Without the bundle and this environment the offline tests skip themselves.
+      - run: pnpm --filter @kvader/ui build:widget
+      - name: Set up the notebook package
+        working-directory: packages/notebook-py
+        env:
+          KVADER_SKIP_JS_BUILD: "1"
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install -e ".[dev]"

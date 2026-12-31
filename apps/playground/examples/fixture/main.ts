@@ -1,14 +1,14 @@
-import "@volview/ui";
+import "@kvader/ui";
 import * as cornerstone from "@cornerstonejs/core";
-import type { LayoutPreset } from "@volview/core";
+import type { LayoutPreset } from "@kvader/core";
 import {
 	decodeStateFromParam,
 	encodeStateToParam,
 	HttpSource,
 	inlineSourceFromTyped,
 	type VolumeSource,
-} from "@volview/core";
-import type { VolumeViewerElement } from "@volview/ui";
+} from "@kvader/core";
+import type { KvaderViewerElement } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { ControllableSource, fixtureKernelSource } from "../../src/lib/sources";
 import {
@@ -32,7 +32,7 @@ import {
 // the element uses; this page is dev-only, so exposing it here is safe.
 (window as unknown as Record<string, unknown>).__cornerstone = cornerstone;
 // The deep-link codec, so a spec builds a link the same way this page reads one.
-(window as unknown as Record<string, unknown>).__volviewState = {
+(window as unknown as Record<string, unknown>).__kvaderState = {
 	encodeStateToParam,
 	decodeStateFromParam,
 };
@@ -51,7 +51,7 @@ function fixtureParam(
 	return raw;
 }
 
-/** Passed through verbatim: an invalid value is itself a test case (§3.8). */
+/** Passed through verbatim: an invalid value is itself a test case. */
 const layoutAttribute = params.get("layout");
 const viewerCount = params.get("viewers") === "2" ? 2 : 1;
 const primary = fixtureParam("volume", "ct") as FixtureName;
@@ -62,7 +62,7 @@ const layouts = params.get("layouts");
 /**
  * `?hostcss=1` — a host page whose global CSS is actively hostile: margins on
  * everything and a scaled, offset canvas rule. None of it may cross the shadow
- * boundary, and none of it may move the viewer's hit-testing (§5.1).
+ * boundary, and none of it may move the viewer's hit-testing.
  */
 if (params.get("hostcss") === "1") {
 	const style = document.createElement("style");
@@ -76,7 +76,7 @@ if (params.get("hostcss") === "1") {
 
 /**
  * `?offset=1` — the viewer inside a translated parent, below a tall spacer, on
- * a scrolled page: the client-to-world mapping has to survive all three (§5.2).
+ * a scrolled page: the client-to-world mapping has to survive all three.
  */
 if (params.get("offset") === "1") {
 	const spacer = document.createElement("div");
@@ -96,13 +96,12 @@ if (params.get("button") === "1") {
 
 /**
  * `?closedhost=1` — the viewer placed inside somebody else's *closed* shadow
- * root, the one nesting the element documents as unsupported (§5's shadow-DOM
- * risk). Nothing outside that root — including this harness — can reach in
+ * root, the one nesting the element documents as unsupported. Nothing outside that root — including this harness — can reach in
  * afterwards, so the element has to detect and report the situation itself
  * from `connectedCallback`, before this function's caller ever touches it.
  */
-function makeViewer(id: string): VolumeViewerElement {
-	const el = document.createElement("volume-viewer") as VolumeViewerElement;
+function makeViewer(id: string): KvaderViewerElement {
+	const el = document.createElement("kvader-viewer") as KvaderViewerElement;
 	el.id = id;
 	if (layoutAttribute !== null) el.setAttribute("layout", layoutAttribute);
 	if (params.get("closedhost") === "1") {
@@ -116,14 +115,14 @@ function makeViewer(id: string): VolumeViewerElement {
 	}
 	if (layouts !== null) el.setLayouts(layouts.split(",") as LayoutPreset[]);
 
-	// Spec §10 toolbar configuration surface, driven by query params so a spec
+	// Toolbar configuration surface, driven by query params so a spec
 	// varies it without a new page.
 	//   ?toolbarpos=top  ?toolbarautohide=1
 	//   ?toolbargroups=manipulation,output   (allow-list; others removed)
 	//   ?toolbarextra=1  (adds one host button, shortcut "x", counting clicks)
 	const toolbarPos = params.get("toolbarpos");
 	const toolbarGroups = params.get("toolbargroups");
-	const options: Parameters<VolumeViewerElement["configureToolbar"]>[0] = {};
+	const options: Parameters<KvaderViewerElement["configureToolbar"]>[0] = {};
 	if (toolbarPos === "top" || toolbarPos === "bottom")
 		options.position = toolbarPos;
 	if (params.get("toolbarautohide") === "1") options.autoHide = true;
@@ -148,7 +147,7 @@ function makeViewer(id: string): VolumeViewerElement {
 	}
 	if (Object.keys(options).length > 0) el.configureToolbar(options);
 
-	// `?burnin=1` — stamp the burn-in overlay onto exported frames (spec §9).
+	// `?burnin=1` — stamp the burn-in overlay onto exported frames.
 	if (params.get("burnin") === "1") el.configureExport({ burnIn: true });
 	return el;
 }
@@ -213,7 +212,7 @@ function sourceFor(name: FixtureName): VolumeSource {
 
 // Building a fresh source is how a host retries after a transport failure; the
 // suite needs the same factory this page used.
-(window as unknown as Record<string, unknown>).__volviewMakeSource = () =>
+(window as unknown as Record<string, unknown>).__kvaderMakeSource = () =>
 	sourceFor(primary);
 
 const ready = (async () => {

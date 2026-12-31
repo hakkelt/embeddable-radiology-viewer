@@ -11,7 +11,7 @@ test("the latest setSource wins over a slower earlier one", async ({
 	await ViewerHandle.open(page, { volume: "ct", layout: "single" });
 
 	const result = await page.evaluate(async () => {
-		const el = window.__volview!.viewers[0];
+		const el = window.__kvader!.viewers[0];
 		const source = (upper: number, delay: number) => ({
 			kind: "inline" as const,
 			deliversComplex: false,

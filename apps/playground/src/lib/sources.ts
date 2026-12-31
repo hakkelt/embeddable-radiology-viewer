@@ -6,7 +6,7 @@ import {
 	type Representation,
 	type VolumeMeta,
 	type VolumeSource,
-} from "@volview/core";
+} from "@kvader/core";
 import { markRequestAborted, recordRequest } from "./harness";
 import { type FixtureName, fixture } from "./volumes";
 
@@ -54,8 +54,8 @@ export interface ControllableOptions {
 
 /**
  * Wraps any source so the suite can see and slow down its traffic: every
- * request lands in `window.__volview.probes.requestLog()` with its tier, and
- * an aborted request is marked rather than dropped, which is what §12's
+ * request lands in `window.__kvader.probes.requestLog()` with its tier, and
+ * an aborted request is marked rather than dropped, which is what the
  * "tier 1 is never aborted" assertions read.
  */
 export class ControllableSource implements VolumeSource {
@@ -209,7 +209,7 @@ export function fixtureKernelComm(
 
 /**
  * The fake kernel projects server-side (`deliversComplex: false`) — the same
- * choice `volview`'s Python widget makes for a large complex volume, and the
+ * choice `kvader`'s Python widget makes for a large complex volume, and the
  * one that exercises the `repr=` round trip over the comm.
  */
 export function fixtureKernelSource(

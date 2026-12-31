@@ -1,5 +1,5 @@
-import "@volview/ui";
-import type { VolumeViewerElement } from "@volview/ui";
+import "@kvader/ui";
+import type { KvaderViewerElement } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel } from "../../src/lib/showcase";
 import { fixtureSource } from "../../src/lib/volumes";
@@ -18,7 +18,7 @@ import { fixtureSource } from "../../src/lib/volumes";
  *  - echo axis   — `stride-nd` both sides, cycle the echo link button.
  */
 
-const viewer = document.getElementById("viewer") as VolumeViewerElement;
+const viewer = document.getElementById("viewer") as KvaderViewerElement;
 const panel = mountPanel({
 	title: "compare",
 	intro: "divider split · camera/VOI/axis links (toolbar) · clearComparison",

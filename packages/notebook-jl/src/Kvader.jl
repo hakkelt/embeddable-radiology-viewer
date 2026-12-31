@@ -1,12 +1,12 @@
 """
-    VolView
+    Kvader
 
 IJulia binding for the embeddable N-dimensional volume viewer. Reuses the
-phase-5 JavaScript bundle unchanged; this package is the kernel side — array
+JavaScript bundle unchanged; this package is the kernel side — array
 encoding, an ipywidgets/anywidget comm shim, and a lazy slab server.
 
 ```julia
-using VolView
+using Kvader
 
 view(ct; spacing=(1, 1, 1), layout="mpr+3d")          # plain 3D
 view(series; dims=["time"], fps=10)                     # arms the player
@@ -19,7 +19,7 @@ view(pre;   compare=post, split=50, links=Dict("voi"=>"offset"))
 `ndims(array) - 3`. `"time"` is the reserved name. Arrays are taken in the axis
 order given — nothing is transposed, reduced or combined.
 """
-module VolView
+module Kvader
 
 export view
 
@@ -91,7 +91,7 @@ function view(array::AbstractArray;
         compare === nothing ? nothing : split,
         compare === nothing ? nothing : links)
 
-    return VolumeViewer(nothing, "", config, state, sides, _read_bundle())
+    return KvaderViewer(nothing, "", config, state, sides, _read_bundle())
 end
 
 end # module

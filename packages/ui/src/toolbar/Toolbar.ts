@@ -17,7 +17,7 @@ import {
 	REPRESENTATIONS,
 	type Selection,
 	type VolumeMeta,
-} from "@volview/core";
+} from "@kvader/core";
 import { css, html, LitElement } from "lit";
 import { property } from "lit/decorators.js";
 import { planDimensions } from "./axisControls";
@@ -65,7 +65,7 @@ const TOOL_GLYPHS: Record<PrimaryToolId, string> = {
 	probe: "✛",
 };
 
-/** Single-key shortcut for each primary-tool button (spec §10: every control carries one). */
+/** Single-key shortcut for each primary-tool button (spec Every control carries one). */
 export const PRIMARY_TOOL_SHORTCUTS: Record<PrimaryToolId, string> = {
 	pan: "p",
 	zoom: "z",
@@ -98,7 +98,7 @@ export type ToolbarGroupName =
 	| "output"
 	| "extra";
 
-/** A host-supplied toolbar button (spec §10 `toolbar.extra`). */
+/** A host-supplied toolbar button (`toolbar.extra`). */
 export interface ToolbarExtraButton {
 	id: string;
 	label: string;
@@ -113,11 +113,9 @@ export interface ComparisonSelectionDetail {
 }
 
 /**
- * The floating toolbar: Tools (host provides the buttons via slots in a
- * later pass; phase 1 focuses on the data-driven groups) · Signal
- * (representation, hidden when the volume is real) · Dimensions (generated
- * from `meta.extra`) · Playback (armed by a `time` axis). Compare and Export
- * are phase 2/3 and stay out of this element until then.
+ * The floating toolbar. Its groups follow the data: Signal (representation)
+ * is hidden when the volume is real, Dimensions is generated from
+ * `meta.extra`, and Playback is armed by a `time` axis.
  *
  * `extra: []` — the common, zero-config case — renders none of Signal,
  * Dimensions or Playback: no empty containers, no disabled controls. See
@@ -146,12 +144,12 @@ export class VolumeToolbar extends LitElement {
       overflow-x: auto;
       box-sizing: border-box;
     }
-    /* Spec §10: floats over the top or the bottom of the block. */
+    /* Floats over the top or the bottom of the block. */
     :host([position='top']) {
       bottom: auto;
       top: 12px;
     }
-    /* Spec §10: reduced-opacity resting state until pointer or keyboard focus enters. */
+    /* Reduced-opacity resting state until pointer or keyboard focus enters. */
     :host([auto-hide]) {
       opacity: 0.32;
     }
@@ -192,7 +190,7 @@ export class VolumeToolbar extends LitElement {
       align-items: center;
       gap: 6px;
     }
-    /* Spec §10: many named axes collapse into a popover so the later groups
+    /* Many named axes collapse into a popover so the later groups
        stay on screen. The panel is absolutely positioned so an open popover
        never widens the bar. */
     .dim-popover {
@@ -235,7 +233,7 @@ export class VolumeToolbar extends LitElement {
       font-weight: 700;
       outline: 1px solid currentColor;
     }
-    /* Every control carries a visible focus state (spec §10). */
+    /* Every control carries a visible focus state. */
     button:focus-visible,
     select:focus-visible,
     input:focus-visible {
@@ -258,7 +256,7 @@ export class VolumeToolbar extends LitElement {
 	@property({ type: Number }) sliceIndex = 0;
 	@property({ type: Number }) sliceCount = 1;
 
-	// ─── Motion / export (phase 3) ────────────────────────────────────────
+	// ─── Motion / export ────────────────────────────────────────
 	@property({ type: Number }) fps = 10;
 	@property({ attribute: false }) loop: LoopMode = "wrap";
 	/** Set true by the element while a recording runs; the Record button shows progress. */
@@ -278,7 +276,7 @@ export class VolumeToolbar extends LitElement {
 	/** Comparison-side selection, for the dual time sliders under a split. */
 	@property({ attribute: false }) comparisonSelection: Selection = {};
 
-	// ─── Host-facing configuration (spec §10 `toolbar: {...}`) ─────────────
+	// ─── Host-facing configuration (`toolbar: {...}`) ─────────────
 	/** `'top'` or `'bottom'` — where the bar floats. Reflected for the CSS. */
 	@property({ type: String, reflect: true }) position: "top" | "bottom" =
 		"bottom";
@@ -288,11 +286,11 @@ export class VolumeToolbar extends LitElement {
 	/**
 	 * Allow-list of groups the host permits. `null` means every group; otherwise
 	 * a group is rendered only when it is in the set *and* its data condition
-	 * holds. Set from `<volume-viewer>.configureToolbar({ groups })`.
+	 * holds. Set from `<kvader-viewer>.configureToolbar({ groups })`.
 	 */
 	@property({ attribute: false }) groupFilter: Set<ToolbarGroupName> | null =
 		null;
-	/** Host-supplied buttons appended to the bar; a click emits `vv-extra-action`. */
+	/** Host-supplied buttons appended to the bar; a click emits `kvader-extra-action`. */
 	@property({ attribute: false }) extra: ToolbarExtraButton[] = [];
 
 	/** Whether a group passes the host's `groups` filter. */
@@ -300,7 +298,7 @@ export class VolumeToolbar extends LitElement {
 		return !this.groupFilter || this.groupFilter.has(name);
 	}
 
-	// ─── Layout / tools / 3D (spec §10) ────────────────────────────────────
+	// ─── Layout / tools / 3D ────────────────────────────────────
 	/** Layout presets the host permits. One entry hides the Layout menu entirely. */
 	@property({ attribute: false }) layouts: LayoutPreset[] = [...LAYOUT_PRESETS];
 	@property({ attribute: false }) layout: LayoutPreset = "single";
@@ -311,13 +309,13 @@ export class VolumeToolbar extends LitElement {
 	@property({ attribute: false }) presets3d: string[] = [];
 	@property({ attribute: false }) preset3d: string | null = null;
 	@property({ type: Number }) opacity3d = 1;
-	/** Opacity transfer graph control points, `[x, y]` in [0, 1], sorted by x (spec §10). */
+	/** Opacity transfer graph control points, `[x, y]` in [0, 1], sorted by x. */
 	@property({ attribute: false }) opacityCurve3d: [number, number][] = [
 		[0, 0],
 		[1, 1],
 	];
 
-	// ─── Comparison (phase 2) ──────────────────────────────────────────────
+	// ─── Comparison ──────────────────────────────────────────────
 	/** Set by the element once a comparison source is attached; absent means "no compare available". */
 	@property({ attribute: false }) comparisonMeta: VolumeMeta | undefined;
 	@property({ attribute: false }) links: Links | undefined;
@@ -346,22 +344,22 @@ export class VolumeToolbar extends LitElement {
 
 	private emitBindingChange(bindings: MouseToolBinding[]): void {
 		this.mouseBindings = bindings;
-		this.emit<MouseToolBinding[]>("vv-binding-change", bindings);
+		this.emit<MouseToolBinding[]>("kvader-binding-change", bindings);
 	}
 
 	private emitFpsChange(fps: number): void {
 		this.fps = fps;
-		this.emit<number>("vv-fps-change", fps);
+		this.emit<number>("kvader-fps-change", fps);
 	}
 
 	private emitLoopChange(loop: LoopMode): void {
 		this.loop = loop;
-		this.emit<LoopMode>("vv-loop-change", loop);
+		this.emit<LoopMode>("kvader-loop-change", loop);
 	}
 
 	/** One axis index changed: the event carries the whole selection, not a delta. */
 	private emitSelection(name: string, value: number): void {
-		this.emit<Selection>("vv-selection-change", {
+		this.emit<Selection>("kvader-selection-change", {
 			...this.selection,
 			[name]: value,
 		});
@@ -389,7 +387,7 @@ export class VolumeToolbar extends LitElement {
 								name: this.timeAxisName() ?? "time",
 								range: this.exportRange(),
 							};
-		this.emit<RecordDetail>("vv-record", {
+		this.emit<RecordDetail>("kvader-record", {
 			track,
 			format: this.exportFormat,
 		});
@@ -511,7 +509,7 @@ export class VolumeToolbar extends LitElement {
 								raw >= 0 &&
 								raw <= this.sliceCount - 1
 							)
-								this.emit<number>("vv-slice-change", raw);
+								this.emit<number>("kvader-slice-change", raw);
 						}}
           />
           <span>/ ${this.sliceCount - 1}</span>
@@ -529,7 +527,7 @@ export class VolumeToolbar extends LitElement {
           .value=${this.layout}
           @change=${(e: Event) =>
 						this.emit<LayoutPreset>(
-							"vv-layout-change",
+							"kvader-layout-change",
 							(e.target as HTMLSelectElement).value as LayoutPreset,
 						)}
         >
@@ -552,7 +550,7 @@ export class VolumeToolbar extends LitElement {
         aria-label=${PRIMARY_TOOL_LABELS[id]}
         aria-keyshortcuts=${PRIMARY_TOOL_SHORTCUTS[id]}
         title=${`${PRIMARY_TOOL_LABELS[id]} (${PRIMARY_TOOL_SHORTCUTS[id]})`}
-        @click=${() => this.emit<PrimaryToolId>("vv-tool-change", id)}
+        @click=${() => this.emit<PrimaryToolId>("kvader-tool-change", id)}
       >
         ${glyph}
       </button>
@@ -575,7 +573,7 @@ export class VolumeToolbar extends LitElement {
           data-role="clear-measurements"
           title="Clear measurements (session-only; nothing is persisted)"
           aria-label="Clear measurements"
-          @click=${() => this.emit<void>("vv-clear-measurements", undefined)}
+          @click=${() => this.emit<void>("kvader-clear-measurements", undefined)}
         >
           ␡
         </button>
@@ -602,7 +600,7 @@ export class VolumeToolbar extends LitElement {
                 .value=${this.preset3d ?? ""}
                 @change=${(e: Event) =>
 									this.emit<string>(
-										"vv-preset-change",
+										"kvader-preset-change",
 										(e.target as HTMLSelectElement).value,
 									)}
               >
@@ -624,7 +622,7 @@ export class VolumeToolbar extends LitElement {
                 .value=${String(logPos)}
                 @input=${(e: Event) =>
 									this.emit<number>(
-										"vv-opacity-change",
+										"kvader-opacity-change",
 										10 ** Number((e.target as HTMLInputElement).value),
 									)}
               />
@@ -640,9 +638,9 @@ export class VolumeToolbar extends LitElement {
 	private draggingPointIndex: number | null = null;
 
 	/**
-	 * The draggable opacity transfer *graph* (spec §10). A small SVG whose
+	 * The draggable opacity transfer *graph*. A small SVG whose
 	 * control points map to `opacityCurve3d`; dragging one emits
-	 * `vv-opacity-curve-change` with the whole point list. Endpoints keep their
+	 * `kvader-opacity-curve-change` with the whole point list. Endpoints keep their
 	 * x (0 and 1); interior points move freely and stay x-sorted.
 	 */
 	private renderOpacityGraph() {
@@ -675,7 +673,7 @@ export class VolumeToolbar extends LitElement {
 			next[i] = [isEnd ? next[i][0] : nx, ny];
 			next.sort((a, b) => a[0] - b[0]);
 			this.opacityCurve3d = next;
-			this.emit<[number, number][]>("vv-opacity-curve-change", next);
+			this.emit<[number, number][]>("kvader-opacity-curve-change", next);
 		};
 
 		return html`
@@ -726,7 +724,7 @@ export class VolumeToolbar extends LitElement {
 	}
 
 	/**
-	 * Output (spec §10): reset view, save image, save animation. Always
+	 * Output: reset view, save image, save animation. Always
 	 * present; the animation half degrades to a disabled control when the
 	 * current volume and layout offer no track to sweep.
 	 */
@@ -738,7 +736,7 @@ export class VolumeToolbar extends LitElement {
           title="Reset view (${OUTPUT_SHORTCUTS.reset})"
           aria-label="Reset view"
           aria-keyshortcuts=${OUTPUT_SHORTCUTS.reset}
-          @click=${() => this.emit<void>("vv-reset-view", undefined)}
+          @click=${() => this.emit<void>("kvader-reset-view", undefined)}
         >
           ⟲
         </button>
@@ -747,7 +745,7 @@ export class VolumeToolbar extends LitElement {
           title="Save image (${OUTPUT_SHORTCUTS["save-image"]})"
           aria-label="Save image"
           aria-keyshortcuts=${OUTPUT_SHORTCUTS["save-image"]}
-          @click=${() => this.emit<void>("vv-save-image", undefined)}
+          @click=${() => this.emit<void>("kvader-save-image", undefined)}
         >
           💾 Save image
         </button>
@@ -757,9 +755,9 @@ export class VolumeToolbar extends LitElement {
 	}
 
 	/**
-	 * Host-supplied buttons (spec §10 `toolbar.extra`): a viewer embedded in a
+	 * Host-supplied buttons (`toolbar.extra`): a viewer embedded in a
 	 * larger product extends the one control surface rather than rebuilding it.
-	 * A click emits `vv-extra-action` carrying the button id; the element routes
+	 * A click emits `kvader-extra-action` carrying the button id; the element routes
 	 * it back to the host's callback.
 	 */
 	private renderExtraGroup() {
@@ -773,7 +771,7 @@ export class VolumeToolbar extends LitElement {
             title=${b.title ?? b.label}${b.key ? ` (${b.key})` : ""}
             aria-label=${b.label}
             aria-keyshortcuts=${b.key ?? ""}
-            @click=${() => this.emit<string>("vv-extra-action", b.id)}
+            @click=${() => this.emit<string>("kvader-extra-action", b.id)}
           >
             ${b.label}
           </button>
@@ -796,7 +794,7 @@ export class VolumeToolbar extends LitElement {
 	}
 
 	/**
-	 * One button opening a popover for export configuration (spec §10): the
+	 * One button opening a popover for export configuration: the
 	 * menu's content changes with the selected track kind — a static/orbit/
 	 * split sweep has no "which frames" range, so no range inputs are shown.
 	 */
@@ -921,7 +919,7 @@ export class VolumeToolbar extends LitElement {
           aria-pressed=${this.compareActive}
           title="Comparison split"
           @click=${() =>
-					this.emit<boolean>("vv-compare-toggle", !this.compareActive)}
+					this.emit<boolean>("kvader-compare-toggle", !this.compareActive)}
         >
           ${this.compareActive ? "Compare ✕" : "Compare"}
         </button>
@@ -935,7 +933,7 @@ export class VolumeToolbar extends LitElement {
 								title: `Camera: pan, zoom and slice position — ${cameraP === "free" ? "unlocked" : "locked"}`,
 								clearTarget: "camera",
 								onClick: () =>
-									this.emit<LinkChangeDetail>("vv-link-change", {
+									this.emit<LinkChangeDetail>("kvader-link-change", {
 										prop: "camera",
 										policy: toggleLockPolicy(cameraP),
 									}),
@@ -947,7 +945,7 @@ export class VolumeToolbar extends LitElement {
 								title: `VOI: window and level (brightness/contrast) — ${voiP === "free" ? "unlocked" : "locked"}`,
 								clearTarget: "voi",
 								onClick: () =>
-									this.emit<LinkChangeDetail>("vv-link-change", {
+									this.emit<LinkChangeDetail>("kvader-link-change", {
 										prop: "voi",
 										policy: toggleLockPolicy(voiP),
 									}),
@@ -961,7 +959,7 @@ export class VolumeToolbar extends LitElement {
 									clearTarget: { axis: axis.name },
 									onClick: axis.linkable
 										? () =>
-												this.emit<LinkChangeDetail>("vv-link-change", {
+												this.emit<LinkChangeDetail>("kvader-link-change", {
 													prop: { axis: axis.name },
 													policy: cyclePolicy(axis.policy),
 												})
@@ -977,7 +975,7 @@ export class VolumeToolbar extends LitElement {
 	}
 
 	/**
-	 * The one link-policy button (spec §10). Camera and VOI are two-state — 🔒
+	 * The one link-policy button. Camera and VOI are two-state — 🔒
 	 * locked (`offset`, holding the diff captured when locked, zero by default)
 	 * or 🔓 unlocked (`free`) — while a per-axis button cycles 🔗/↔/⊘. Both
 	 * shapes carry the same right-click: while a diff is being held, clear it
@@ -1003,7 +1001,7 @@ export class VolumeToolbar extends LitElement {
         @contextmenu=${(e: Event) => {
 					if (policy !== "offset") return;
 					e.preventDefault();
-					this.emit<ClearDiffDetail>("vv-clear-diff", clearTarget);
+					this.emit<ClearDiffDetail>("kvader-clear-diff", clearTarget);
 				}}
       >
         ${glyph}<span style="margin-left:3px">${label}</span>
@@ -1012,7 +1010,7 @@ export class VolumeToolbar extends LitElement {
 	}
 
 	/**
-	 * The `dataClient2 FrameSelector` parity control: when both series carry a
+	 * When both series carry a
 	 * `time` axis, a second slider for the comparison series plus a live
 	 * `timeDiff` readout. The 🔗/↔/⊘ button for the `time` axis (rendered above)
 	 * is the lock: `↔` holds the diff, `⊘` frees the two sliders entirely.
@@ -1038,7 +1036,7 @@ export class VolumeToolbar extends LitElement {
           .value=${String(comp)}
           @input=${(e: Event) =>
 						this.emit<ComparisonSelectionDetail>(
-							"vv-comparison-selection-change",
+							"kvader-comparison-selection-change",
 							{ name, value: Number((e.target as HTMLInputElement).value) },
 						)}
         />
@@ -1057,7 +1055,7 @@ export class VolumeToolbar extends LitElement {
           .value=${this.representation}
           @change=${(e: Event) =>
 						this.emit<Representation>(
-							"vv-representation-change",
+							"kvader-representation-change",
 							(e.target as HTMLSelectElement).value as Representation,
 						)}
         >
@@ -1151,7 +1149,7 @@ export class VolumeToolbar extends LitElement {
           aria-keyshortcuts=${OUTPUT_SHORTCUTS.play}
           aria-pressed=${this.playing}
           @click=${() =>
-						this.emit<boolean>("vv-playback-toggle", !this.playing)}
+						this.emit<boolean>("kvader-playback-toggle", !this.playing)}
         >${this.playing ? "⏸" : "▶"}</button>
         <input
           type="range"

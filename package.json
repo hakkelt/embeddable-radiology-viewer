@@ -1,5 +1,5 @@
 {
-  "name": "embeddable-radiology-viewer-workspace",
+  "name": "kvader-workspace",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.0.0",

@@ -1,11 +1,11 @@
-import "@volview/ui";
-import type { VolumeViewerElement } from "@volview/ui";
+import "@kvader/ui";
+import type { KvaderViewerElement } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel, toolbarGroups } from "../../src/lib/showcase";
 import { type FixtureName, fixtureSource } from "../../src/lib/volumes";
 
 /**
- * Zero-config mount. Hand `<volume-viewer>` a single `VolumeSource` and it
+ * Zero-config mount. Hand `<kvader-viewer>` a single `VolumeSource` and it
  * renders — no layout, no toolbar wiring. The buttons swap in the four scalar
  * `ct` fixtures (full meta, aniso spacing, oblique direction, minimal meta) so
  * the aspect-ratio / direction-cosine / optional-metadata paths are all
@@ -13,7 +13,7 @@ import { type FixtureName, fixtureSource } from "../../src/lib/volumes";
  * a plain scalar volume shows Layout / Manipulation / Measure / Output only.
  */
 
-const viewer = document.getElementById("viewer") as VolumeViewerElement;
+const viewer = document.getElementById("viewer") as KvaderViewerElement;
 const panel = mountPanel({
 	title: "basics — zero-config mount",
 	intro: "one setSource() call, no other configuration",

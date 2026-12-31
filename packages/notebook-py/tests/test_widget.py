@@ -3,12 +3,12 @@ import json
 import numpy as np
 import pytest
 
-from volview import VolumeViewer, view
+from kvader import KvaderViewer, view
 
 
 def test_view_plain_3d_builds_config_with_no_extra():
     w = view(np.zeros((8, 8, 4), dtype=np.uint16))
-    assert isinstance(w, VolumeViewer)
+    assert isinstance(w, KvaderViewer)
     assert w._config["primary"]["meta"]["extra"] == []
     assert w._config["comparison"] is None
     state = json.loads(w._state)

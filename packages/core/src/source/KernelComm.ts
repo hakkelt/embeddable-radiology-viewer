@@ -1,7 +1,7 @@
 /**
  * The transport `KernelSource` talks over — a request/response channel to a
- * live Python (or Julia, phase 7) kernel. Kept host-agnostic on purpose:
- * `@volview/core` must never import `anywidget` or ipywidgets. `@volview/ui`'s
+ * live Python or Julia kernel. Kept host-agnostic on purpose:
+ * `@kvader/core` must never import `anywidget` or ipywidgets. `@kvader/ui`'s
  * widget entry supplies the concrete implementation, mapping this onto
  * anywidget's `model.send` + `msg:custom` + binary buffers.
  */

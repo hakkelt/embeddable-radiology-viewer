@@ -1,6 +1,6 @@
 import * as cornerstone from "@cornerstonejs/core";
-import type { VolumeSource } from "@volview/ui";
-import { VolumeViewer } from "@volview/vue";
+import type { VolumeSource } from "@kvader/ui";
+import { KvaderViewer } from "@kvader/vue";
 import { createApp, defineComponent, markRaw, ref } from "vue";
 import { type FixtureName, fixtureSource } from "../../src/lib/volumes";
 
@@ -8,7 +8,7 @@ import { type FixtureName, fixtureSource } from "../../src/lib/volumes";
 const src = (name: FixtureName) => markRaw(fixtureSource(name));
 
 /**
- * §15.3 — the Vue 3 wrapper in a real app. The raw `<volume-viewer>` is
+ * The Vue 3 wrapper in a real app. The raw `<kvader-viewer>` is
  * templated directly (so `compilerOptions.isCustomElement` is exercised) and
  * the reactive `source` ref drives the adapter component beside it.
  */
@@ -18,15 +18,15 @@ let recordingCalls = 0;
 const source = ref<VolumeSource | null>(src("ct"));
 
 const Root = defineComponent({
-	components: { VolumeViewer },
+	components: { KvaderViewer },
 	setup() {
 		return { source };
 	},
 	// A raw custom element in the template + the adapter component.
 	template: `
     <div style="display:flex;width:100%;height:100%">
-      <volume-viewer ref="raw" style="flex:1"></volume-viewer>
-      <VolumeViewer :source="source" layout="single"
+      <kvader-viewer ref="raw" style="flex:1"></kvader-viewer>
+      <KvaderViewer :source="source" layout="single"
         style="flex:1" @recording-complete="onRec" />
     </div>
   `,
@@ -45,7 +45,7 @@ const Root = defineComponent({
 });
 
 const app = createApp(Root);
-app.config.compilerOptions.isCustomElement = (tag) => tag === "volume-viewer";
+app.config.compilerOptions.isCustomElement = (tag) => tag === "kvader-viewer";
 app.mount("#root");
 
 window.__fw = {
@@ -53,10 +53,10 @@ window.__fw = {
 		source.value = src(name as FixtureName);
 	},
 	element: () =>
-		(document.querySelectorAll("#root volume-viewer")[1] as HTMLElement) ??
+		(document.querySelectorAll("#root kvader-viewer")[1] as HTMLElement) ??
 		null,
 	rawElement: () =>
-		(document.querySelectorAll("#root volume-viewer")[0] as HTMLElement) ??
+		(document.querySelectorAll("#root kvader-viewer")[0] as HTMLElement) ??
 		null,
 	engineCount: () => (cornerstone.getRenderingEngines?.() ?? []).length,
 	get recordingCalls() {

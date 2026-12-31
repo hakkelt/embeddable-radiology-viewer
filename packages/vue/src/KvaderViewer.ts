@@ -1,12 +1,12 @@
-import "@volview/ui";
+import "@kvader/ui";
 import type {
 	LayoutConfig,
 	ToolConfig,
 	ViewerProps,
 	VolumeSource,
-	VolumeViewerElement,
-} from "@volview/ui";
-import { applyViewerProps } from "@volview/ui";
+	KvaderViewerElement,
+} from "@kvader/ui";
+import { applyViewerProps } from "@kvader/ui";
 import {
 	defineComponent,
 	h,
@@ -19,22 +19,22 @@ import {
 
 // Re-exported from the element that dispatches it, so all three wrappers
 // describe one event contract rather than three copies of it.
-import type { RecordingCompleteDetail } from "@volview/ui";
+import type { RecordingCompleteDetail } from "@kvader/ui";
 export type { RecordingCompleteDetail };
 
-export type VolumeViewerProps = ViewerProps;
+export type KvaderViewerProps = ViewerProps;
 
 /**
- * Thin Vue adapter over `<volume-viewer>`. Maps props to the element's
- * imperative methods and re-emits `vv-recording-complete` as
+ * Thin Vue adapter over `<kvader-viewer>`. Maps props to the element's
+ * imperative methods and re-emits `kvader-recording-complete` as
  * `recording-complete`. The raw element is exposed on the `element` ref.
  *
- * Consumers that also template `<volume-viewer>` directly must mark it a
+ * Consumers that also template `<kvader-viewer>` directly must mark it a
  * custom element in their build (`compilerOptions.isCustomElement`); using
  * this component does not require that.
  */
-export const VolumeViewer = defineComponent({
-	name: "VolumeViewer",
+export const KvaderViewer = defineComponent({
+	name: "KvaderViewer",
 	props: {
 		source: {
 			type: Object as PropType<VolumeSource | null>,
@@ -54,7 +54,7 @@ export const VolumeViewer = defineComponent({
 		"recording-complete": (_detail: RecordingCompleteDetail) => true,
 	},
 	setup(props, { emit, expose }) {
-		const el = ref<VolumeViewerElement | null>(null);
+		const el = ref<KvaderViewerElement | null>(null);
 
 		const onRecord = (e: Event) => {
 			emit(
@@ -66,7 +66,7 @@ export const VolumeViewer = defineComponent({
 		onMounted(() => {
 			const node = el.value;
 			if (!node) return;
-			node.addEventListener("vv-recording-complete", onRecord);
+			node.addEventListener("kvader-recording-complete", onRecord);
 			applyViewerProps(node, {
 				layout: props.layout,
 				toolConfig: props.toolConfig,
@@ -76,7 +76,7 @@ export const VolumeViewer = defineComponent({
 		});
 
 		onBeforeUnmount(() => {
-			el.value?.removeEventListener("vv-recording-complete", onRecord);
+			el.value?.removeEventListener("kvader-recording-complete", onRecord);
 		});
 
 		// One watcher per prop; the meaning of each lives in `applyViewerProps`.
@@ -107,6 +107,6 @@ export const VolumeViewer = defineComponent({
 
 		expose({ element: el });
 
-		return () => h("volume-viewer", { ref: el });
+		return () => h("kvader-viewer", { ref: el });
 	},
 });
