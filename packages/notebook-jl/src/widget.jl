@@ -98,7 +98,7 @@ function _on_msg(w::KvaderViewer, msg)
     end
 end
 
-"""The kernel-mode slab server — the Julia twin of notebook-py's `_handle_msg`."""
+"""The kernel-mode slab server — the Julia twin of notebook-py's `_answer`."""
 function _handle_custom(w::KvaderViewer, content, _buffers)
     op = get(content, "op", nothing)
     op in ("getMeta", "getSlab") || return

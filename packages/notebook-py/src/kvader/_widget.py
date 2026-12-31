@@ -34,10 +34,11 @@ class KvaderViewer(anywidget.AnyWidget):
     ) -> None:
         super().__init__(_config=config)
         self._sides = sides
-        self.on_msg(self._handle_msg)
+        self.on_msg(self._answer)
 
     # ─── kernel-mode slab server ────────────────────────────────────────────
-    def _handle_msg(self, _widget: Any, content: Any, _buffers: Any) -> None:
+    # Not `_handle_msg`: that is how ipywidgets receives everything the page sends.
+    def _answer(self, _widget: Any, content: Any, _buffers: Any) -> None:
         if not isinstance(content, dict):
             return
         op = content.get("op")
