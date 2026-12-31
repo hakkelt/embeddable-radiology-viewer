@@ -38,6 +38,7 @@ export const KvaderViewer = forwardRef<KvaderViewerHandle, KvaderViewerProps>(
 			comparisonSource,
 			layout,
 			toolConfig,
+			toolbar,
 			onRecordingComplete,
 			className,
 			style,
@@ -83,6 +84,11 @@ export const KvaderViewer = forwardRef<KvaderViewerHandle, KvaderViewerProps>(
 			const el = elRef.current;
 			if (el) applyViewerProps(el, { toolConfig });
 		}, [toolConfig]);
+
+		useEffect(() => {
+			const el = elRef.current;
+			if (el) applyViewerProps(el, { toolbar });
+		}, [toolbar]);
 
 		useEffect(() => {
 			const el = elRef.current;

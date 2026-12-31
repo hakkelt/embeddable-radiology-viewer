@@ -99,9 +99,7 @@ for (const transport of TRANSPORTS) {
 				layout: "single",
 			});
 			const before = await viewer.stats("axial");
-			const input = viewer.toolbar.axisInput(transport.axis);
-			await input.fill(String(transport.axisMax));
-			await input.dispatchEvent("change");
+			await viewer.toolbar.setAxis(transport.axis, transport.axisMax);
 			await expect
 				.poll(async () => (await viewer.selection())[transport.axis])
 				.toBe(transport.axisMax);

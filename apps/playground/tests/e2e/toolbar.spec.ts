@@ -1,29 +1,165 @@
+import type { ToolbarOptions } from "@kvader/ui";
 import { expect, test } from "../support/test";
+import type { MenuName } from "../support/toolbar";
 import { ViewerHandle } from "../support/viewer";
 
 /**
- * The toolbar. What is asserted here is the behaviour that exists:
- * the floating placement, the single radio set across Manipulation and
- * Measure, every measure tool actually drawing, annotations being session-only
- * but readable, and the layout menu disappearing when only one layout is
- * allowed. The host-facing configuration surface of Auto-hide,
- * `position`, a `groups` allow-list, host-supplied `extra` buttons and the
- * single-key shortcuts — is exercised by the last three tests, driven by the
- * fixture page's `toolbar*` query params.
+ * The toolbar: where it lies and how it looks, menus that are really visible,
+ * the single radio set across Manipulation and Measure, every measure tool
+ * actually drawing, annotations being session-only but readable, and what a host
+ * can configure. The fixture page passes `?toolbar=<JSON>` to `configureToolbar`.
  */
 test.describe.configure({ mode: "serial" });
 
-test("the toolbar floats over the block, centred", async ({ page }) => {
-	const viewer = await ViewerHandle.open(page, { volume: "ct" });
-	const block = (await viewer.root.boundingBox())!;
-	const bar = (await viewer.toolbar.element.boundingBox())!;
-
-	expect(bar.y).toBeGreaterThan(block.y + block.height / 2); // bottom half
-	expect(bar.y + bar.height).toBeLessThanOrEqual(block.y + block.height + 1);
-	const barCentre = bar.x + bar.width / 2;
-	const blockCentre = block.x + block.width / 2;
-	expect(Math.abs(barCentre - blockCentre)).toBeLessThan(4);
+/** The fixture page takes any toolbar option as JSON. */
+const options = (toolbar: ToolbarOptions) => ({
+	toolbar: JSON.stringify(toolbar),
 });
+
+test("the bar stays clear of the images, unless it floats", async ({
+	page,
+}) => {
+	const boxes = async (position?: ToolbarOptions["position"]) => {
+		const viewer = await ViewerHandle.open(page, {
+			volume: "ct",
+			layout: "single",
+			...options({ position }),
+		});
+		return {
+			bar: (await viewer.toolbar.bar.boundingBox())!,
+			image: (await viewer.canvas("axial").boundingBox())!,
+		};
+	};
+
+	const top = await boxes();
+	expect(top.bar.y + top.bar.height).toBeLessThanOrEqual(top.image.y + 0.5);
+
+	const left = await boxes("left");
+	expect(left.bar.x + left.bar.width).toBeLessThanOrEqual(left.image.x + 0.5);
+	expect(left.bar.height).toBeGreaterThan(left.bar.width);
+
+	const { bar, image } = await boxes("floating");
+	expect(bar.y).toBeGreaterThan(image.y + image.height / 2);
+	expect(bar.y + bar.height).toBeLessThan(image.y + image.height);
+	expect(
+		Math.abs(bar.x + bar.width / 2 - (image.x + image.width / 2)),
+	).toBeLessThan(4);
+});
+
+test("a page brings its own colours and icons", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		...options({
+			theme: { base: "stone", bar: "#241433", accent: "#ff7ac6" },
+			icons: {
+				viewBox: "0 0 10 10",
+				filled: true,
+				paths: { pan: "M1 1h8v8H1z" },
+			},
+		}),
+	});
+	const { bar, tool } = viewer.toolbar;
+	await expect(bar).toHaveCSS("background-color", "rgb(36, 20, 51)");
+	await expect(viewer.toolbar.tool("wwwc")).toHaveCSS(
+		"background-color",
+		"rgb(255, 122, 198)",
+	);
+	// What the page left out comes from the base theme…
+	await expect(bar).toHaveCSS("border-bottom-color", "rgb(71, 65, 57)");
+	// …and from the default icons.
+	const shape = (id: Parameters<typeof tool>[0]) =>
+		viewer.toolbar.tool(id).locator("path").getAttribute("d");
+	expect(await shape("pan")).toBe("M1 1h8v8H1z");
+	expect(await shape("zoom")).toBeTruthy();
+
+	// Back to a built-in look, at any time.
+	await page.evaluate(() =>
+		(window as any).__kvader.viewers[0].configureToolbar({
+			theme: "teal",
+			icons: "phosphor",
+		}),
+	);
+	await expect(bar).toHaveCSS("background-color", "rgb(14, 32, 41)");
+	expect(await shape("pan")).not.toBe("M1 1h8v8H1z");
+});
+
+test("the look can be set in HTML", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, { volume: "ct" });
+	await page.evaluate(() => {
+		const el = (window as any).__kvader.viewers[0] as HTMLElement;
+		el.setAttribute("toolbar-theme", "teal");
+		el.setAttribute("toolbar-shape", "square");
+		el.setAttribute("toolbar-position", "left");
+		el.setAttribute("toolbar-image-text", "false");
+	});
+	await expect(viewer.toolbar.bar).toHaveCSS(
+		"background-color",
+		"rgb(14, 32, 41)",
+	);
+	await expect(viewer.toolbar.tool("pan")).toHaveCSS("border-radius", "2px");
+	await expect(viewer.toolbar.bar).toHaveAttribute(
+		"aria-orientation",
+		"vertical",
+	);
+	await expect(viewer.toolbar.role("window")).toHaveCount(0);
+
+	await page.evaluate(() =>
+		(window as any).__kvader.viewers[0].removeAttribute("toolbar-position"),
+	);
+	await expect(viewer.toolbar.bar).toHaveAttribute(
+		"aria-orientation",
+		"horizontal",
+	);
+});
+
+for (const [name, look] of Object.entries({
+	top: {},
+	left: { position: "left" },
+	floating: { position: "floating" },
+} satisfies Record<string, ToolbarOptions>)) {
+	test(`every menu opens in full view and closes again (${name})`, async ({
+		page,
+	}) => {
+		const viewer = await ViewerHandle.open(page, {
+			volume: "cplx-nd",
+			compare: "cplx-nd",
+			layout: "mpr+3d",
+			...options(look),
+		});
+		const menus = await viewer.root
+			.locator("[data-menu]")
+			.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.menu));
+		expect(menus.length).toBeGreaterThanOrEqual(7);
+		for (const menu of menus as MenuName[]) {
+			await viewer.toolbar.open(menu);
+			const panel = viewer.toolbar.menu(menu);
+			await expect(panel).toBeInViewport({ ratio: 1 });
+			// Nothing lies on top of it.
+			expect(
+				await panel.evaluate((el) => {
+					const r = el.getBoundingClientRect();
+					const root = el.getRootNode() as ShadowRoot;
+					const corners = [
+						[r.left + 12, r.top + 12],
+						[r.right - 12, r.bottom - 12],
+					];
+					return corners.every(([x, y]) =>
+						el.contains(root.elementFromPoint(x, y)),
+					);
+				}),
+			).toBe(true);
+			await page.keyboard.press("Escape");
+			await expect(panel).toBeHidden();
+			await expect(viewer.toolbar.menuButton(menu)).toBeFocused();
+		}
+
+		// A click on the image closes a menu too.
+		await viewer.toolbar.open("more");
+		const box = (await viewer.canvas("axial").boundingBox())!;
+		await page.mouse.click(box.x + box.width / 2, box.y + 40);
+		await expect(viewer.toolbar.menu("more")).toBeHidden();
+	});
+}
 
 test("manipulation and measure are one exclusive radio set", async ({
 	page,
@@ -39,8 +175,15 @@ test("manipulation and measure are one exclusive radio set", async ({
 	await viewer.toolbar.selectTool("length");
 	expect(await viewer.toolbar.activeTool()).toBe("length");
 	await expect(
-		viewer.root.locator('[data-tool][aria-pressed="true"]'),
+		viewer.root.locator(
+			'[data-tool][aria-pressed="true"], [data-tool][aria-checked="true"]',
+		),
 	).toHaveCount(1);
+	// The button of the closed menu says so.
+	await expect(viewer.toolbar.menuButton("measure")).toHaveAttribute(
+		"aria-label",
+		"Measure: Length",
+	);
 });
 
 test("every measure tool draws an annotation", async ({ page }) => {
@@ -182,6 +325,7 @@ test("clear measurements empties the session", async ({ page }) => {
 		)
 		.toBeGreaterThan(0);
 
+	await viewer.toolbar.open("measure");
 	await viewer.toolbar.role("clear-measurements").click();
 	expect(
 		await page.evaluate(
@@ -197,10 +341,9 @@ test("the layout menu is hidden when only one layout is permitted", async ({
 }) => {
 	const one = await ViewerHandle.open(page, { volume: "ct", layouts: "mpr" });
 	await expect(one.toolbar.group("layout")).toHaveCount(0);
-	await expect(one.toolbar.layoutSelect).toHaveCount(0);
 
 	const many = await ViewerHandle.open(page, { volume: "ct" });
-	await expect(many.toolbar.layoutSelect.locator("option")).toHaveCount(3);
+	await expect(many.toolbar.layoutSelect.options).toHaveCount(3);
 });
 
 test("every control carries a visible focus state", async ({ page }) => {
@@ -215,45 +358,51 @@ test("every control carries a visible focus state", async ({ page }) => {
 	expect(outline).not.toContain("0px");
 });
 
-test("the toolbar stays inside the block at 480 px wide", async ({ page }) => {
-	const viewer = await ViewerHandle.open(page, { volume: "cplx-nd" });
-	await page.setViewportSize({ width: 480, height: 720 });
-	await expect
-		.poll(async () => (await viewer.root.boundingBox())!.width)
-		.toBeLessThan(500);
+test("the bar fits its viewer, from a wide page to a phone", async ({
+	page,
+}) => {
+	for (const position of ["top", "floating"] as const)
+		for (const width of [1100, 640, 390]) {
+			await page.setViewportSize({ width, height: 640 });
+			const viewer = await ViewerHandle.open(page, {
+				volume: "cplx-nd",
+				compare: "cplx-nd",
+				layout: "mpr+3d",
+				...options({ position }),
+			});
+			const { bar } = viewer.toolbar;
+			await expect
+				.poll(() => bar.evaluate((el) => el.scrollWidth - el.clientWidth))
+				.toBeLessThanOrEqual(1);
+			// One row, and buttons that are large enough to hit (WCAG 2.2: 24 px).
+			const heights = await bar
+				.locator(".button:visible")
+				.evaluateAll((els) =>
+					els.map((el) => el.getBoundingClientRect().height),
+				);
+			expect(Math.min(...heights)).toBeGreaterThanOrEqual(24);
+			expect((await bar.boundingBox())!.height).toBeLessThan(60);
 
-	const block = (await viewer.root.boundingBox())!;
-	const bar = (await viewer.toolbar.element.boundingBox())!;
-	expect(bar.x).toBeGreaterThanOrEqual(block.x - 1);
-	expect(bar.x + bar.width).toBeLessThanOrEqual(block.x + block.width + 1);
-	// It also does not eat the image: the canvas is still the tall majority.
-	expect(bar.height).toBeLessThan(block.height / 2);
+			// Nothing is lost: every tool can still be reached.
+			await viewer.toolbar.selectTool("zoom");
+			expect(await viewer.toolbar.activeTool()).toBe("zoom");
+			await expect(viewer.toolbar.role("compare")).toHaveCount(1);
+			await expect(viewer.toolbar.role("reset")).toHaveCount(1);
+		}
 });
 
-test("the toolbar auto-hides until the pointer enters", async ({ page }) => {
-	// `autoHide` puts the bar at a reduced resting opacity; a pointer or
-	// keyboard focus entering it brings it back to full.
+test("a floating bar fades until the pointer enters", async ({ page }) => {
 	const viewer = await ViewerHandle.open(page, {
 		volume: "ct",
-		toolbarautohide: "1",
+		...options({ position: "floating", autoHide: true }),
 	});
-	const bar = viewer.toolbar.element;
+	const { bar } = viewer.toolbar;
 	const opacity = () =>
 		bar.evaluate((el) => Number(getComputedStyle(el).opacity));
 
 	expect(await opacity()).toBeLessThan(0.6);
 	await bar.hover();
 	await expect.poll(opacity).toBe(1);
-
-	// `position: 'top'` floats the bar over the top of the block instead.
-	const top = await ViewerHandle.open(page, {
-		volume: "ct",
-		toolbarpos: "top",
-	});
-	const block = (await top.root.boundingBox())!;
-	const topBar = (await top.toolbar.element.boundingBox())!;
-	expect(topBar.y).toBeLessThan(block.y + block.height / 2);
-	expect(topBar.y).toBeGreaterThanOrEqual(block.y - 1);
 });
 
 test("a `groups` filter removes a group and `extra` adds a host button", async ({
@@ -267,6 +416,7 @@ test("a `groups` filter removes a group and `extra` adds a host button", async (
 	await expect(filtered.toolbar.group("output")).toHaveCount(1);
 	await expect(filtered.toolbar.group("measure")).toHaveCount(0);
 	await expect(filtered.toolbar.group("layout")).toHaveCount(0);
+	await expect(filtered.toolbar.menuButton("more")).toHaveCount(0);
 
 	const withExtra = await ViewerHandle.open(page, {
 		volume: "ct",
@@ -319,7 +469,7 @@ test("the bindings menu reassigns a mouse input, persisted to localStorage", asy
 		volume: "ct",
 		layout: "single",
 	});
-	await viewer.toolbar.openPopover("bindings-menu");
+	await viewer.toolbar.open("more");
 	const wheelSelect = viewer.toolbar.bindingSelect("wheel");
 	const middleSelect = viewer.toolbar.bindingSelect("middle");
 	await expect(wheelSelect).toHaveValue("StackScroll");
@@ -343,26 +493,92 @@ test("the bindings menu reassigns a mouse input, persisted to localStorage", asy
 		volume: "ct",
 		layout: "single",
 	});
-	await reloaded.toolbar.openPopover("bindings-menu");
+	await reloaded.toolbar.open("more");
 	await expect(reloaded.toolbar.bindingSelect("wheel")).toHaveValue("Pan");
 });
 
-test("single layout renders a slice index input alongside the extra dimensions", async ({
+test("slices move without a mouse wheel, one view at a time", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, { volume: "ct", layout: "mpr" });
+	const slices = () =>
+		page.evaluate(() =>
+			(window as any).__kvader.viewers[0].block
+				.getSlices()
+				.map((s: { index: number }) => s.index),
+		);
+	const button = (name: string) => viewer.root.getByRole("button", { name });
+	const [axial, coronal, sagittal] = (await slices()) as number[];
+
+	// The buttons say which view they move, and lie in it.
+	await button("Next coronal slice").click();
+	await expect.poll(slices).toEqual([axial, coronal + 1, sagittal]);
+	await expect(
+		viewer.root.locator('[data-view="coronal"] [data-role="slice"]'),
+	).toHaveText(`coronal ${coronal + 2} / 96`);
+	const cell = (await viewer.cell("coronal").boundingBox())!;
+	const box = (await button("Next coronal slice").boundingBox())!;
+	expect(box.x).toBeGreaterThan(cell.x);
+	expect(box.x + box.width).toBeLessThanOrEqual(cell.x + cell.width);
+	await button("Previous coronal slice").press("Enter");
+	await expect.poll(slices).toEqual([axial, coronal, sagittal]);
+
+	// Holding one down keeps going, until it is let go.
+	await button("Next coronal slice").hover();
+	await page.mouse.down();
+	await expect
+		.poll(async () => (await slices())[1])
+		.toBeGreaterThan(coronal + 4);
+	await page.mouse.up();
+	const held = await slices();
+	await page.waitForTimeout(300);
+	expect(await slices()).toEqual(held);
+
+	// The arrow keys move the view that was clicked last…
+	const image = (await viewer.cell("sagittal").boundingBox())!;
+	const middle = [image.x + image.width / 2, image.y + image.height / 2];
+	await page.mouse.click(middle[0], middle[1]);
+	await page.keyboard.press("ArrowDown");
+	await expect.poll(slices).toEqual([axial, held[1], sagittal + 1]);
+	await page.keyboard.press("ArrowUp");
+	await expect.poll(slices).toEqual([axial, held[1], sagittal]);
+	// …as do the other shortcuts, right after a click on an image.
+	await page.keyboard.press("z");
+	expect(await viewer.toolbar.activeTool()).toBe("zoom");
+	// Down is the same way as for the wheel.
+	await page.mouse.wheel(0, 120);
+	await expect.poll(async () => (await slices())[2]).toBeGreaterThan(sagittal);
+});
+
+test("the image says what it shows, until the text is turned off", async ({
 	page,
 }) => {
 	const viewer = await ViewerHandle.open(page, {
 		volume: "ct",
 		layout: "single",
 	});
-	const slice = viewer.toolbar.role("slice-index");
-	await expect(slice).toHaveCount(1);
+	const window = viewer.toolbar.role("window");
+	await expect(window).toHaveText(/W 1600\s+L 800/);
+	await expect(viewer.toolbar.role("slice")).toHaveText("axial 32 / 64");
 
-	const before = await viewer.sliceIndex();
-	await slice.fill(String(before + 2));
-	await slice.dispatchEvent("change");
-	await expect.poll(() => viewer.sliceIndex()).toBe(before + 2);
+	// Dragging with the window tool moves the numbers.
+	const box = (await viewer.canvas("axial").boundingBox())!;
+	await page.mouse.move(box.x + 200, box.y + 200);
+	await page.mouse.down();
+	await page.mouse.move(box.x + 260, box.y + 200, { steps: 6 });
+	await page.mouse.up();
+	await expect(window).not.toHaveText(/W 1600\s/);
 
-	// The group is absent entirely outside "single" layout.
-	const mpr = await ViewerHandle.open(page, { volume: "ct", layout: "mpr" });
-	await expect(mpr.toolbar.role("slice-index")).toHaveCount(0);
+	await viewer.toolbar.within("more", () =>
+		viewer.toolbar.role("image-text").click(),
+	);
+	await expect(window).toHaveCount(0);
+	await expect(viewer.toolbar.role("slice")).toHaveCount(0);
+});
+
+test("the shortcuts still work after using a slider", async ({ page }) => {
+	const viewer = await ViewerHandle.open(page, { volume: "dyn" });
+	await viewer.toolbar.role("frame").focus();
+	await page.keyboard.press("z");
+	expect(await viewer.toolbar.activeTool()).toBe("zoom");
 });

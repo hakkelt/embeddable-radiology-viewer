@@ -91,6 +91,19 @@ function toInput(spec: ViewportSpec): Types.PublicViewportInput {
 }
 
 /**
+ * cornerstone labels an image that is less exact than its data. It styles that
+ * label in the page, which a shadow root does not see: bring the style in, or
+ * the warning is black on black.
+ */
+function shareWarningStyle({ element }: ViewportSpec): void {
+	const root = element.getRootNode();
+	const selector = "style[data-fidelity-indicator]";
+	const style = document.head.querySelector(selector);
+	if (style && root instanceof ShadowRoot && !root.querySelector(selector))
+		root.append(style.cloneNode(true));
+}
+
+/**
  * The viewports of one viewer. Every method takes a viewport id; an unknown or
  * not-yet-filled viewport is skipped, or read back as `undefined`.
  */
@@ -125,10 +138,12 @@ export class Renderer {
 	setViewports(specs: ViewportSpec[]): void {
 		this.mapped.clear();
 		this.engine.setViewports(specs.map(toInput));
+		for (const spec of specs) shareWarningStyle(spec);
 	}
 
 	addViewport(spec: ViewportSpec): void {
 		this.engine.enableElement(toInput(spec));
+		shareWarningStyle(spec);
 	}
 
 	removeViewport(id: string): void {

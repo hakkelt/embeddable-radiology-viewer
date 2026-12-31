@@ -1,28 +1,31 @@
 import "@kvader/ui";
 import {
+	type IconSet,
 	type KvaderViewerElement,
 	OUTPUT_SHORTCUTS,
 	PRIMARY_TOOL_SHORTCUTS,
 	type ToolbarGroupName,
+	type ToolbarOptions,
+	type ToolbarTheme,
 } from "@kvader/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel } from "../../src/lib/showcase";
 import { fixtureSource } from "../../src/lib/volumes";
 
 /**
- * Host configuration of the floating toolbar (`configureToolbar`):
- * position, auto-hide (rests at reduced opacity), a groups allow-list, and
- * host-supplied `extra` buttons that emit `kvader-extra-action`. Single-key
- * shortcuts fire while the viewer holds focus — the reference is printed below.
+ * Host configuration of the toolbar (`configureToolbar`): colours, icons,
+ * shape and position, a groups allow-list, and host-supplied `extra` buttons
+ * that emit `kvader-extra-action`. Single-key shortcuts fire while the viewer
+ * holds focus — the reference is printed below.
  *
- * `cplx-nd` is loaded so every optional group (Signal, Dimensions, Playback…)
- * is present to be filtered.
+ * `cplx-nd` is loaded so that the optional groups for complex data and extra
+ * dimensions are present to be filtered.
  */
 
 const viewer = document.getElementById("viewer") as KvaderViewerElement;
 const panel = mountPanel({
 	title: "toolbar config",
-	intro: "position · auto-hide · groups allow-list · extra buttons",
+	intro: "theme · icons · shape · position · groups · extra buttons",
 });
 
 const ALL_GROUPS: ToolbarGroupName[] = [
@@ -38,13 +41,62 @@ const ALL_GROUPS: ToolbarGroupName[] = [
 	"extra",
 ];
 
-panel.addSelect("position", ["bottom", "top"], (value) => {
-	viewer.configureToolbar({ position: value as "top" | "bottom" });
-	panel.log(`position → ${value}`);
+/** What a page of your own could pass in. */
+const OWN_THEME: ToolbarTheme = {
+	base: "graphite",
+	bar: "#241433",
+	panel: "#38204e",
+	line: "#55356f",
+	accent: "#ff7ac6",
+	onAccent: "#2a0a1e",
+};
+/** One filled path per icon; the rest comes from Lucide. */
+const OWN_ICONS: IconSet = {
+	viewBox: "0 0 10 10",
+	filled: true,
+	paths: {
+		pan: "M5 0 7 2H3ZM5 10 3 8h4ZM0 5 2 3v4ZM10 5 8 7V3ZM4 4h2v2H4Z",
+		zoom: "M4 0a4 4 0 1 0 2.4 7.2L9 9.8 9.8 9 7.2 6.4A4 4 0 0 0 4 0Zm0 1.4a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2Z",
+		scroll: "M5 0 8 4H2ZM5 10 2 6h6Z",
+	},
+};
+
+const addOption = (name: string, choices: Record<string, ToolbarOptions>) =>
+	panel.addSelect(name, Object.keys(choices), (value) => {
+		viewer.configureToolbar(choices[value]);
+		panel.log(`configureToolbar(${JSON.stringify(choices[value])})`);
+	});
+addOption("theme", {
+	auto: { theme: "auto" },
+	light: { theme: "light" },
+	graphite: { theme: "graphite" },
+	teal: { theme: "teal" },
+	stone: { theme: "stone" },
+	"your own": { theme: OWN_THEME },
 });
-panel.addCheckbox("autoHide", false, (checked) => {
+addOption("icons", {
+	lucide: { icons: "lucide" },
+	tabler: { icons: "tabler" },
+	phosphor: { icons: "phosphor" },
+	"your own": { icons: OWN_ICONS },
+});
+addOption("shape", {
+	rounded: { shape: "rounded" },
+	square: { shape: "square" },
+	round: { shape: "round" },
+});
+addOption("position", {
+	top: { position: "top" },
+	left: { position: "left" },
+	floating: { position: "floating" },
+});
+panel.addCheckbox("autoHide (floating)", false, (checked) => {
 	viewer.configureToolbar({ autoHide: checked });
 	panel.log(`autoHide → ${checked}`);
+});
+panel.addCheckbox("imageText", true, (checked) => {
+	viewer.configureToolbar({ imageText: checked });
+	panel.log(`imageText → ${checked}`);
 });
 
 panel.addNote("groups allow-list (unchecked = removed):");

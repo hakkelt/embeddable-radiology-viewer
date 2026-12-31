@@ -52,6 +52,12 @@ view(pre;   compare=post, split=50, links=Dict("voi" => "offset"))
 - `Base` also exports `view`; `using Kvader` makes the name ambiguous, so call
   `Kvader.view(...)` or `import Kvader: view` explicitly.
 
+### Look
+
+`toolbar` sets the colours, icons and placement of the controls, for example
+`view(ct; toolbar=Dict("theme" => "stone", "position" => "left"))`. The
+[options](https://hakkelt.github.io/kvader/web#controls) are those of the web viewer.
+
 ### Embed policy
 
 `embed="auto"` (default) inlines a volume under ~10 MB gzip-encoded (and never

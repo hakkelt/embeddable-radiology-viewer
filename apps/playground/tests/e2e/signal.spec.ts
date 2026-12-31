@@ -95,7 +95,8 @@ test("the phase colormap has no seam at the wrap point", async ({ page }) => {
 	const distance = (a: number[], b: number[]) =>
 		Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
 	let biggestStep = 0;
-	for (let i = 1; i < lit.length; i++)
+	// The outermost pixels may be blended with the black around the image.
+	for (let i = 2; i < lit.length - 1; i++)
 		biggestStep = Math.max(biggestStep, distance(lit[i - 1], lit[i]));
 	expect(biggestStep).toBeLessThan(160);
 	// Both ends are the same light colour; the middle, phase 0, is dark.

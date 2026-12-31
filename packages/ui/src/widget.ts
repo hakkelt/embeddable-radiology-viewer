@@ -11,7 +11,10 @@ import {
 	type VolumeSource,
 } from "@kvader/core";
 import "./index.js";
-import type { KvaderViewerElement } from "./kvader-viewer-element.js";
+import type {
+	KvaderViewerElement,
+	ToolbarOptions,
+} from "./kvader-viewer-element.js";
 
 /**
  * anywidget entry point for `packages/notebook-py` (and, unchanged, the Julia
@@ -48,6 +51,7 @@ interface WidgetConfig {
 	primary: SideConfig;
 	comparison: SideConfig | null;
 	layout: LayoutConfig;
+	toolbar?: ToolbarOptions | null;
 }
 
 /** The minimal slice of the anywidget model object this entry point uses. */
@@ -167,6 +171,7 @@ async function render({
 
 	const { comm, dispose: disposeComm } = makeComm(model);
 
+	if (config.toolbar) viewer.configureToolbar(config.toolbar);
 	viewer.setLayout(config.layout as never);
 	const primary = sourceFromSide(config.primary, comm, "primary");
 	await viewer.setSource(primary);

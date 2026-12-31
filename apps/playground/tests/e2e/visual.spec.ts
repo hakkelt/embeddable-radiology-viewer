@@ -69,15 +69,16 @@ for (const scheme of ["light", "dark"] as const) {
 	test(`@gpu the toolbar matches its snapshot (${scheme})`, async ({
 		page,
 	}) => {
-		await page.emulateMedia({ colorScheme: scheme });
 		const viewer = await ViewerHandle.open(page, {
 			volume: "dyn",
 			compare: "dyn",
 			layout: "single",
+			toolbar: JSON.stringify({
+				theme: scheme === "dark" ? "graphite" : "light",
+			}),
 		});
-		await expect(viewer.toolbar.element).toHaveScreenshot(
-			`toolbar-${scheme}.png`,
-			{ maxDiffPixelRatio: 0.002 },
-		);
+		await expect(viewer.toolbar.bar).toHaveScreenshot(`toolbar-${scheme}.png`, {
+			maxDiffPixelRatio: 0.002,
+		});
 	});
 }

@@ -36,6 +36,17 @@ def test_compare_populates_both_sides_and_divider():
     assert state["divider"] == 40 and state["links"] == {"voi": "offset"}
 
 
+def from_browser(widget, data):
+    """Deliver a message the way the comm does, through ipywidgets."""
+    widget._handle_msg({"content": {"data": data}, "buffers": []})
+
+
+def test_the_view_comes_back_from_the_browser():
+    w = view(np.zeros((4, 4, 4), dtype=np.float32), embed=False)
+    from_browser(w, {"method": "update", "state": {"_state": "new"}, "buffer_paths": []})
+    assert w._state == "new"
+
+
 def test_kernel_mode_slab_roundtrip_through_msg_handler():
     arr = np.arange(2 * 2 * 2 * 3, dtype=np.float32).reshape((2, 2, 2, 3), order="F")
     w = view(arr, dims=["time"], embed=False)
@@ -44,10 +55,18 @@ def test_kernel_mode_slab_roundtrip_through_msg_handler():
     sent: list = []
     w.send = lambda content, buffers=None: sent.append((content, buffers))  # type: ignore
 
-    w._handle_msg(w, {"op": "getMeta", "_id": 1, "_target": "primary"}, [])
+    from_browser(
+        w, {"method": "custom", "content": {"op": "getMeta", "_id": 1, "_target": "primary"}}
+    )
     assert sent[-1][0]["meta"]["extra"][0]["name"] == "time"
 
-    w._handle_msg(w, {"op": "getSlab", "_id": 2, "_target": "primary", "sel": {"time": 1}}, [])
+    from_browser(
+        w,
+        {
+            "method": "custom",
+            "content": {"op": "getSlab", "_id": 2, "_target": "primary", "sel": {"time": 1}},
+        },
+    )
     content, buffers = sent[-1]
     assert content == {"_id": 2}
     got = np.frombuffer(buffers[0], dtype=np.float32)
@@ -63,15 +82,29 @@ def test_preview_is_replaced_by_the_full_volume_while_the_kernel_lives():
 
     sent: list = []
     w.send = lambda content, buffers=None: sent.append((content, buffers))  # type: ignore
-    w._handle_msg(w, {"op": "getMeta", "_id": 1, "_target": "primary"}, [])
+    from_browser(
+        w, {"method": "custom", "content": {"op": "getMeta", "_id": 1, "_target": "primary"}}
+    )
     meta = sent[-1][0]["meta"]
     assert meta["dims"] == [8, 8, 4] and meta["spacing"] == [1.0, 1.0, 3.0]
     assert meta["valueRanges"]["magnitude"]["upper"] == arr.max()
 
-    w._handle_msg(w, {"op": "getSlab", "_id": 2, "_target": "primary", "sel": {}}, [])
+    from_browser(
+        w,
+        {
+            "method": "custom",
+            "content": {"op": "getSlab", "_id": 2, "_target": "primary", "sel": {}},
+        },
+    )
     got = np.frombuffer(sent[-1][1][0], dtype=np.float32)
     assert np.array_equal(got, arr.ravel(order="F"))
 
 
 def test_only_a_preview_is_marked_as_one():
     assert view(np.zeros((4, 4, 4), dtype=np.uint8))._config["primary"]["preview"] is False
+
+
+def test_toolbar_options_reach_the_page():
+    look = {"theme": {"base": "stone", "accent": "#ff7ac6"}, "position": "left"}
+    assert view(np.zeros((4, 4, 2)), toolbar=look)._config["toolbar"] == look
+    assert view(np.zeros((4, 4, 2)))._config["toolbar"] is None

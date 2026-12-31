@@ -5,6 +5,7 @@ import type {
 	KvaderViewerElement,
 	LayoutConfig,
 	RecordingCompleteDetail,
+	ToolbarOptions,
 	ToolConfig,
 	ViewerProps,
 	VolumeSource,
@@ -52,6 +53,10 @@ export const KvaderViewer = defineComponent({
 			type: [String, Object] as PropType<ToolConfig | "default">,
 			default: undefined,
 		},
+		toolbar: {
+			type: Object as PropType<ToolbarOptions>,
+			default: undefined,
+		},
 	},
 	emits: {
 		"recording-complete": (_detail: RecordingCompleteDetail) => true,
@@ -73,6 +78,7 @@ export const KvaderViewer = defineComponent({
 			applyViewerProps(node, {
 				layout: props.layout,
 				toolConfig: props.toolConfig,
+				toolbar: props.toolbar,
 				source: props.source,
 				comparisonSource: props.comparisonSource,
 			});
@@ -93,6 +99,12 @@ export const KvaderViewer = defineComponent({
 			() => props.toolConfig,
 			(toolConfig) => {
 				if (el.value) applyViewerProps(el.value, { toolConfig });
+			},
+		);
+		watch(
+			() => props.toolbar,
+			(toolbar) => {
+				if (el.value) applyViewerProps(el.value, { toolbar });
 			},
 		);
 		watch(
