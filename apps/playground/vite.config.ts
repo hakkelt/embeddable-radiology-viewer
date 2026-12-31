@@ -7,6 +7,8 @@ const example = (name: string) =>
 	resolve(__dirname, "examples", name, "index.html");
 
 export default defineConfig({
+	// The docs site serves the built playground from a subfolder.
+	base: process.env.PLAYGROUND_BASE ?? "/",
 	server: { port: 5180, strictPort: true },
 	preview: { port: 4173, strictPort: true },
 	worker: { format: "es" },
