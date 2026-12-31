@@ -46,6 +46,19 @@ export function project(
 	return dst;
 }
 
+/** Stored values to displayed ones. Returns `samples` itself when there is nothing to do. */
+export function rescale<T extends ArrayLike<number>>(
+	samples: T,
+	slope = 1,
+	intercept = 0,
+): T | Float32Array {
+	const scale = slope || 1; // 0 means "not set", as in NIfTI
+	if (scale === 1 && intercept === 0) return samples;
+	const out = new Float32Array(samples.length);
+	for (let i = 0; i < out.length; i++) out[i] = samples[i] * scale + intercept;
+	return out;
+}
+
 /**
  * Quantize interleaved complex samples for transport with a *shared* scale
  * across re and im. Quantizing magnitude and phase independently instead

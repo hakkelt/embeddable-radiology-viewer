@@ -6,13 +6,25 @@ import type {
 	LayoutPreset,
 	Point3,
 	ViewportType,
+	ShownVolume,
 	VOIRange,
 } from "../model/types";
 import { type OpacityNode, Renderer, type ViewportSpec } from "../render/Renderer";
 import { ComparisonCell, clampDivider } from "./ComparisonCell";
+import { type Edge, edgeLabels } from "./orientation";
 
 /** Hard ceiling of four cells per block: a volume has four distinct views. */
 export const MAX_CELLS = 4;
+
+/** Size of the orientation labels, in CSS pixels. */
+export const LABEL_PX = 13;
+
+const LABEL_PLACEMENT: Record<Edge, string> = {
+	top: "top:var(--kvader-label-top,6px);left:50%;transform:translateX(-50%)",
+	right: "right:6px;top:50%;transform:translateY(-50%)",
+	bottom: "bottom:var(--kvader-label-bottom,6px);left:50%;transform:translateX(-50%)",
+	left: "left:6px;top:50%;transform:translateY(-50%)",
+};
 
 /** `[min, max]` of the node x positions — the domain the graph normalises over. */
 function nodeXRange(nodes: OpacityNode[]): [number, number] {
@@ -24,6 +36,8 @@ function nodeXRange(nodes: OpacityNode[]): [number, number] {
 	}
 	return [lo, hi];
 }
+
+export type Side = "primary" | "comparison";
 
 export interface Cell {
 	cellId: string;
@@ -225,6 +239,12 @@ export class Block {
 
 		this.setupVoiSync();
 		this.setupSliceIndexTracking();
+		for (const cell of this.cells)
+			this.unsubscribe.push(
+				this.renderer.on(cell.element, "camera", () =>
+					this.updateOrientationLabels(cell),
+				),
+			);
 
 		return [...this.cells];
 	}
@@ -272,8 +292,64 @@ export class Block {
 		);
 	}
 
+	/**
+	 * Name the patient side (L, A, S, ...) at the edges of every slice whose
+	 * volume says how it is oriented: a guessed label is worse than none. With a
+	 * comparison split the left edge belongs to the primary and the right edge to
+	 * the comparison; the edges they share are named only when both agree.
+	 */
+	private edgeTexts(cell: Cell): Partial<Record<Edge, string>> {
+		const of = (side: Side, viewportId: string) => {
+			const camera = this.renderer?.getCamera(viewportId);
+			return this.attached[side]?.oriented && camera
+				? edgeLabels(camera)
+				: null;
+		};
+		const a = of("primary", cell.primaryViewportId);
+		if (!this.comparisonEnabled) return a ?? {};
+		const b = of("comparison", cell.comparisonViewportId);
+		return {
+			left: a?.left,
+			right: b?.right,
+			top: a?.top === b?.top ? a?.top : undefined,
+			bottom: a?.bottom === b?.bottom ? a?.bottom : undefined,
+		};
+	}
+
+	private updateOrientationLabels(only?: Cell): void {
+		for (const cell of only ? [only] : this.cells) {
+			if (cell.viewportType === "3d") continue;
+			const host = cell.element.parentElement;
+			const texts = this.edgeTexts(cell);
+			for (const edge of Object.keys(LABEL_PLACEMENT) as Edge[]) {
+				const text = texts[edge] ?? "";
+				let el = host?.querySelector<HTMLElement>(`[data-edge="${edge}"]`);
+				if (!el && text) {
+					el = document.createElement("span");
+					el.dataset.edge = edge;
+					el.style.cssText = `position:absolute;z-index:4;pointer-events:none;color:#fff;font:600 ${LABEL_PX}px system-ui,sans-serif;text-shadow:0 0 3px #000,0 0 3px #000;${LABEL_PLACEMENT[edge]}`;
+					host?.appendChild(el);
+				}
+				// The camera moves on every frame of a drag; the text rarely changes.
+				if (el && el.textContent !== text) el.textContent = text;
+			}
+		}
+	}
+
+	/** The labels of one cell as they are on screen, for drawing into an export. */
+	getOrientationLabels(cell: Cell): { text: string; rect: DOMRect }[] {
+		const els =
+			cell.element.parentElement?.querySelectorAll<HTMLElement>("[data-edge]");
+		return Array.from(els ?? [])
+			.filter((el) => el.textContent)
+			.map((el) => ({
+				text: el.textContent ?? "",
+				rect: el.getBoundingClientRect(),
+			}));
+	}
+
 	/** Every live viewport, or only one side's. Empty before {@link attach}. */
-	private viewportIds(side?: "primary" | "comparison"): string[] {
+	private viewportIds(side?: Side): string[] {
 		const ids: string[] = [];
 		for (const cell of this.cells) {
 			if (side !== "comparison") ids.push(cell.primaryViewportId);
@@ -292,8 +368,21 @@ export class Block {
 	 * reads the wrong range" failure the data model's `valueRanges` exists to
 	 * prevent (see model/types.ts). Never rely on inference for this.
 	 */
-	async setVolume(volumeId: string, voiRange?: VOIRange): Promise<void> {
-		await this.attachVolume("primary", volumeId, voiRange);
+	async setVolume(shown: ShownVolume, side: Side = "primary"): Promise<void> {
+		await this.attachVolume(side, shown);
+	}
+
+	/**
+	 * Swap one side to another copy of the volume it shows, for example at a
+	 * higher resolution, leaving the cameras where the user put them.
+	 */
+	async replaceVolume(side: Side, shown: ShownVolume): Promise<void> {
+		const cameras = this.viewportIds(side).map(
+			(id) => [id, this.renderer?.getCamera(id)] as const,
+		);
+		await this.attachVolume(side, shown);
+		for (const [id, camera] of cameras)
+			if (camera) this.renderer?.updateCamera(id, camera);
 	}
 
 	/**
@@ -304,15 +393,15 @@ export class Block {
 	 * start inventing voxel values.
 	 */
 	private async attachVolume(
-		side: "primary" | "comparison",
-		volumeId: string,
-		voiRange?: VOIRange,
+		side: Side,
+		shown: ShownVolume,
 	): Promise<void> {
+		const { volumeId, voiRange, colormap = "gray" } = shown;
 		const renderer = this.renderer;
 		if (!renderer) return;
 		// Remembered so a layout change can put the same volumes back on the new
 		// viewports itself — see {@link restoreVolumes}.
-		this.attached[side] = { volumeId, voiRange };
+		this.attached[side] = shown;
 		// Per-viewport uploads are independent; awaiting them in sequence
 		// serializes up to four GPU attachments on every source/representation
 		// /layout change.
@@ -321,6 +410,7 @@ export class Block {
 				const id =
 					side === "primary" ? cell.primaryViewportId : cell.comparisonViewportId;
 				if (!(await renderer.setVolume(id, volumeId))) return;
+				renderer.setColormap(id, colormap);
 				if (voiRange) renderer.setVoi(id, voiRange);
 				if (cell.viewportType === "3d") this.initTransferFunction(id, voiRange);
 				renderer.setNearestInterpolation(id);
@@ -328,12 +418,11 @@ export class Block {
 			}),
 		);
 		this.applyOpacityScale();
+		this.updateOrientationLabels();
 	}
 
 	/** What is attached to each side, for re-attachment after a layout rebuild. */
-	private attached: Partial<
-		Record<"primary" | "comparison", { volumeId: string; voiRange?: VOIRange }>
-	> = {};
+	private attached: Partial<Record<Side, ShownVolume>> = {};
 
 	/**
 	 * Put the volumes back on the viewports after a layout change rebuilt them.
@@ -347,20 +436,20 @@ export class Block {
 	 */
 	async restoreVolumes(): Promise<void> {
 		const primary = this.attached.primary;
-		if (primary) await this.attachVolume("primary", primary.volumeId, primary.voiRange);
+		if (primary) await this.attachVolume("primary", primary);
 		const comparison = this.attached.comparison;
 		if (comparison && this.comparisonEnabled)
-			await this.attachVolume(
-				"comparison",
-				comparison.volumeId,
-				comparison.voiRange,
-			);
+			await this.attachVolume("comparison", comparison);
 	}
 
 	/** The live VOI (window/level) of the primary viewport — what the user set with the WindowLevel tool, not the metadata default. */
 	getPrimaryVoi(): VOIRange | undefined {
-		const cell = this.cells[0];
-		return cell && this.renderer?.getVoi(cell.primaryViewportId);
+		return this.getVoi("primary");
+	}
+
+	getVoi(side: Side): VOIRange | undefined {
+		const id = this.viewportIds(side)[0];
+		return id === undefined ? undefined : this.renderer?.getVoi(id);
 	}
 
 	/** Apply a VOI to every primary viewport without re-attaching the volume (cheap; no GPU re-upload). */
@@ -596,7 +685,12 @@ export class Block {
 				type: cell.viewportType,
 				background: this.background,
 			});
+			// Not unsubscribed: the element is discarded with the split.
+			this.renderer.on(compEl, "camera", () =>
+				this.updateOrientationLabels(cell),
+			);
 		}
+		this.updateOrientationLabels();
 		return this.getComparisonPairs();
 	}
 
@@ -605,6 +699,7 @@ export class Block {
 			this.renderer?.removeViewport(id);
 		for (const cc of this.comparisonCells) cc.destroy();
 		this.comparisonCells = [];
+		this.updateOrientationLabels();
 	}
 
 	getComparisonPairs(): LinkPair[] {
@@ -643,14 +738,6 @@ export class Block {
 			this.dividerPositions.set(cc.cell.cellId, clamped);
 			cc.setPosition(clamped);
 		}
-	}
-
-	/** Attach a volume to every comparison viewport — the counterpart of {@link setVolume}. */
-	async setComparisonVolume(
-		volumeId: string,
-		voiRange?: VOIRange,
-	): Promise<void> {
-		await this.attachVolume("comparison", volumeId, voiRange);
 	}
 
 	// ─── Motion helpers ───────────────────────────────────────────

@@ -3,14 +3,17 @@ import {
 	Enums,
 	type RenderingEngine,
 	type Types,
+	utilities,
 } from "@cornerstonejs/core";
 import { camerasClose, voiClose } from "../link/linkMath";
 import type {
 	CameraState,
+	Colormap,
 	Point3,
 	ViewportType,
 	VOIRange,
 } from "../model/types";
+import { colormapPoints } from "./colormaps";
 import { createRenderingEngine, ensureCornerstoneInitialized } from "./init";
 
 const { Events, OrientationAxis } = Enums;
@@ -98,6 +101,9 @@ export class Renderer {
 		this.engine = engine;
 	}
 
+	/** Viewports that were ever given a colormap; cornerstone then stops making its own. */
+	private readonly mapped = new Set<string>();
+
 	/** Each viewer owns its renderer and must call {@link destroy} on teardown. */
 	static async create(name: string): Promise<Renderer> {
 		await ensureCornerstoneInitialized();
@@ -116,6 +122,7 @@ export class Renderer {
 
 	/** Replace every viewport. */
 	setViewports(specs: ViewportSpec[]): void {
+		this.mapped.clear();
 		this.engine.setViewports(specs.map(toInput));
 	}
 
@@ -124,6 +131,7 @@ export class Renderer {
 	}
 
 	removeViewport(id: string): void {
+		this.mapped.delete(id);
 		try {
 			this.engine.disableElement(id);
 		} catch {
@@ -182,6 +190,20 @@ export class Renderer {
 		this.actor(id)
 			?.getProperty()
 			.setInterpolationType(Enums.InterpolationType.NEAREST);
+	}
+
+	/** Call after {@link setVolume}, which starts from grey, and before {@link setVoi}. */
+	setColormap(id: string, colormap: Colormap): void {
+		if (colormap === "gray" && !this.mapped.has(id)) return;
+		const name = `kvader-${colormap}`;
+		if (!utilities.colormap.getColormap(name))
+			utilities.colormap.registerColormap({
+				ColorSpace: "RGB",
+				Name: name,
+				RGBPoints: colormapPoints(colormap),
+			});
+		this.mapped.add(id);
+		this.viewport(id)?.setProperties?.({ colormap: { name } });
 	}
 
 	getVoi(id: string): VOIRange | undefined {

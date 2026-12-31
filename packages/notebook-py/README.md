@@ -23,6 +23,10 @@ are taken in the axis order given — nothing is transposed, reduced, or
 combined. Coil combination, repetition averaging and projection along an axis
 are the caller's job in NumPy.
 
+`direction` is the 3×3 direction cosine matrix, flattened row by row, in LPS
+coordinates (SimpleITK's `GetDirection()`). With it, slices are placed as they
+lie in the patient and labelled L/R, A/P and S/I; without it there are no labels.
+
 ## Embed policy (`embed=`)
 
 | value       | behaviour |
@@ -30,7 +34,7 @@ are the caller's job in NumPy.
 | `"auto"`    | inline when the gzip-encoded payload is < 10 MB, else kernel-only with a warning |
 | `True`      | always inline; warns with the measured encoded size when > 10 MB |
 | `False`     | kernel-only — slabs fetched lazily while the kernel is alive |
-| `"preview"` | inline a 2×-downsampled volume; full resolution is not shown |
+| `"preview"` | inline a 2×-downsampled volume; a live kernel replaces it with the full one, an export keeps the preview |
 
 Inlined data rides in the notebook JSON, so an `nbconvert`-ed HTML stays
 interactive with the kernel dead. Complex multi-coil data embeds the raw

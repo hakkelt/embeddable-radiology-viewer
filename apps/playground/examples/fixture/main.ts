@@ -185,7 +185,7 @@ function sourceFor(name: FixtureName): VolumeSource {
 			const base = params.get("base") ?? "http://127.0.0.1:8199";
 			const remote = params.get("remote") ?? "ct";
 			const http = new HttpSource(base, remote, {
-				deliversComplex: remote === "raw",
+				deliversComplex: remote === "raw" && params.get("projects") !== "1",
 				// `?pyramid=1` opts the backend volume into coarse-first loading.
 				pyramidLevels: params.get("pyramid") === "1" ? 3 : undefined,
 			});

@@ -52,9 +52,12 @@ function buildMetadata(meta: VolumeMeta): Metadata {
 }
 
 function placement(meta: VolumeMeta) {
+	const m = meta.direction ?? DEFAULT_DIRECTION;
 	return {
 		origin: (meta.origin ?? [0, 0, 0]) as unknown as CsPoint3,
-		direction: (meta.direction ?? DEFAULT_DIRECTION) as unknown as Mat3,
+		// cornerstone wants the three axis vectors one after the other; those are
+		// the columns of our row-major matrix.
+		direction: [0, 3, 6, 1, 4, 7, 2, 5, 8].map((i) => m[i]) as unknown as Mat3,
 	};
 }
 
@@ -190,8 +193,9 @@ export class DynamicVolumeLoader {
 		const range = this.meta.valueRanges[repr] ?? FALLBACK_RANGE;
 		return {
 			imageId,
-			intercept: this.meta.intercept ?? 0,
-			slope: this.meta.slope ?? 1,
+			// Already applied to the samples.
+			intercept: 0,
+			slope: 1,
 			windowCenter: (range.upper + range.lower) / 2,
 			windowWidth: range.upper - range.lower,
 			color: false,

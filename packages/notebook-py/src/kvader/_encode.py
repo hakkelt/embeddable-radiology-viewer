@@ -17,6 +17,7 @@ import base64
 import gzip
 import warnings
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 import numpy as np
@@ -57,6 +58,16 @@ class EncodedVolume:
     base64: str | None
     delivers_complex: bool
     raw: np.ndarray  # kept for the kernel-mode slab server
+    # Set for a preview: `meta` and `base64` describe a downsampled copy of `raw`,
+    # and these are the arguments that describe `raw` itself.
+    preview_of: dict | None = None
+
+    @cached_property
+    def full_meta(self) -> dict:
+        """Metadata of `raw`. Built on demand: it walks the whole array."""
+        if self.preview_of is None:
+            return self.meta
+        return build_meta(self.raw, **self.preview_of)[0]
 
 
 def _spatial_and_extra(shape: tuple[int, ...], dims: list[str] | None):
@@ -168,9 +179,8 @@ def encode(
 
     if embed == "preview":
         # Downsample every spatial axis by 2 for the inline copy.
-        # The meta is built from the downsampled array only — building it for the
-        # full-resolution one first would walk the whole hypervolume (twice, for
-        # complex data) just to throw the result away.
+        # The meta is built from the downsampled array only; a live kernel builds
+        # the full one when the frontend asks for it (`full_meta`).
         sl = tuple(slice(None, None, 2) for _ in range(3)) + tuple(
             slice(None) for _ in range(arr.ndim - 3)
         )
@@ -188,6 +198,7 @@ def encode(
             base64=base64.b64encode(blob).decode("ascii"),
             delivers_complex=delivers_complex,
             raw=arr,
+            preview_of=meta_kwargs,
         )
 
     meta, is_complex, wire_dtype = build_meta(arr, **meta_kwargs)

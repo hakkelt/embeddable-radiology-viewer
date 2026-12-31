@@ -18,8 +18,10 @@ VolumeSource ──> VolumeController ──> Block (≤ 4 cells) ──> corner
   element; what a prop *does* lives once, in `applyViewerProps`.
 - **`VolumeSource`** is the only thing that knows where data comes from. Nothing above it may depend on the
   transport.
-- Cornerstone's `init()` is process-global; every viewer owns its own `RenderingEngine`. Several viewers on
-  one page is a supported case, and the normal one in a notebook.
+- **`packages/core/src/render`** is the only code that imports cornerstone, and a test keeps it that way. The
+  rest speaks in viewport ids, volume ids and this package's own types.
+- Cornerstone's `init()` is process-global; every viewer owns its own `Renderer`. Several viewers on one page
+  is a supported case, and the normal one in a notebook.
 
 ## Data rules
 
@@ -31,6 +33,10 @@ VolumeSource ──> VolumeController ──> Block (≤ 4 cells) ──> corner
   (magnitude, phase, …) is a per-sample display transform and is allowed.
 - The complex projection exists in TypeScript, Python (twice: notebook and server) and Julia. Change all of
   them together.
+- `slope` and `intercept` are applied when samples arrive, so everything above sees displayed values, and
+  `valueRanges` is in those units. Complex samples are never rescaled.
+- `direction` is row-major with the axis vectors as its columns, as in ITK. Cornerstone wants them one after
+  the other, so `render/volumes.ts` transposes it. Patient coordinates are LPS.
 - An unknown axis name or out-of-range index is an error, never a silent index 0.
 
 ## Cornerstone constraints
@@ -47,6 +53,10 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
 - `filterRequests` cancels queued requests, not running ones; those need the source's `AbortSignal`. An aborted
   request must settle rather than reject, or it surfaces as an unhandled rejection.
 - Cornerstone's own load order for dynamic volumes puts the displayed group last, so it is bypassed.
+- Browsers keep about 16 WebGL contexts per page and drop the oldest beyond that. Cornerstone would open a pool
+  of 7 per viewer and use one of them, so the pool size is set to 1.
+- Setting a volume resets the camera, and a colormap outlives the volume it was set for. `Block` restores the
+  first and sets the second every time.
 - Orbiting a 3D viewport, or linking two, uploads no textures. The cost of a 3D split is rasterization alone.
 
 ## Notebook constraints
@@ -64,9 +74,7 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
 
 ## Known gaps
 
-- `embed="preview"` shows only the downsampled copy; it does not stream full resolution from a live kernel.
-- `slope`/`intercept` are ignored for volumes without extra axes.
-- There are no patient-orientation labels, and phase has no cyclic colormap.
+- `embed="preview"` is replaced by the full volume only with a Python kernel; the Julia package does not offer it.
 - The Angular wrapper is private: it ships JIT output only, targets Angular 19, and has no browser test.
 - The wrappers import the element at module load, so they are not safe to server-render.
 - VS Code notebooks and a live IJulia session have not been tested.

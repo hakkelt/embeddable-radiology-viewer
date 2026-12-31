@@ -7,7 +7,9 @@ import {
 	defaultLinks,
 	FrameComposer,
 	findTimeAxis,
+	isComplexDtype,
 	isLayoutPreset,
+	LABEL_PX,
 	type LayoutConfig,
 	type LayoutPreset,
 	LinkManager,
@@ -25,6 +27,7 @@ import {
 	resolveAxisIndex,
 	type Selection,
 	type SessionAnnotation,
+	type Side,
 	sliceTrack,
 	splitTrack,
 	ToolBinding,
@@ -32,6 +35,7 @@ import {
 	type ViewerState,
 	VolumeController,
 	type VolumeSource,
+	voiClose,
 } from "@kvader/core";
 import "./toolbar/Toolbar";
 import { loadOrDefaultMouseBindings, saveMouseBindings } from "./toolbar/mouseBindingsStorage";
@@ -151,7 +155,9 @@ export class KvaderViewerElement extends HTMLElement {
 		const style = document.createElement("style");
 		style.textContent = `
       :host { display: block; position: relative; width: 100%; height: 100%; min-height: 200px; }
-      .stage { position: absolute; inset: 0; }
+      /* Keeps the orientation labels clear of the toolbar. */
+      .stage { position: absolute; inset: 0; --kvader-label-bottom: 52px; }
+      .stage:has(~ volume-toolbar[position='top']) { --kvader-label-top: 52px; --kvader-label-bottom: 6px; }
     `;
 		root.appendChild(style);
 
@@ -606,7 +612,7 @@ export class KvaderViewerElement extends HTMLElement {
 			const name = Object.keys(sel)[0];
 			if (name) parts.push(`${name} ${(sel[name] ?? 0) + 1}`);
 		}
-		if (this.controller?.meta.dtype.startsWith("complex"))
+		if (this.controller && isComplexDtype(this.controller.meta.dtype))
 			parts.push(this.controller.representation);
 		return parts.length ? parts.join("  ·  ") : "Kvader";
 	}
@@ -689,18 +695,12 @@ export class KvaderViewerElement extends HTMLElement {
 		// Progressive load: when the controller paints a coarse
 		// pyramid level first, re-point the viewport at the full-resolution
 		// build once it lands.
-		controller.onVolumeRefined = (volumeId) => {
-			if (this.controller !== controller) return;
-			void this.block.setVolume(volumeId, controller.voiRange).then(() => {
-				this.block.render();
-			});
+		controller.onVolumeRefined = () => {
+			if (this.controller === controller) void this.sharpen("primary", controller);
 		};
 
 		this.toolBinding.setupToolGroups(this.block.getCells(), this.effectiveToolConfig());
-		await this.block.setVolume(
-			controller.activeVolumeId,
-			controller.voiRange,
-		);
+		await this.block.setVolume(controller.shown);
 		if (gen !== this.sourceGen) return;
 
 		this.toolbar.meta = controller.meta;
@@ -717,6 +717,72 @@ export class KvaderViewerElement extends HTMLElement {
 		if (this.comparisonSource && this.compareEnabled)
 			await this.activateComparison();
 		this.emitState();
+	}
+
+	/**
+	 * Replace one side's source by a better copy of the same volume, such as the
+	 * full-resolution one behind a preview. The old copy stays on screen until
+	 * the new one is ready, and for good if loading fails; the view does not
+	 * change. Without effect if another source is set in the meantime.
+	 */
+	async upgradeSource(
+		source: VolumeSource,
+		side: Side = "primary",
+	): Promise<void> {
+		const primary = side === "primary";
+		const current = () =>
+			primary ? this.controller : this.comparisonController;
+		const old = current();
+		if (!old) throw new Error("upgradeSource: there is no volume to upgrade");
+		const next = await VolumeController.create(source, old);
+		try {
+			// The user may have moved on while it was loading.
+			while (current() === old && next.representation !== old.representation)
+				await next.setRepresentation(old.representation);
+		} catch (err) {
+			next.destroy();
+			throw err;
+		}
+		if (current() !== old) {
+			next.destroy();
+			return;
+		}
+		next.setSelection(old.selection);
+		next.onVolumeRefined = () => {
+			if (current() === next) void this.sharpen(side, next);
+		};
+		// A representation switch still waiting for the old copy is now moot.
+		this.representationGen++;
+		if (primary) {
+			this.source = source;
+			this.controller = next;
+			this.toolbar.meta = next.meta;
+			this.toolbar.representation = next.representation;
+		} else {
+			this.comparisonSource = source;
+			this.comparisonControllerSource = source;
+			this.comparisonController = next;
+			this.toolbar.comparisonMeta = next.meta;
+		}
+		await this.sharpen(side, next, old.voiRange);
+		old.destroy();
+	}
+
+	/** Show a sharper copy of what `side` shows, keeping camera, slice and window. */
+	private async sharpen(
+		side: Side,
+		controller: VolumeController,
+		oldRange = controller.voiRange,
+	): Promise<void> {
+		if (side === "comparison" && !this.block.comparisonEnabled) return;
+		const live = this.block.getVoi(side);
+		const untouched = !live || voiClose(live, oldRange);
+		await this.block.replaceVolume(side, {
+			...controller.shown,
+			voiRange: untouched ? controller.voiRange : live,
+		});
+		this.block.render();
+		if (side === "primary") this.refreshSliceInfo();
 	}
 
 	/**
@@ -766,6 +832,10 @@ export class KvaderViewerElement extends HTMLElement {
 			this.comparisonController?.destroy();
 			this.comparisonController = next;
 			this.comparisonControllerSource = this.comparisonSource;
+			next.onVolumeRefined = () => {
+				if (this.comparisonController === next && this.block.comparisonEnabled)
+					void this.sharpen("comparison", next);
+			};
 			built = true;
 		}
 		const comparison = this.comparisonController;
@@ -776,10 +846,7 @@ export class KvaderViewerElement extends HTMLElement {
 				this.block.getCells(),
 				this.block.getRenderer().id,
 			);
-			await this.block.setComparisonVolume(
-				comparison.activeVolumeId,
-				comparison.voiRange,
-			);
+			await this.block.setVolume(comparison.shown, "comparison");
 			if (gen !== this.comparisonGen) return;
 
 			this.linkManager = new LinkManager(this.block.getRenderer());
@@ -919,10 +986,10 @@ export class KvaderViewerElement extends HTMLElement {
 		const controller = this.controller;
 		if (!controller) return;
 		const gen = ++this.representationGen;
-		const volumeId = await controller.setRepresentation(repr);
+		await controller.setRepresentation(repr);
 		// A slow build must not land on top of a representation chosen after it.
 		if (gen !== this.representationGen) return;
-		await this.block.setVolume(volumeId, controller.voiRange);
+		await this.block.setVolume(controller.shown);
 		if (gen !== this.representationGen) return;
 		this.toolbar.representation = repr;
 		// Representation is always synced while a comparison is active — it is
@@ -937,13 +1004,13 @@ export class KvaderViewerElement extends HTMLElement {
 		const comparison = this.comparisonController;
 		if (!comparison) return;
 		const gen = this.representationGen;
-		const id = await comparison.setRepresentation(repr);
+		await comparison.setRepresentation(repr);
 		if (
 			gen !== this.representationGen ||
 			comparison !== this.comparisonController
 		)
 			return;
-		await this.block.setComparisonVolume(id, comparison.voiRange);
+		await this.block.setVolume(comparison.shown, "comparison");
 	}
 
 	// ─── Motion ────────────────────────────────────────────────────
@@ -1106,6 +1173,7 @@ export class KvaderViewerElement extends HTMLElement {
 			viewportId: string,
 			side: "primary" | "comparison",
 			frac: number,
+			labels?: CanvasLayer["labels"],
 		): void => {
 			const canvas = renderer.canvas(viewportId);
 			if (!canvas) return;
@@ -1115,19 +1183,27 @@ export class KvaderViewerElement extends HTMLElement {
 			const dw = r.width * scale;
 			const dh = r.height * scale;
 			if (!split) {
-				layers.push({ canvas, dx, dy, dw, dh });
+				layers.push({ canvas, dx, dy, dw, dh, labels });
 				return;
 			}
 			const clip =
 				side === "primary"
 					? { x: dx, y: dy, w: dw * frac, h: dh }
 					: { x: dx + dw * frac, y: dy, w: dw * (1 - frac), h: dh };
-			layers.push({ canvas, dx, dy, dw, dh, clip });
+			layers.push({ canvas, dx, dy, dw, dh, clip, labels });
 		};
 
 		for (const cell of this.block.getCells()) {
 			const frac = split ? this.block.getDividerPosition(cell.cellId) / 100 : 1;
-			push(cell.primaryViewportId, "primary", frac);
+			const labels = this.block
+				.getOrientationLabels(cell)
+				.map(({ text, rect }) => ({
+					text,
+					x: (rect.left + rect.width / 2 - stageRect.left) * scale,
+					y: (rect.top + rect.height / 2 - stageRect.top) * scale,
+					px: LABEL_PX * scale,
+				}));
+			push(cell.primaryViewportId, "primary", frac, labels);
 			if (split) push(cell.comparisonViewportId, "comparison", frac);
 		}
 		return layers;

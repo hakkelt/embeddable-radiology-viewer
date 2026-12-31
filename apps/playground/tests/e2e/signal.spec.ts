@@ -98,6 +98,23 @@ test("the phase colormap has no seam at the wrap point", async ({ page }) => {
 	for (let i = 1; i < lit.length; i++)
 		biggestStep = Math.max(biggestStep, distance(lit[i - 1], lit[i]));
 	expect(biggestStep).toBeLessThan(160);
+	// Both ends are the same light colour; the middle, phase 0, is dark.
+	expect(distance(lit[1], lit[lit.length - 2])).toBeLessThan(40);
+	const sum = (p: number[]) => p[0] + p[1] + p[2];
+	expect(sum(lit[1])).toBeGreaterThan(550);
+	expect(sum(lit[lit.length >> 1])).toBeLessThan(200);
+
+	// And back to grey for everything that is not a phase.
+	await viewer.toolbar.representationSelect.selectOption("real");
+	await expect
+		.poll(async () => {
+			const grey = await rowPixels(
+				viewer.canvas("axial"),
+				Math.floor(stats.height / 2),
+			);
+			return Math.max(...grey.map((p) => Math.max(...p) - Math.min(...p)));
+		})
+		.toBeLessThan(4);
 });
 
 test("projection keeps the main thread alive", async ({ page }) => {
