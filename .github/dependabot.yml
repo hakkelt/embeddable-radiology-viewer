@@ -1,0 +1,51 @@
+# Once a week, one pull request per group. Other major versions come one by one,
+# because they usually need changes. Releases wait a week before they are
+# proposed, so that a broken or malicious one has time to be found; security
+# updates do not wait.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      # These only work together at the same version.
+      cornerstone:
+        patterns: ["@cornerstonejs/*"]
+      npm:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directories: [/packages/notebook-py, /packages/server]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    # The packages support a range of versions: only touch it if it is too narrow.
+    versioning-strategy: increase-if-necessary
+    groups:
+      python:
+        update-types: [minor, patch]
+
+  - package-ecosystem: julia
+    directories: [/packages/notebook-jl, /packages/notebook-jl/quality]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      julia:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/*]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
