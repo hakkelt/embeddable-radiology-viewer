@@ -34,10 +34,10 @@ include("encode.jl")
 include("widget.jl")
 
 function _initial_state(layout, select, repr_, fps, split, links)
-    st = Dict{String,Any}(
+    st = Dict{String, Any}(
         "version" => 1,
         "layout" => layout,
-        "selection" => select === nothing ? Dict{String,Any}() : select,
+        "selection" => select === nothing ? Dict{String, Any}() : select,
     )
     repr_ === nothing || (st["representation"] = repr_)
     st["playback"] = Dict("fps" => Int(fps), "loop" => "wrap")
@@ -46,7 +46,7 @@ function _initial_state(layout, select, repr_, fps, split, links)
     return JSON3.write(st)
 end
 
-_side_config(e::EncodedVolume) = Dict{String,Any}(
+_side_config(e::EncodedVolume) = Dict{String, Any}(
     "meta" => e.meta,
     "deliversComplex" => e.delivers_complex,
     "embed" => e.base64 === nothing ? nothing : Dict("encoding" => e.encoding, "base64" => e.base64),
@@ -59,44 +59,44 @@ _side_config(e::EncodedVolume) = Dict{String,Any}(
 Render `array` in a Jupyter notebook and return the widget.
 """
 function view(
-    array::AbstractArray;
-    dims::AbstractVector=String[],
-    spacing=(1.0, 1.0, 1.0),
-    origin=nothing,
-    direction=nothing,
-    labels::Dict=Dict(),
-    unit::Dict=Dict(),
-    select::Union{Nothing,Dict}=nothing,
-    repr::Union{Nothing,String}=nothing,
-    layout::String="mpr",
-    fps::Integer=10,
-    compare::Union{Nothing,AbstractArray}=nothing,
-    split::Integer=50,
-    links::Union{Nothing,Dict}=nothing,
-    embed::Union{Bool,String}="auto",
-)
+        array::AbstractArray;
+        dims::AbstractVector = String[],
+        spacing = (1.0, 1.0, 1.0),
+        origin = nothing,
+        direction = nothing,
+        labels::Dict = Dict(),
+        unit::Dict = Dict(),
+        select::Union{Nothing, Dict} = nothing,
+        repr::Union{Nothing, String} = nothing,
+        layout::String = "mpr",
+        fps::Integer = 10,
+        compare::Union{Nothing, AbstractArray} = nothing,
+        split::Integer = 50,
+        links::Union{Nothing, Dict} = nothing,
+        embed::Union{Bool, String} = "auto",
+    )
 
     dims = String[string(d) for d in dims]
     ndims(array) - 3 == length(dims) ||
         throw(ArgumentError("array has $(ndims(array) - 3) axis/axes after (x, y, z) but dims=$dims"))
 
     mk = (; dims, spacing, origin, direction, labels, unit)
-    primary = encode(array; embed=embed, mk...)
+    primary = encode(array; embed = embed, mk...)
 
-    config = Dict{String,Any}("primary" => _side_config(primary), "comparison" => nothing, "layout" => layout)
-    sides = Dict{String,Tuple{EncodedVolume,Vector{String}}}("primary" => (primary, dims))
+    config = Dict{String, Any}("primary" => _side_config(primary), "comparison" => nothing, "layout" => layout)
+    sides = Dict{String, Tuple{EncodedVolume, Vector{String}}}("primary" => (primary, dims))
 
     if compare !== nothing
         cmp_dims = ndims(compare) - 3 == length(dims) ? dims : String[]
         cmp = encode(
             compare;
-            embed=embed,
-            dims=cmp_dims,
-            spacing=spacing,
-            origin=origin,
-            direction=direction,
-            labels=labels,
-            unit=unit,
+            embed = embed,
+            dims = cmp_dims,
+            spacing = spacing,
+            origin = origin,
+            direction = direction,
+            labels = labels,
+            unit = unit,
         )
         config["comparison"] = _side_config(cmp)
         sides["comparison"] = (cmp, cmp_dims)
