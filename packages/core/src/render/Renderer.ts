@@ -5,17 +5,17 @@ import {
 	type Types,
 	utilities,
 } from "@cornerstonejs/core";
-import { camerasClose, voiClose } from "../link/linkMath";
+import { camerasClose, voiClose } from "../link/linkMath.js";
 import type {
 	CameraState,
 	Colormap,
 	Point3,
 	ViewportType,
 	VOIRange,
-} from "../model/types";
-import { colormapPoints } from "./colormaps";
-import { createRenderingEngine, ensureCornerstoneInitialized } from "./init";
-import { refreshVolume } from "./volumes";
+} from "../model/types.js";
+import { colormapPoints } from "./colormaps.js";
+import { createRenderingEngine, ensureCornerstoneInitialized } from "./init.js";
+import { refreshVolume } from "./volumes.js";
 
 const { Events, OrientationAxis } = Enums;
 

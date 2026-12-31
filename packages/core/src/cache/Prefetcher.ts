@@ -101,8 +101,9 @@ export class Prefetcher {
 	private drain(): void {
 		// Sort by tier only — within a tier, FIFO (stable sort keeps insertion order).
 		this.queue.sort((a, b) => a.tier - b.tier);
-		while (this.active < this.concurrency && this.queue.length > 0) {
-			const job = this.queue.shift()!;
+		while (this.active < this.concurrency) {
+			const job = this.queue.shift();
+			if (!job) return;
 			this.active++;
 			this.inFlight.set(job.id, job);
 			job

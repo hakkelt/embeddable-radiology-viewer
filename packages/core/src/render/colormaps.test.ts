@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { colormapPoints } from "./colormaps";
+import { colormapPoints } from "./colormaps.js";
 
 it("the cyclic map joins up at its ends and is darkest in the middle", () => {
 	const points = colormapPoints("cyclic");

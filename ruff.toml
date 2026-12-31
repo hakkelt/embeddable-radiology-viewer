@@ -1,0 +1,21 @@
+# Shared by packages/notebook-py and packages/server.
+line-length = 100
+src = ["packages/*/src"]
+target-version = "py39"
+extend-exclude = ["*.md", "packages/notebook-py/scripts/vendor"]
+
+[lint]
+select = ["ANN", "B", "C90", "E", "F", "I", "N", "NPY", "PERF", "PT", "RUF", "SIM", "UP", "W"]
+ignore = [
+    "ANN401", # a comm message or a NumPy scalar is `Any`
+    "PT018",  # `assert a and b` reads fine in a short test
+    "RUF001", # typographic dashes in messages and comments are intended
+    "RUF002",
+    "RUF003",
+]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["ANN"]
+
+[lint.mccabe]
+max-complexity = 10

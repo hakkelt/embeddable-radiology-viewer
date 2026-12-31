@@ -7,7 +7,7 @@ import {
 	migrate,
 	StateCodecError,
 	type ViewerState,
-} from "./StateCodec";
+} from "./StateCodec.js";
 
 const full: ViewerState = {
 	version: 1,

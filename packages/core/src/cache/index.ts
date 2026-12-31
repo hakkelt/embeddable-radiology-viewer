@@ -1,2 +1,2 @@
-export * from "./Prefetcher";
-export * from "./VolumeCache";
+export * from "./Prefetcher.js";
+export * from "./VolumeCache.js";

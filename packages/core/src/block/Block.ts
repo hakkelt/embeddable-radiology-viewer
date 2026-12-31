@@ -1,17 +1,21 @@
-import type { LinkPair } from "../link/LinkManager";
+import type { LinkPair } from "../link/LinkManager.js";
 import type {
 	CameraState,
 	CustomLayout,
 	LayoutConfig,
 	LayoutPreset,
 	Point3,
-	ViewportType,
 	ShownVolume,
+	ViewportType,
 	VOIRange,
-} from "../model/types";
-import { type OpacityNode, Renderer, type ViewportSpec } from "../render/Renderer";
-import { ComparisonCell, clampDivider } from "./ComparisonCell";
-import { type Edge, edgeLabels } from "./orientation";
+} from "../model/types.js";
+import {
+	type OpacityNode,
+	Renderer,
+	type ViewportSpec,
+} from "../render/Renderer.js";
+import { ComparisonCell, clampDivider } from "./ComparisonCell.js";
+import { type Edge, edgeLabels } from "./orientation.js";
 
 /** Hard ceiling of four cells per block: a volume has four distinct views. */
 export const MAX_CELLS = 4;
@@ -22,7 +26,8 @@ export const LABEL_PX = 13;
 const LABEL_PLACEMENT: Record<Edge, string> = {
 	top: "top:var(--kvader-label-top,6px);left:50%;transform:translateX(-50%)",
 	right: "right:6px;top:50%;transform:translateY(-50%)",
-	bottom: "bottom:var(--kvader-label-bottom,6px);left:50%;transform:translateX(-50%)",
+	bottom:
+		"bottom:var(--kvader-label-bottom,6px);left:50%;transform:translateX(-50%)",
 	left: "left:6px;top:50%;transform:translateY(-50%)",
 };
 
@@ -91,6 +96,18 @@ function rotateAboutAxis(v: Point3, axis: Point3, rad: number): Point3 {
 }
 
 let blockSeq = 0;
+
+function setEdgeLabel(host: HTMLElement, edge: Edge, text: string): void {
+	let el = host.querySelector<HTMLElement>(`[data-edge="${edge}"]`);
+	if (!el && text) {
+		el = document.createElement("span");
+		el.dataset.edge = edge;
+		el.style.cssText = `position:absolute;z-index:4;pointer-events:none;color:#fff;font:600 ${LABEL_PX}px system-ui,sans-serif;text-shadow:0 0 3px #000,0 0 3px #000;${LABEL_PLACEMENT[edge]}`;
+		host.appendChild(el);
+	}
+	// The camera moves on every frame of a drag; the text rarely changes.
+	if (el && el.textContent !== text) el.textContent = text;
+}
 
 /**
  * One block per viewer: a DOM layout of up to four cells sharing one
@@ -320,19 +337,10 @@ export class Block {
 		for (const cell of only ? [only] : this.cells) {
 			if (cell.viewportType === "3d") continue;
 			const host = cell.element.parentElement;
+			if (!host) continue;
 			const texts = this.edgeTexts(cell);
-			for (const edge of Object.keys(LABEL_PLACEMENT) as Edge[]) {
-				const text = texts[edge] ?? "";
-				let el = host?.querySelector<HTMLElement>(`[data-edge="${edge}"]`);
-				if (!el && text) {
-					el = document.createElement("span");
-					el.dataset.edge = edge;
-					el.style.cssText = `position:absolute;z-index:4;pointer-events:none;color:#fff;font:600 ${LABEL_PX}px system-ui,sans-serif;text-shadow:0 0 3px #000,0 0 3px #000;${LABEL_PLACEMENT[edge]}`;
-					host?.appendChild(el);
-				}
-				// The camera moves on every frame of a drag; the text rarely changes.
-				if (el && el.textContent !== text) el.textContent = text;
-			}
+			for (const edge of Object.keys(LABEL_PLACEMENT) as Edge[])
+				setEdgeLabel(host, edge, texts[edge] ?? "");
 		}
 	}
 
@@ -392,10 +400,7 @@ export class Block {
 	 * invented), and a new volume resets it, so any path that forgot the follow-up call would silently
 	 * start inventing voxel values.
 	 */
-	private async attachVolume(
-		side: Side,
-		shown: ShownVolume,
-	): Promise<void> {
+	private async attachVolume(side: Side, shown: ShownVolume): Promise<void> {
 		const { volumeId, voiRange, colormap = "gray" } = shown;
 		const renderer = this.renderer;
 		if (!renderer) return;
@@ -408,7 +413,9 @@ export class Block {
 		await Promise.all(
 			this.cells.map(async (cell) => {
 				const id =
-					side === "primary" ? cell.primaryViewportId : cell.comparisonViewportId;
+					side === "primary"
+						? cell.primaryViewportId
+						: cell.comparisonViewportId;
 				if (!(await renderer.setVolume(id, volumeId))) return;
 				renderer.setColormap(id, colormap);
 				if (voiRange) renderer.setVoi(id, voiRange);

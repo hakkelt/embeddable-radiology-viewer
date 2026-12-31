@@ -1,7 +1,6 @@
 # kvader-server
 
-Reference HTTP backend for the volumetric viewer. Fresh code — shares nothing
-with the old `dataServer`.
+Reference HTTP backend for the kvader viewer.
 
 ## Run the demo
 

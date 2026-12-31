@@ -1,21 +1,34 @@
 {
-  "name": "kvader-workspace",
-  "private": true,
-  "type": "module",
-  "packageManager": "pnpm@10.0.0",
-  "engines": {
-    "node": ">=22"
-  },
-  "scripts": {
-    "build": "pnpm -r --filter './packages/*' build",
-    "test": "pnpm -r test",
-    "lint": "biome check .",
-    "format": "biome format --write ."
-  },
-  "devDependencies": {},
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild"
-    ]
-  }
+	"name": "kvader-workspace",
+	"private": true,
+	"type": "module",
+	"packageManager": "pnpm@10.0.0",
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"build": "pnpm -r --filter './packages/*' build",
+		"test": "pnpm -r test",
+		"typecheck": "pnpm -r typecheck",
+		"lint": "biome check --error-on-warnings .",
+		"format": "biome check --write .",
+		"knip": "knip",
+		"check:packages": "node scripts/check-packages.mjs",
+		"test:install": "node scripts/clean-install.mjs",
+		"docs:dev": "vitepress dev docs",
+		"docs:build": "vitepress build docs",
+		"check:versions": "node scripts/check-versions.mjs"
+	},
+	"devDependencies": {
+		"@arethetypeswrong/cli": "^0.18.6",
+		"@biomejs/biome": "^2.6.12",
+		"knip": "^6.59.0",
+		"publint": "^0.3.25",
+		"vitepress": "^1.6.4"
+	},
+	"pnpm": {
+		"onlyBuiltDependencies": [
+			"esbuild"
+		]
+	}
 }

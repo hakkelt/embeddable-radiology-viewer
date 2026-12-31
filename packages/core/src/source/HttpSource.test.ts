@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { VolumeMeta } from "../model/types";
-import { HttpSource } from "./HttpSource";
+import type { VolumeMeta } from "../model/types.js";
+import { HttpSource } from "./HttpSource.js";
 
 const realMeta: VolumeMeta = {
 	dims: [2, 2, 2],

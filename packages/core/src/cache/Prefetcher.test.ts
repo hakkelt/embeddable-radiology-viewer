@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Prefetcher } from "./Prefetcher";
+import { Prefetcher } from "./Prefetcher.js";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

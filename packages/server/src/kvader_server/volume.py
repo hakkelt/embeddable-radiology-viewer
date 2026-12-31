@@ -9,11 +9,10 @@ fastest axis. Nothing is transposed, reduced, or combined across an axis.
 
 from __future__ import annotations
 
-from typing import Iterable, Protocol
+from collections.abc import Callable, Iterable
+from typing import Any, Protocol
 
 import numpy as np
-
-REPRESENTATIONS = ("magnitude", "real", "imaginary", "phase", "logMagnitude")
 
 _REAL_WIRE = {
     "uint8": np.uint8,
@@ -23,12 +22,12 @@ _REAL_WIRE = {
 }
 
 
-class BadRequest(ValueError):
+class BadRequestError(ValueError):
     """Raised for an unknown axis, out-of-range index, or bad repr — maps to HTTP 400."""
 
 
 class Volume(Protocol):
-    def meta(self) -> dict: ...
+    def meta(self) -> dict[str, Any]: ...
 
     def slab(
         self,
@@ -47,26 +46,27 @@ class Volume(Protocol):
     ) -> int: ...
 
 
+_PROJECTIONS: dict[str, Callable[[np.ndarray], Any]] = {
+    "magnitude": np.abs,
+    "real": np.real,
+    "imaginary": np.imag,
+    "phase": np.angle,
+    "logMagnitude": lambda block: np.log1p(np.abs(block)),
+}
+
+
 def _project(block: np.ndarray, repr_: str) -> np.ndarray:
     """Complex -> real, one representation.
 
     Mirrors `kvader._encode._project` deliberately: the two packages are
     independent distributions sharing only numpy (see the note there).
     """
-    if repr_ == "real":
-        return block.real
-    if repr_ == "imaginary":
-        return block.imag
-    if repr_ == "magnitude":
-        return np.abs(block)
-    if repr_ == "logMagnitude":
-        return np.log1p(np.abs(block))
-    if repr_ == "phase":
-        return np.angle(block)
-    raise BadRequest(f"unknown representation: {repr_!r}")
+    if repr_ not in _PROJECTIONS:
+        raise BadRequestError(f"unknown representation: {repr_!r}")
+    return np.asarray(_PROJECTIONS[repr_](block))
 
 
-def _finite_range(values: np.ndarray) -> dict:
+def _finite_range(values: np.ndarray) -> dict[str, Any]:
     """Smallest and largest value, as a window that can be displayed.
 
     NaN and infinity are skipped: one masked voxel must not cost the rest of the
@@ -82,7 +82,7 @@ def _finite_range(values: np.ndarray) -> dict:
     return {"lower": lo, "upper": hi if hi > lo else lo + 1.0}
 
 
-def _value_ranges(arr: np.ndarray, is_complex: bool) -> dict:
+def _value_ranges(arr: np.ndarray, is_complex: bool) -> dict[str, Any]:
     if not is_complex:
         return {"magnitude": _finite_range(arr)}
     mag = np.abs(arr)
@@ -111,7 +111,7 @@ class ArrayVolume:
         spacing: tuple[float, float, float] = (1.0, 1.0, 1.0),
         origin: tuple[float, float, float] | None = None,
         direction: list[float] | None = None,
-        labels: dict[str, list] | None = None,
+        labels: dict[str, list[Any]] | None = None,
         unit: dict[str, str] | None = None,
     ) -> None:
         self.array = np.asarray(array)
@@ -129,7 +129,7 @@ class ArrayVolume:
         self.direction = None if direction is None else [float(v) for v in direction]
         self.labels = labels or {}
         self.unit = unit or {}
-        self._ranges: dict | None = None
+        self._ranges: dict[str, Any] | None = None
 
         self.is_complex = bool(np.iscomplexobj(self.array))
         if self.is_complex:
@@ -139,7 +139,7 @@ class ArrayVolume:
             self.dtype = key if key in _REAL_WIRE else "float32"
 
     @property
-    def value_ranges(self) -> dict:
+    def value_ranges(self) -> dict[str, Any]:
         """Per-representation ranges, computed once.
 
         `_value_ranges` walks the whole hypervolume (and, for complex data,
@@ -152,12 +152,12 @@ class ArrayVolume:
         return self._ranges
 
     # ─── metadata ──────────────────────────────────────────────────────────
-    def meta(self) -> dict:
+    def meta(self) -> dict[str, Any]:
         x, y, z = (int(v) for v in self.array.shape[:3])
         extra = []
         for name in self.dims:
             size = int(self.array.shape[self._axis_of[name]])
-            entry: dict = {"name": name, "size": size}
+            entry: dict[str, Any] = {"name": name, "size": size}
             if name in self.labels:
                 if len(self.labels[name]) != size:
                     raise ValueError(f"labels[{name!r}] length != axis size {size}")
@@ -165,7 +165,7 @@ class ArrayVolume:
             if name in self.unit:
                 entry["unit"] = str(self.unit[name])
             extra.append(entry)
-        m = {
+        m: dict[str, Any] = {
             "dims": [x, y, z],
             "spacing": list(self.spacing),
             "extra": extra,
@@ -184,19 +184,19 @@ class ArrayVolume:
 
     # ─── slab ──────────────────────────────────────────────────────────────
     def _select_block(self, sel: dict[str, int]) -> np.ndarray:
-        idx: list = [slice(None), slice(None), slice(None)]
+        idx: list[Any] = [slice(None), slice(None), slice(None)]
         for name in self.dims:
             if name not in sel:
-                raise BadRequest(f"missing selection for axis {name!r}")
+                raise BadRequestError(f"missing selection for axis {name!r}")
             i = int(sel[name])
             size = self.array.shape[self._axis_of[name]]
             if i < 0 or i >= size:
-                raise BadRequest(f"sel.{name}={i} out of range [0, {size})")
+                raise BadRequestError(f"sel.{name}={i} out of range [0, {size})")
             idx.append(i)
         for name in sel:
             if name not in self._axis_of:
-                raise BadRequest(f"unknown axis {name!r}")
-        return self.array[tuple(idx)]  # (X, Y, Z)
+                raise BadRequestError(f"unknown axis {name!r}")
+        return np.asarray(self.array[tuple(idx)])  # (X, Y, Z)
 
     def _slab_block(
         self,
@@ -216,7 +216,7 @@ class ArrayVolume:
             else:
                 z0 = z1 = int(z)
             if z0 < 0 or z1 >= zdim or z0 > z1:
-                raise BadRequest(f"z={z} out of range [0, {zdim})")
+                raise BadRequestError(f"z={z} out of range [0, {zdim})")
             block = block[:, :, z0 : z1 + 1]
 
         if level and int(level) > 0:
@@ -236,8 +236,8 @@ class ArrayVolume:
         level: int = 0,
     ) -> int:
         block = self._slab_block(sel, z, level)
-        if repr_ is not None and repr_ not in REPRESENTATIONS:
-            raise BadRequest(f"unknown representation: {repr_!r}")
+        if repr_ is not None and repr_ not in _PROJECTIONS:
+            raise BadRequestError(f"unknown representation: {repr_!r}")
         return int(block.size) * self._components(block, repr_) * 4  # float32
 
     def slab(
@@ -259,8 +259,8 @@ class ArrayVolume:
             block = _project(block, repr_)
             return np.ravel(np.asarray(block, dtype=np.float32), order="F").tobytes()
 
-        if repr_ is not None and repr_ not in REPRESENTATIONS:
-            raise BadRequest(f"unknown representation: {repr_!r}")
+        if repr_ is not None and repr_ not in _PROJECTIONS:
+            raise BadRequestError(f"unknown representation: {repr_!r}")
         # The slab wire format for a non-complex volume is always float32 — the
         # same contract the kernel slab server (`notebook-py/_encode.py`) and
         # both JS sources (`KernelSource`, `HttpSource`) rely on. `meta.dtype`

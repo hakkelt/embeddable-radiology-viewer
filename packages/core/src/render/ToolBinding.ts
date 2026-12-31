@@ -1,27 +1,27 @@
 import {
-	annotation,
-	ToolGroupManager,
-	Enums as csToolsEnums,
-	PanTool,
-	WindowLevelTool,
-	StackScrollTool,
-	ZoomTool,
-	TrackballRotateTool,
-	LengthTool,
-	HeightTool,
 	AngleTool,
-	CobbAngleTool,
-	ProbeTool,
-	DragProbeTool,
-	RectangleROITool,
-	EllipticalROITool,
-	CircleROITool,
-	BidirectionalTool,
 	ArrowAnnotateTool,
+	annotation,
+	BidirectionalTool,
+	CircleROITool,
+	CobbAngleTool,
+	Enums as csToolsEnums,
+	DragProbeTool,
+	EllipticalROITool,
+	HeightTool,
+	LengthTool,
+	PanTool,
 	PlanarFreehandROITool,
+	ProbeTool,
+	RectangleROITool,
 	SplineROITool,
+	StackScrollTool,
+	ToolGroupManager,
+	TrackballRotateTool,
+	WindowLevelTool,
+	ZoomTool,
 } from "@cornerstonejs/tools";
-import type { Cell } from "../block/Block";
+import type { Cell } from "../block/Block.js";
 import {
 	type AnnotationToolName,
 	DEFAULT_MOUSE_BINDINGS,
@@ -30,7 +30,7 @@ import {
 	PRIMARY_TOOL_NAMES,
 	type PrimaryToolId,
 	type ToolConfig,
-} from "../model/types";
+} from "../model/types.js";
 
 const { MouseBindings } = csToolsEnums;
 

@@ -1,3 +1,3 @@
-export * from "./Block";
-export * from "./ComparisonCell";
-export * from "./orientation";
+export * from "./Block.js";
+export * from "./ComparisonCell.js";
+export * from "./orientation.js";

@@ -1,5 +1,5 @@
-export { KvaderViewer } from "./KvaderViewer";
 export type {
 	KvaderViewerProps,
 	RecordingCompleteDetail,
-} from "./KvaderViewer";
+} from "./KvaderViewer.js";
+export { KvaderViewer } from "./KvaderViewer.js";

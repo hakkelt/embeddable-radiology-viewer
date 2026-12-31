@@ -1,4 +1,4 @@
-import type { ExtraDim, Selection, VolumeMeta } from "./types";
+import type { ExtraDim, Selection, VolumeMeta } from "./types.js";
 
 /**
  * Cornerstone3D natively supports exactly one 4D axis (`dimensionGroupNumber`

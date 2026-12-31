@@ -1,4 +1,4 @@
-import type { Representation } from "../model/types";
+import type { Representation } from "../model/types.js";
 
 /**
  * Per-sample display transform of one complex 3D volume. `samples` is
