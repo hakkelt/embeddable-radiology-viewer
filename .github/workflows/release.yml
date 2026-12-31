@@ -10,6 +10,9 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      id-token: write # ci.yml asks for it, to upload coverage
 
   build:
     needs: ci

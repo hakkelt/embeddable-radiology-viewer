@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { isRendered } from "../support/canvas";
+import { expect, test } from "../support/test";
 import { ViewerHandle } from "../support/viewer";
 
 /** Viewers added, moved and removed by the host page, in whatever order it likes. */

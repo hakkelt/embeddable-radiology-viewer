@@ -1,0 +1,27 @@
+# The reports come from several CI jobs. The `browser` one matters most for
+# TypeScript: rendering can only be tested in a real browser.
+codecov:
+  notify:
+    wait_for_ci: true
+
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%
+    patch:
+      default:
+        target: 75%
+
+flags:
+  typescript:
+    paths: [packages/core, packages/ui, packages/react, packages/vue]
+  python:
+    paths: [packages/notebook-py, packages/server]
+  julia:
+    paths: [packages/notebook-jl]
+
+comment:
+  layout: "diff, flags, files"
+  require_changes: true

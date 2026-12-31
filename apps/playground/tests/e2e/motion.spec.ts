@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { probes } from "../support/probes";
+import { expect, test } from "../support/test";
 import { installPageHelpers, ViewerHandle } from "../support/viewer";
 
 /**

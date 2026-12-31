@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { probes } from "../support/probes";
+import { expect, test } from "../support/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
@@ -111,8 +111,10 @@ test("the slab cache stays inside its budget and keeps what is shown", async ({
 
 	const bytes = await probes.cacheBytes(page);
 	if (typeof budget === "number") expect(bytes).toBeLessThanOrEqual(budget);
-	// Whatever was evicted, the frame on screen still renders.
-	expect((await viewer.stats("axial")).variance).toBeGreaterThan(1);
+	// Whatever was evicted, the frame on screen still renders, once it is there.
+	await expect
+		.poll(async () => (await viewer.stats("axial")).variance)
+		.toBeGreaterThan(1);
 });
 
 test("a repeated representation switch is a cache hit", async ({ page }) => {

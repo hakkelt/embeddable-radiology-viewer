@@ -7,6 +7,10 @@ dist/
 # Test output
 coverage/
 test-results/
+.coverage
+coverage.xml
+lcov.info
+*.jl.*.cov
 # Exported notebook HTML the offline project builds on demand
 apps/playground/.artifacts/
 playwright-report/
