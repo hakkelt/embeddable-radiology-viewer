@@ -65,22 +65,29 @@ function _flatten(A::AbstractArray, is_complex::Bool, wire::Type)::Vector{UInt8}
     return reinterpret(UInt8, vec(convert(Array{wire}, A))) |> collect
 end
 
-function _value_ranges(A::AbstractArray, is_complex::Bool)
-    if is_complex
-        mag = abs.(A)
-        lo, hi = Float64(minimum(mag)), Float64(maximum(mag))
-        logmag = log1p.(mag)
-        return Dict(
-            "magnitude" => Dict("lower" => lo, "upper" => hi > lo ? hi : lo + 1.0),
-            "phase" => Dict("lower" => -Float64(pi), "upper" => Float64(pi)),
-            "real" => Dict("lower" => Float64(minimum(real(A))), "upper" => Float64(maximum(real(A)))),
-            "imaginary" => Dict("lower" => Float64(minimum(imag(A))), "upper" => Float64(maximum(imag(A)))),
-            "logMagnitude" => Dict("lower" => Float64(minimum(logmag)), "upper" => Float64(maximum(logmag))),
-        )
+# Smallest and largest value, as a window that can be displayed. NaN and infinity
+# are skipped: one masked voxel must not cost the rest of the volume its window.
+function _finite_range(values)
+    lo, hi = Inf, -Inf
+    for v in values
+        isfinite(v) || continue
+        lo = min(lo, Float64(v))
+        hi = max(hi, Float64(v))
     end
-    lo, hi = Float64(minimum(A)), Float64(maximum(A))
-    hi <= lo && (hi = lo + 1.0)
-    return Dict("magnitude" => Dict("lower" => lo, "upper" => hi))
+    lo > hi && return Dict("lower" => 0.0, "upper" => 1.0)
+    return Dict("lower" => lo, "upper" => hi > lo ? hi : lo + 1.0)
+end
+
+function _value_ranges(A::AbstractArray, is_complex::Bool)
+    is_complex || return Dict("magnitude" => _finite_range(A))
+    mag = abs.(A)
+    return Dict(
+        "magnitude" => _finite_range(mag),
+        "phase" => Dict("lower" => -Float64(pi), "upper" => Float64(pi)),
+        "real" => _finite_range(real(A)),
+        "imaginary" => _finite_range(imag(A)),
+        "logMagnitude" => _finite_range(log1p.(mag)),
+    )
 end
 
 function build_meta(A::AbstractArray;

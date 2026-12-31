@@ -333,6 +333,35 @@ test("fractional values packed to uint16 are shown as themselves", async ({
 	});
 });
 
+test("a map with a NaN background shows the rest of its values", async ({
+	page,
+}) => {
+	await open(page, FLOAT, { offline: true });
+	await waitPainted(page, 1);
+	const { voi, row } = await page.evaluate(() => {
+		const host = document.querySelectorAll("kvader-viewer")[1];
+		const canvas = host?.shadowRoot?.querySelector(
+			"canvas",
+		) as HTMLCanvasElement;
+		const y = Math.floor(canvas.height / 2);
+		const d = canvas
+			.getContext("2d")
+			?.getImageData(0, y, canvas.width, 1).data as Uint8ClampedArray;
+		return {
+			// biome-ignore lint/suspicious/noExplicitAny: element reach-in
+			voi: (host as any).block.getPrimaryVoi(),
+			row: Array.from({ length: canvas.width }, (_, x) => d[4 * x]),
+		};
+	});
+	expect(voi.lower).toBeGreaterThan(1.1);
+	expect(voi.upper).toBeLessThan(1.9);
+	// Black mask at both ends, and the values use the whole grey scale.
+	expect(row[0]).toBe(0);
+	expect(row[row.length - 1]).toBe(0);
+	expect(Math.max(...row)).toBeGreaterThan(250);
+	expect(Math.abs(row[row.length >> 1] - 128)).toBeLessThan(15);
+});
+
 test("the exported page opens on the author's saved view", async ({ page }) => {
 	// `view(layout=..., compare=..., split=30, fps=24)` writes a serialized
 	// ViewerState into the export; the page must open on it, not the defaults.

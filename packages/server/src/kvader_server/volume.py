@@ -66,22 +66,33 @@ def _project(block: np.ndarray, repr_: str) -> np.ndarray:
     raise BadRequest(f"unknown representation: {repr_!r}")
 
 
+def _finite_range(values: np.ndarray) -> dict:
+    """Smallest and largest value, as a window that can be displayed.
+
+    NaN and infinity are skipped: one masked voxel must not cost the rest of the
+    volume its window.
+    """
+    lo, hi = float(values.min()), float(values.max())
+    if not (np.isfinite(lo) and np.isfinite(hi)):
+        finite = np.isfinite(values)
+        if not finite.any():
+            return {"lower": 0.0, "upper": 1.0}
+        lo = float(values.min(where=finite, initial=np.inf))
+        hi = float(values.max(where=finite, initial=-np.inf))
+    return {"lower": lo, "upper": hi if hi > lo else lo + 1.0}
+
+
 def _value_ranges(arr: np.ndarray, is_complex: bool) -> dict:
-    if is_complex:
-        mag = np.abs(arr)
-        lo, hi = float(mag.min()), float(mag.max())
-        logmag = np.log1p(mag)
-        return {
-            "magnitude": {"lower": lo, "upper": hi if hi > lo else lo + 1.0},
-            "phase": {"lower": -float(np.pi), "upper": float(np.pi)},
-            "real": {"lower": float(arr.real.min()), "upper": float(arr.real.max())},
-            "imaginary": {"lower": float(arr.imag.min()), "upper": float(arr.imag.max())},
-            "logMagnitude": {"lower": float(logmag.min()), "upper": float(logmag.max())},
-        }
-    lo, hi = float(np.min(arr)), float(np.max(arr))
-    if hi <= lo:
-        hi = lo + 1.0
-    return {"magnitude": {"lower": lo, "upper": hi}}
+    if not is_complex:
+        return {"magnitude": _finite_range(arr)}
+    mag = np.abs(arr)
+    return {
+        "magnitude": _finite_range(mag),
+        "phase": {"lower": -float(np.pi), "upper": float(np.pi)},
+        "real": _finite_range(arr.real),
+        "imaginary": _finite_range(arr.imag),
+        "logMagnitude": _finite_range(np.log1p(mag)),
+    }
 
 
 class ArrayVolume:

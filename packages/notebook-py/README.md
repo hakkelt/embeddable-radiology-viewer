@@ -27,6 +27,9 @@ are the caller's job in NumPy.
 coordinates (SimpleITK's `GetDirection()`). With it, slices are placed as they
 lie in the patient and labelled L/R, A/P and S/I; without it there are no labels.
 
+NaN and infinite voxels are left out of the display range. NaN is drawn
+like the lowest value, so as black, and a probe reads it as NaN.
+
 ## Embed policy (`embed=`)
 
 | value       | behaviour |
