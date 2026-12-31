@@ -19,5 +19,5 @@ from .app import create_app
 from .store import VolumeStore
 from .volume import ArrayVolume, Volume
 
-__all__ = ["create_app", "VolumeStore", "ArrayVolume", "Volume"]
+__all__ = ["ArrayVolume", "Volume", "VolumeStore", "create_app"]
 __version__ = "0.1.0"

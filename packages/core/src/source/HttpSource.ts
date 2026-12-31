@@ -4,9 +4,9 @@ import {
 	type Representation,
 	type Selection,
 	type VolumeMeta,
-} from "../model/types";
-import { realViewFor } from "./dtypeView";
-import type { GetSlabRequest, VolumeSource } from "./VolumeSource";
+} from "../model/types.js";
+import { realViewFor } from "./dtypeView.js";
+import type { GetSlabRequest, VolumeSource } from "./VolumeSource.js";
 
 /**
  * Namespaced query string for one slab: `sel.<axis>=<index>` per extra dim,

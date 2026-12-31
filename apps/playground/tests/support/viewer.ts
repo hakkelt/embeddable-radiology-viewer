@@ -1,6 +1,6 @@
+import type { ViewportType } from "@kvader/core";
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
-import type { ViewportType } from "@kvader/core";
 import { type CanvasStats, canvasStats, isRendered } from "./canvas";
 import { ToolbarHandle } from "./toolbar";
 
@@ -60,11 +60,9 @@ export class ViewerHandle {
 	 * *visible* rather than a blank canvas — {@link ready} throws on it instead.
 	 */
 	async readyError(timeout = 60_000): Promise<string | null> {
-		await this.page.waitForFunction(
-			() => window.__kvader !== undefined,
-			null,
-			{ timeout },
-		);
+		await this.page.waitForFunction(() => window.__kvader !== undefined, null, {
+			timeout,
+		});
 		return this.page.evaluate(async (): Promise<string | null> => {
 			try {
 				await window.__kvader!.ready;
@@ -205,16 +203,13 @@ export class ViewerHandle {
  * spec that could not see them would have to assert on pixels alone — this is
  * the one place that is admitted, instead of an `any` at every call site.
  */
-// biome-ignore lint/suspicious/noExplicitAny: private-but-present element state
 declare function viewerIn(index: number): any;
 
 /** The nth viewer's cell holding a given viewport type, page-side. See {@link viewerIn}. */
-// biome-ignore lint/suspicious/noExplicitAny: see above
 declare function cellIn(index: number, viewportType: string): any;
 
 export async function installPageHelpers(page: Page): Promise<void> {
 	await page.addInitScript(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: page-side helper install
 		const w = window as any;
 		w.viewerIn = (index: number) => w.__kvader.viewers[index];
 		w.cellIn = (index: number, viewportType: string) =>

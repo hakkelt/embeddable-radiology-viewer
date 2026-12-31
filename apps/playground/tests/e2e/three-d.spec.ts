@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../support/test";
 import { ViewerHandle } from "../support/viewer";
 
 /**
@@ -60,12 +60,12 @@ test("the preset survives a layout change", async ({ page }) => {
 	await viewer.toolbar.role("preset").selectOption("MR-Default");
 	const opacity = () =>
 		page.evaluate(() =>
-			// biome-ignore lint/suspicious/noExplicitAny: block method by name
-			(window as any).__kvader.viewers[0].block.getVolume3dOpacityBaselineCurve(),
+			(
+				window as any
+			).__kvader.viewers[0].block.getVolume3dOpacityBaselineCurve(),
 		);
 	const before = await opacity();
 	await page.evaluate(async () => {
-		// biome-ignore lint/suspicious/noExplicitAny: awaits the private rebuild
 		const el = window.__kvader!.viewers[0] as any;
 		el.setLayout("single");
 		await el.layoutPending;
@@ -124,7 +124,6 @@ test("the opacity handle scales the transfer function", async ({ page }) => {
 	// And it round-trips through the state the element reports.
 	expect(
 		await page.evaluate(() =>
-			// biome-ignore lint/suspicious/noExplicitAny: block method by name
 			(window as any).__kvader.viewers[0].block.getVolume3dOpacityScale(),
 		),
 	).toBeCloseTo(0.1, 5);
@@ -142,7 +141,6 @@ test("a linked camera turns both 3D viewports together", async ({ page }) => {
 
 	const before = (await viewer.camera("3d", "b")) as { position: number[] };
 	await page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: block method by name
 		const block = (window as any).__kvader.viewers[0].block;
 		block.beginOrbit();
 		block.orbitTo(45);
@@ -153,7 +151,6 @@ test("a linked camera turns both 3D viewports together", async ({ page }) => {
 	expect(during.position).not.toEqual(before.position);
 
 	await page.evaluate(() =>
-		// biome-ignore lint/suspicious/noExplicitAny: block method by name
 		(window as any).__kvader.viewers[0].block.endOrbit(),
 	);
 	const after = (await viewer.camera("3d", "b")) as { position: number[] };
@@ -174,7 +171,6 @@ test("@gpu two clipped 3D viewports hold 30 fps while orbiting", async ({
 		.toBeGreaterThan(1);
 
 	const fps = await page.evaluate(async () => {
-		// biome-ignore lint/suspicious/noExplicitAny: block method by name
 		const block = (window as any).__kvader.viewers[0].block;
 		block.beginOrbit();
 		let frames = 0;
@@ -223,15 +219,16 @@ test("the opacity transfer graph round-trips its control points", async ({
 	// its block and scroll the graph out of the hit-testable area, which a
 	// real mouse cannot reach.
 	const draggedIndex = await page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: shadow reach-in
-		const toolbar = (document.querySelector("kvader-viewer") as any).shadowRoot
-			.querySelector("volume-toolbar");
+		const toolbar = (
+			document.querySelector("kvader-viewer") as any
+		).shadowRoot.querySelector("volume-toolbar");
 		const svg = toolbar.renderRoot.querySelector(
 			'[data-role="opacity-graph"]',
 		) as SVGSVGElement;
 		const curve = toolbar.opacityCurve3d as [number, number][];
 		let idx = 0;
-		for (let i = 1; i < curve.length; i++) if (curve[i][1] > curve[idx][1]) idx = i;
+		for (let i = 1; i < curve.length; i++)
+			if (curve[i][1] > curve[idx][1]) idx = i;
 		const circ = svg.querySelectorAll('[data-role="opacity-point"]');
 		const target = circ[idx];
 		const r = svg.getBoundingClientRect();
@@ -251,7 +248,6 @@ test("the opacity transfer graph round-trips its control points", async ({
 		return idx;
 	});
 
-	// biome-ignore lint/suspicious/noExplicitAny: state shape read loosely here
 	const saved: any = await viewer.state();
 
 	await expect
@@ -266,7 +262,6 @@ test("the opacity transfer graph round-trips its control points", async ({
 
 	// Round-trip through the codec and a fresh element.
 	const json = await page.evaluate((s) => {
-		// biome-ignore lint/suspicious/noExplicitAny: page codec reach-in
 		return (window as any).__kvaderState.encodeStateToParam(s);
 	}, saved);
 	const restored = await ViewerHandle.open(page, {
@@ -274,7 +269,6 @@ test("the opacity transfer graph round-trips its control points", async ({
 		layout: "mpr+3d",
 	});
 	await page.evaluate((param) => {
-		// biome-ignore lint/suspicious/noExplicitAny: page + element reach-in
 		const w = window as any;
 		return w.__kvader.viewers[0].applyState(
 			w.__kvaderState.decodeStateFromParam(param),
@@ -296,7 +290,9 @@ test("the opacity transfer graph round-trips its control points", async ({
 	// would show up as a large variance shift, not just a flat image.
 	expect(image.variance).toBeGreaterThan(1);
 	await expect
-		.poll(async () => (await restored.stats("3d")).variance, { timeout: 30_000 })
+		.poll(async () => (await restored.stats("3d")).variance, {
+			timeout: 30_000,
+		})
 		.toBeGreaterThan(1);
 	const restoredVariance = (await restored.stats("3d")).variance;
 	expect(

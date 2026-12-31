@@ -12,7 +12,7 @@
   .muted { color: #666; }
 </style>
 
-<h1>volumetric-viewer playground</h1>
+<h1>kvader playground</h1>
 <p class="muted">
   Manual-test pages for <code>&lt;kvader-viewer&gt;</code>. Each showcase page has a
   control panel top-left with notes and buttons.
@@ -20,31 +20,31 @@
 
 <h2>Showcase</h2>
 <ul>
-  <li><a href="/examples/basics/">basics</a> — zero-config mount; swap the four <code>ct</code> fixtures; reports which toolbar groups appear</li>
-  <li><a href="/examples/signal-ndim/">signal &amp; dimensions</a> — complex representations (magnitude/phase/real/imaginary/log); generated axis controls; twelve-axis Dimensions popover; duplicate <code>time</code> axes</li>
-  <li><a href="/examples/layouts/">layouts</a> — <code>single</code> / <code>mpr</code> / <code>mpr+3d</code>; <code>setLayouts</code> allow-list; invalid <code>layout</code> attribute (warns, falls back); second viewer on one page</li>
-  <li><a href="/examples/compare/">compare</a> — divider split; static / dual-time / echo-axis scenarios; divider position; camera / VOI / axis links (toolbar); <code>clearComparison</code></li>
-  <li><a href="/examples/motion-3d/">motion &amp; 3D</a> — <code>?scene=playback|sweep|dual-time|orbit</code>; playback fps/loop/prefetch; APNG / frames export; burn-in overlay; 3D presets; opacity scalar + transfer graph</li>
-  <li><a href="/examples/tools-measure/">tools &amp; measure</a> — primary-tool radio set; annotation get/set/clear round-trip; <code>resetView</code>; <code>saveImage</code></li>
-  <li><a href="/examples/state-history/">state &amp; history</a> — <code>getState</code>/<code>applyState</code>; undo/redo with <code>canUndo</code>/<code>canRedo</code>; <code>kvader-state-change</code> log; <code>#state=</code> deep link</li>
-  <li><a href="/examples/toolbar-config/">toolbar config</a> — <code>configureToolbar</code>: position, auto-hide, groups allow-list, extra buttons + <code>kvader-extra-action</code>, shortcut reference</li>
-  <li><a href="/examples/transports/">transports</a> — inline / kernel / http / slow-gated side by side; live request log + slab-cache bytes; <code>?pyramid=1</code></li>
+  <li><a href="./examples/basics/">basics</a> — zero-config mount; swap the four <code>ct</code> fixtures; reports which toolbar groups appear</li>
+  <li><a href="./examples/signal-ndim/">signal &amp; dimensions</a> — complex representations (magnitude/phase/real/imaginary/log); generated axis controls; twelve-axis Dimensions popover; duplicate <code>time</code> axes</li>
+  <li><a href="./examples/layouts/">layouts</a> — <code>single</code> / <code>mpr</code> / <code>mpr+3d</code>; <code>setLayouts</code> allow-list; invalid <code>layout</code> attribute (warns, falls back); second viewer on one page</li>
+  <li><a href="./examples/compare/">compare</a> — divider split; static / dual-time / echo-axis scenarios; divider position; camera / VOI / axis links (toolbar); <code>clearComparison</code></li>
+  <li><a href="./examples/motion-3d/">motion &amp; 3D</a> — <code>?scene=playback|sweep|dual-time|orbit</code>; playback fps/loop/prefetch; APNG / frames export; burn-in overlay; 3D presets; opacity scalar + transfer graph</li>
+  <li><a href="./examples/tools-measure/">tools &amp; measure</a> — primary-tool radio set; annotation get/set/clear round-trip; <code>resetView</code>; <code>saveImage</code></li>
+  <li><a href="./examples/state-history/">state &amp; history</a> — <code>getState</code>/<code>applyState</code>; undo/redo with <code>canUndo</code>/<code>canRedo</code>; <code>kvader-state-change</code> log; <code>#state=</code> deep link</li>
+  <li><a href="./examples/toolbar-config/">toolbar config</a> — <code>configureToolbar</code>: position, auto-hide, groups allow-list, extra buttons + <code>kvader-extra-action</code>, shortcut reference</li>
+  <li><a href="./examples/transports/">transports</a> — inline / kernel / http / slow-gated side by side; live request log + slab-cache bytes; <code>?pyramid=1</code></li>
 </ul>
 
 <h2>Framework adapters</h2>
 <ul>
-  <li><a href="/examples/framework-react/">framework-react</a> — <code>@kvader/react</code> wrapper</li>
-  <li><a href="/examples/framework-vue/">framework-vue</a> — <code>@kvader/vue</code> wrapper</li>
+  <li><a href="./examples/framework-react/">framework-react</a> — <code>@kvader/react</code> wrapper</li>
+  <li><a href="./examples/framework-vue/">framework-vue</a> — <code>@kvader/vue</code> wrapper</li>
 </ul>
 
 <h2>Fixture deep-links</h2>
 <p class="muted">The e2e driver page, <code>examples/fixture/</code>, is entirely query-param driven.</p>
 <ul>
-  <li><a href="/examples/fixture/index.html?volume=cplx-nd">cplx-nd</a> — complex, echo × channel</li>
-  <li><a href="/examples/fixture/index.html?volume=twelve">twelve</a> — twelve extra axes (toolbar overflow)</li>
-  <li><a href="/examples/fixture/index.html?volume=ct&volume2=ct-oblique&compare=ct-oblique&layout=mpr">compare + MPR</a></li>
-  <li><a href="/examples/fixture/index.html?volume=dyn&transport=slow&delay=300&gate=2&concurrency=1">slow gated transport</a></li>
-  <li><a href="/examples/fixture/index.html?volume=ct&transport=http&pyramid=1&delay=200">HTTP coarse-first pyramid</a> <span class="muted">(needs the server)</span></li>
-  <li><a href="/examples/fixture/index.html?volume=cplx-nd&toolbarpos=top&toolbarautohide=1">toolbar top + auto-hide</a></li>
-  <li><a href="/examples/fixture/index.html?volume=ct&hostcss=1">hostile host CSS</a></li>
+  <li><a href="./examples/fixture/index.html?volume=cplx-nd">cplx-nd</a> — complex, echo × channel</li>
+  <li><a href="./examples/fixture/index.html?volume=twelve">twelve</a> — twelve extra axes (toolbar overflow)</li>
+  <li><a href="./examples/fixture/index.html?volume=ct&volume2=ct-oblique&compare=ct-oblique&layout=mpr">compare + MPR</a></li>
+  <li><a href="./examples/fixture/index.html?volume=dyn&transport=slow&delay=300&gate=2&concurrency=1">slow gated transport</a></li>
+  <li><a href="./examples/fixture/index.html?volume=ct&transport=http&pyramid=1&delay=200">HTTP coarse-first pyramid</a> <span class="muted">(needs the server)</span></li>
+  <li><a href="./examples/fixture/index.html?volume=cplx-nd&toolbarpos=top&toolbarautohide=1">toolbar top + auto-hide</a></li>
+  <li><a href="./examples/fixture/index.html?volume=ct&hostcss=1">hostile host CSS</a></li>
 </ul>

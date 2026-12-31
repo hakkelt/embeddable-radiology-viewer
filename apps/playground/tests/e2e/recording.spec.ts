@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../support/test";
 import { installPageHelpers, ViewerHandle } from "../support/viewer";
 
 /**
@@ -59,7 +59,6 @@ test("APNG export downloads a file and restores the selection", async ({
 
 	expect(download.suggestedFilename()).toMatch(/^kvader-axis-\d+\.png$/);
 
-	// biome-ignore lint/suspicious/noExplicitAny: window reach-in
 	const rec = await page.evaluate(() => (window as any).__LAST_RECORDING__);
 	expect(rec?.format).toBe("apng");
 	expect(rec?.size).toBeGreaterThan(1024);

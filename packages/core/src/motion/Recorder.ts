@@ -1,5 +1,5 @@
-import { type ApngFrame, encodeApng } from "./apng";
-import type { LoopMode, MotionTrack } from "./tracks";
+import { type ApngFrame, encodeApng } from "./apng.js";
+import type { LoopMode, MotionTrack } from "./tracks.js";
 
 /**
  * Frame capture, per the spec: compose the cornerstone canvases (plus any

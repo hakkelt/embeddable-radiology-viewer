@@ -6,7 +6,7 @@ import {
 	sliceTrack,
 	splitTrack,
 	wrapFrame,
-} from "./tracks";
+} from "./tracks.js";
 
 describe("wrapFrame", () => {
 	it("wraps in both directions", () => {
@@ -21,7 +21,7 @@ describe("wrapFrame", () => {
 describe("axisTrack", () => {
 	it("length is the axis size and seek clamps out-of-range indices", () => {
 		const apply = vi.fn();
-		const t = axisTrack("time", { size: 5, apply });
+		const t = axisTrack({ size: 5, apply });
 		expect(t.length).toBe(5);
 		t.seek(2);
 		t.seek(99);
@@ -31,15 +31,13 @@ describe("axisTrack", () => {
 
 	it("upcoming reports the next wrapped indices for prefetch", () => {
 		const prefetch = vi.fn();
-		const t = axisTrack("echo", { size: 4, apply: vi.fn(), prefetch });
+		const t = axisTrack({ size: 4, apply: vi.fn(), prefetch });
 		t.upcoming?.(3, 3);
 		expect(prefetch).toHaveBeenCalledWith([0, 1, 2]);
 	});
 
 	it("has no upcoming when no prefetch hook is given", () => {
-		expect(
-			axisTrack("t", { size: 3, apply: vi.fn() }).upcoming,
-		).toBeUndefined();
+		expect(axisTrack({ size: 3, apply: vi.fn() }).upcoming).toBeUndefined();
 	});
 });
 
@@ -71,7 +69,7 @@ describe("splitTrack", () => {
 
 describe("pingpongTrack", () => {
 	it("doubles length minus the two endpoints and mirrors the return leg", () => {
-		const inner = axisTrack("t", { size: 5, apply: vi.fn() });
+		const inner = axisTrack({ size: 5, apply: vi.fn() });
 		const t = pingpongTrack(inner);
 		expect(t.length).toBe(8); // 5 * 2 - 2
 	});

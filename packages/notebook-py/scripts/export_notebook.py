@@ -30,7 +30,7 @@ from nbconvert import HTMLExporter
 # mount: require.js, @jupyter-widgets/html-manager (embed-amd) and the anywidget
 # front-end module. The viewer bundle itself is already single-file, so these
 # are the only thing standing between the export and a genuinely offline open
-#. We vendor all three into the HTML: require.js and embed-amd from
+# . We vendor all three into the HTML: require.js and embed-amd from
 # scripts/vendor/, anywidget straight out of the installed package.
 _VENDOR = pathlib.Path(__file__).parent / "vendor"
 _REQUIRE_CDN = (

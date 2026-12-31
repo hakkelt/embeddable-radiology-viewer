@@ -1,4 +1,9 @@
-import type { CameraState, LinkPolicy, Point3, VOIRange } from "../model/types";
+import type {
+	CameraState,
+	LinkPolicy,
+	Point3,
+	VOIRange,
+} from "../model/types.js";
 
 /**
  * Pure arithmetic behind {@link LinkManager}. Kept free of cornerstone and the

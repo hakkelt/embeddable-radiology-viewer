@@ -168,6 +168,21 @@ function mismatchedSource() {
 	);
 }
 
+function slowSource(name: FixtureName, delayMs: number): VolumeSource {
+	const concurrency = Number(params.get("concurrency") ?? 0) || undefined;
+	const gateRaw = params.get("gate");
+	const gateAboveFrame = gateRaw === null ? undefined : Number(gateRaw);
+	const src = new ControllableSource(fixtureSource(name), {
+		delayMs,
+		concurrency,
+		gateAboveFrame,
+	});
+	if (gateAboveFrame !== undefined)
+		(window as unknown as Record<string, unknown>).__releaseGate = () =>
+			src.releaseGate();
+	return src;
+}
+
 /**
  * `?transport=inline|kernel|http|slow` — the same fixture behind a different
  * `VolumeSource`. `slow` wraps the inline data in the controllable source, so
@@ -191,20 +206,8 @@ function sourceFor(name: FixtureName): VolumeSource {
 			});
 			return delayMs > 0 ? new ControllableSource(http, { delayMs }) : http;
 		}
-		case "slow": {
-			const concurrency = Number(params.get("concurrency") ?? 0) || undefined;
-			const gateRaw = params.get("gate");
-			const gateAboveFrame = gateRaw === null ? undefined : Number(gateRaw);
-			const src = new ControllableSource(fixtureSource(name), {
-				delayMs,
-				concurrency,
-				gateAboveFrame,
-			});
-			if (gateAboveFrame !== undefined)
-				(window as unknown as Record<string, unknown>).__releaseGate = () =>
-					src.releaseGate();
-			return src;
-		}
+		case "slow":
+			return slowSource(name, delayMs);
 		default:
 			return fixtureSource(name);
 	}

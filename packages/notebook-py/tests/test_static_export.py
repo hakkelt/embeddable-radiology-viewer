@@ -21,8 +21,9 @@ import textwrap
 import numpy as np
 import pytest
 
-HERE = pathlib.Path(__file__).parent
-BUNDLE = HERE.parent / "src" / "kvader" / "static" / "widget.js"
+import kvader
+
+BUNDLE = pathlib.Path(kvader.__file__).parent / "static" / "widget.js"
 
 nbformat = pytest.importorskip("nbformat")
 NbClient = pytest.importorskip("nbclient").NotebookClient
@@ -77,7 +78,7 @@ def test_exported_html_is_interactive_without_a_kernel(tmp_path):
             browser = p.chromium.launch(
                 args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             pytest.skip(f"no Playwright browser: {exc}")
         page = browser.new_page(viewport={"width": 1000, "height": 700})
         cornerstone_up = []

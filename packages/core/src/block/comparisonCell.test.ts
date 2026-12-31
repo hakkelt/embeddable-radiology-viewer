@@ -4,7 +4,7 @@ import {
 	clipPaths,
 	DIVIDER_MAX,
 	DIVIDER_MIN,
-} from "./ComparisonCell";
+} from "./ComparisonCell.js";
 
 describe("clampDivider", () => {
 	it("clamps to the [5, 95] limits", () => {

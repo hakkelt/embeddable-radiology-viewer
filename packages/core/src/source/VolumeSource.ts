@@ -1,4 +1,4 @@
-import type { Representation, Selection, VolumeMeta } from "../model/types";
+import type { Representation, Selection, VolumeMeta } from "../model/types.js";
 
 export interface GetSlabRequest {
 	/** One entry per extra dim; `extra: []` volumes pass `{}`. */

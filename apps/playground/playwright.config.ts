@@ -22,6 +22,7 @@ const SMOKE = /smoke\.spec\.ts/;
 
 export default defineConfig({
 	testDir: "./tests",
+	globalSetup: "./tests/support/coverage.setup.ts",
 	// GPU-touching specs serialise themselves with `test.describe.configure`;
 	// the rest (DOM absence, toolbar generation, codec round-trips) may overlap.
 	fullyParallel: false,

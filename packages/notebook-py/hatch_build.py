@@ -26,7 +26,8 @@ class WidgetBundleHook(BuildHookInterface):
     PLUGIN_NAME = "custom"
 
     def initialize(self, version: str, build_data: dict) -> None:
-        if BUNDLE.exists() and self._skip_rebuild():
+        # An sdist carries the bundle but not the sources it is built from.
+        if BUNDLE.exists() and (self._skip_rebuild() or not UI_PACKAGE.exists()):
             return
         pnpm = shutil.which("pnpm")
         if pnpm is None:

@@ -1,6 +1,6 @@
 import type { VolumeMeta } from "@kvader/core";
 import { describe, expect, it } from "vitest";
-import { isZeroConfig, planDimensions } from "./axisControls";
+import { isZeroConfig, planDimensions } from "./axisControls.js";
 
 function meta(extra: VolumeMeta["extra"]): Pick<VolumeMeta, "extra"> {
 	return { extra };

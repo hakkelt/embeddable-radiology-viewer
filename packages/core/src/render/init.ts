@@ -5,36 +5,28 @@ import {
 	utilities,
 } from "@cornerstonejs/core";
 import {
-	addTool,
-	init as csToolsInit,
-	PanTool,
-	WindowLevelTool,
-	StackScrollTool,
-	ZoomTool,
-	TrackballRotateTool,
-	LengthTool,
-	HeightTool,
 	AngleTool,
-	CobbAngleTool,
-	ProbeTool,
-	DragProbeTool,
-	RectangleROITool,
-	EllipticalROITool,
-	CircleROITool,
-	BidirectionalTool,
 	ArrowAnnotateTool,
+	addTool,
+	BidirectionalTool,
+	CircleROITool,
+	CobbAngleTool,
+	init as csToolsInit,
+	DragProbeTool,
+	EllipticalROITool,
+	HeightTool,
+	LengthTool,
+	PanTool,
 	PlanarFreehandROITool,
+	ProbeTool,
+	RectangleROITool,
 	SplineROITool,
+	StackScrollTool,
+	TrackballRotateTool,
+	WindowLevelTool,
+	ZoomTool,
 } from "@cornerstonejs/tools";
 
-
-enum LoadingState {
-	NOT_LOADED,
-	LOADING,
-	LOADED,
-}
-
-let loadingState = LoadingState.NOT_LOADED;
 let initPromise: Promise<void> | null = null;
 let toolsRegistered = false;
 
@@ -70,11 +62,7 @@ function registerAllTools(): void {
  * and destroys it on teardown, so two viewers never collide.
  */
 export async function ensureCornerstoneInitialized(): Promise<void> {
-	if (loadingState === LoadingState.LOADED) return;
-	if (loadingState === LoadingState.LOADING) return initPromise!;
-
-	loadingState = LoadingState.LOADING;
-	initPromise = (async () => {
+	initPromise ??= (async () => {
 		const { calibratedPixelSpacingMetadataProvider } = utilities;
 		metaData.addProvider(
 			calibratedPixelSpacingMetadataProvider.get.bind(
@@ -92,7 +80,6 @@ export async function ensureCornerstoneInitialized(): Promise<void> {
 		} as Parameters<typeof csRenderInit>[0]);
 		csToolsInit();
 		registerAllTools();
-		loadingState = LoadingState.LOADED;
 	})();
 	return initPromise;
 }
@@ -103,10 +90,4 @@ let engineSeq = 0;
 export function createRenderingEngine(prefix = "kvader"): RenderingEngine {
 	const id = `${prefix}-${++engineSeq}-${Math.random().toString(36).slice(2, 8)}`;
 	return new RenderingEngine(id);
-}
-
-/** Test-only: reset process-global init state so a fresh init can be exercised. */
-export function __resetForTests(): void {
-	loadingState = LoadingState.NOT_LOADED;
-	initPromise = null;
 }

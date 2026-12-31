@@ -3,9 +3,9 @@ import {
 	groupCount,
 	groupIndexFromSelection,
 	selectionFromGroupIndex,
-} from "./group";
-import type { ExtraDim, VolumeMeta } from "./types";
-import { defaultSelection, selectionKey } from "./types";
+} from "./group.js";
+import type { ExtraDim, VolumeMeta } from "./types.js";
+import { defaultSelection, selectionKey } from "./types.js";
 
 function meta(extra: ExtraDim[]): VolumeMeta {
 	return {

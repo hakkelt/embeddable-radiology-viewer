@@ -9,7 +9,7 @@ import { installGlProbe, readGlStats, resetGlStats } from "./glProbe";
  *
  * Dev/example code only — nothing here ships in `@kvader/ui`.
  */
-export interface RequestLogEntry {
+interface RequestLogEntry {
 	id: string;
 	tier: number;
 	aborted: boolean;
@@ -17,7 +17,7 @@ export interface RequestLogEntry {
 	t: number;
 }
 
-export interface KvaderProbes {
+interface KvaderProbes {
 	/** WebGL texture uploads since the last reset — device independent. */
 	textureUploads(): number;
 	/** Bytes held in the slab caches of every viewer on the page. */

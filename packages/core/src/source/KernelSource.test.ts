@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import type { VolumeMeta } from "../model/types";
-import type { KernelComm, KernelResponse } from "./KernelComm";
-import { KernelSource } from "./KernelSource";
+import type { VolumeMeta } from "../model/types.js";
+import type { KernelComm, KernelResponse } from "./KernelComm.js";
+import { KernelSource } from "./KernelSource.js";
 
 const realMeta: VolumeMeta = {
 	dims: [2, 2, 2],

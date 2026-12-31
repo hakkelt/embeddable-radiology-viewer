@@ -151,7 +151,7 @@ export class ControllableSource implements VolumeSource {
  * notebook widget speaks, without a kernel. `transport-parity.spec.ts` uses it
  * to prove nothing above the source interface knows the transport.
  */
-export function fixtureKernelComm(
+function fixtureKernelComm(
 	name: FixtureName,
 	opts: { delayMs?: number } = {},
 ): KernelComm {
