@@ -1,0 +1,17 @@
+name: Build docs
+description: The VitePress site with the built playground next to it, in docs/.vitepress/dist
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: pnpm
+    - shell: bash
+      run: |
+        pnpm install --frozen-lockfile
+        pnpm build
+        pnpm docs:build
+        PLAYGROUND_BASE=/kvader/playground/ pnpm --filter @kvader/playground build
+        cp -r apps/playground/dist docs/.vitepress/dist/playground
