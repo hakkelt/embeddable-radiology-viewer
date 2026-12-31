@@ -8,6 +8,11 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
 	test: {
 		coverage: {
+			// Codecov adds this up with the browser tests' report, which knows fewer
+			// lines, because it comes from the bundle. So count statements only, and
+			// leave out files no unit test loads: their lines would stay "missed".
+			experimentalAstAwareRemapping: true,
+			all: false,
 			include: ["src/**/*.ts"],
 			exclude: ["src/**/*.test.ts"],
 			reporter: ["text-summary", ["lcovonly", { projectRoot: "../.." }]],
