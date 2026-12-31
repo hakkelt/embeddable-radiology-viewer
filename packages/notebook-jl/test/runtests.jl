@@ -24,6 +24,18 @@ decode_u16(enc) = reinterpret(UInt16,
     @test enc.delivers_complex == false
 end
 
+@testset "value ranges skip what is not finite" begin
+    for bad in (NaN32, Inf32, -Inf32)
+        A = reshape(collect(Float32, 1:64), 4, 4, 4)
+        A[2, 2, 2] = bad
+        @test E.encode(A).meta["valueRanges"]["magnitude"] == Dict("lower" => 1.0, "upper" => 64.0)
+        ranges = E.encode(ComplexF32.(A)).meta["valueRanges"]
+        @test all(isfinite(v) for r in values(ranges) for v in values(r))
+    end
+    allnan = E.encode(fill(NaN32, 2, 2, 2)).meta["valueRanges"]["magnitude"]
+    @test allnan == Dict("lower" => 0.0, "upper" => 1.0)
+end
+
 @testset "encode: declared extra-axis order is slowest" begin
     X, Y, Z, S0, S1 = 2, 2, 2, 3, 2
     A = reshape(collect(Float32, 0:(X*Y*Z*S0*S1-1)), X, Y, Z, S0, S1)

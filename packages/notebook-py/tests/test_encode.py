@@ -207,3 +207,19 @@ def test_a_packed_preview_is_still_marked_as_one():
     enc = encode(_map(), dims=[], embed="preview")
     assert enc.preview and enc.encoding == "gzip-uint16"
     assert enc.raw_meta["dims"] == [24, 24, 12] and enc.raw_meta["dtype"] == "float32"
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_the_display_range_skips_what_is_not_finite(bad):
+    arr = np.linspace(-3, 5, 64).reshape((4, 4, 4))
+    arr[1, 1, 1] = bad
+    assert encode(arr, dims=[]).meta["valueRanges"]["magnitude"] == {"lower": -3.0, "upper": 5.0}
+
+    cplx = encode(arr.astype(np.complex64), dims=[]).meta["valueRanges"]
+    assert all(np.isfinite([r["lower"], r["upper"]]).all() for r in cplx.values())
+    assert cplx["magnitude"]["upper"] == 5.0
+
+
+def test_a_volume_of_only_nan_still_has_a_range():
+    enc = encode(np.full((2, 2, 2), np.nan), dims=[])
+    assert enc.meta["valueRanges"]["magnitude"] == {"lower": 0.0, "upper": 1.0}
