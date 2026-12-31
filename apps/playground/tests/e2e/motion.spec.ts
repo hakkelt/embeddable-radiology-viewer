@@ -139,7 +139,22 @@ test("advancing time keeps one volume and uploads per frame, not per frame²", a
 		await frame.fill(String(index));
 		await frame.dispatchEvent("input");
 		await expect.poll(() => timeIndex(viewer)).toBe(index);
-		uploadsAfter.push(await probes.textureUploads(page));
+		// The index changes before the frame is drawn: wait for its uploads to
+		// start, then for the count to hold still, before charging them to it.
+		const before = uploadsAfter.at(-1) ?? 0;
+		let last = before;
+		await expect
+			.poll(
+				async () => {
+					const now = await probes.textureUploads(page);
+					const settled = now > before && now === last;
+					last = now;
+					return settled;
+				},
+				{ intervals: [150] },
+			)
+			.toBe(true);
+		uploadsAfter.push(last);
 	}
 
 	// One dynamic volume, not one per timepoint.

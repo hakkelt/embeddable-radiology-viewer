@@ -11,40 +11,25 @@ import { defineConfig, type Plugin } from "vite";
  *   - `inlineDynamicImports` — no code-split chunks to fetch;
  *   - `assetsInlineLimit: Infinity` — no sibling asset files;
  *   - `assertSingleFile` — a build-time guard that fails loudly if rollup still
- *     emitted more than one file (a regression that is easy to
- *     reintroduce: `vite build --lib` of cornerstone emitted a stray
- *     `assets/computeWorker-*.js`). If this ever fires, the offending import
+ *     emitted more than one file, as cornerstone's compute worker would without
+ *     `dropComputeWorker`. If this ever fires, the offending import
  *     must be made inlinable, not worked around.
  *
  * The one worker we own — `ProjectionWorkerPool` — is already built from a
  * `Blob`, not `new URL(…, import.meta.url)`, so it survives this untouched.
  */
-/** Swap cornerstone's `new URL(…, import.meta.url)` compute worker for an inlined one. */
-function inlineComputeWorker(): Plugin {
+/** Swap cornerstone's compute worker registration for a stub; see the shim. */
+function dropComputeWorker(): Plugin {
 	const shim = resolve(__dirname, "src/shims/registerComputeWorker.ts");
-	const toolsDir = realpathSync(
-		resolve(__dirname, "../core/node_modules/@cornerstonejs/tools"),
-	);
-	const workerReal = resolve(toolsDir, "dist/esm/workers/computeWorker.js");
 	return {
-		name: "volview:inline-compute-worker",
+		name: "volview:drop-compute-worker",
 		enforce: "pre",
 		resolveId(source, importer) {
-			if (source === "virtual:volview-compute-worker") {
-				return `\0${source}`;
-			}
 			if (
 				source.includes("registerComputeWorker") &&
-				importer?.includes("@cornerstonejs") &&
-				!importer.includes("src/shims")
+				importer?.includes("@cornerstonejs")
 			) {
 				return shim;
-			}
-			return null;
-		},
-		load(id) {
-			if (id === "\0virtual:volview-compute-worker") {
-				return `export { default } from ${JSON.stringify(`${workerReal}?worker&inline`)};`;
 			}
 			return null;
 		},
@@ -106,5 +91,5 @@ export default defineConfig({
 		format: "es",
 		rollupOptions: { output: { inlineDynamicImports: true } },
 	},
-	plugins: [inlineComputeWorker(), assertSingleFile()],
+	plugins: [dropComputeWorker(), assertSingleFile()],
 });
