@@ -22,7 +22,6 @@ async function probeIndexAt(
 ): Promise<number[] | null> {
 	await viewer.toolbar.selectTool("probe");
 	await page.evaluate(() =>
-		// biome-ignore lint/suspicious/noExplicitAny: element method by name
 		(window as any).__kvader.viewers[0].clearAnnotations(),
 	);
 	const box = (await viewer.canvas("axial").boundingBox())!;
@@ -30,7 +29,6 @@ async function probeIndexAt(
 
 	const read = () =>
 		page.evaluate(() => {
-			// biome-ignore lint/suspicious/noExplicitAny: annotation shape is cornerstone's
 			const anns = (
 				window as any
 			).__kvader.viewers[0].getAnnotations() as any[];
@@ -121,7 +119,6 @@ test("events cross the boundary retargeted to the host element", async ({
 				);
 			},
 		);
-		// biome-ignore lint/suspicious/noExplicitAny: element method by name
 		(el as any).resetView();
 		return result;
 	});

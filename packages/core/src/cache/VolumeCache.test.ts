@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cacheKey, VolumeCache } from "./VolumeCache";
+import { cacheKey, VolumeCache } from "./VolumeCache.js";
 
 interface Blob {
 	byteLength: number;

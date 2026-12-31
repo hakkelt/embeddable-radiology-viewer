@@ -1,6 +1,6 @@
-import type { Locator } from "@playwright/test";
 import type { PrimaryToolId } from "@kvader/core";
 import type { ToolbarGroupName } from "@kvader/ui";
+import type { Locator } from "@playwright/test";
 
 // The group and tool vocabularies are the shipped ones, not a copy: a spec that
 // asks for a group the toolbar no longer renders should fail to compile.

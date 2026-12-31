@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AnimationDriver, type DriverClock } from "./AnimationDriver";
-import { axisTrack, type MotionTrack } from "./tracks";
+import { AnimationDriver, type DriverClock } from "./AnimationDriver.js";
+import { axisTrack, type MotionTrack } from "./tracks.js";
 
 /** A clock the test steps by hand: `tick(ms)` advances time and runs due callbacks. */
 class FakeClock implements DriverClock {
@@ -35,7 +35,7 @@ describe("AnimationDriver", () => {
 	beforeEach(() => {
 		clock = new FakeClock();
 		frames = [];
-		track = axisTrack("time", {
+		track = axisTrack({
 			size: 4,
 			apply: (i) => {
 				frames.push(i);
@@ -106,7 +106,7 @@ describe("AnimationDriver", () => {
 
 	it("asks the track to prefetch frames ahead on every step", () => {
 		const prefetch = vi.fn();
-		const t = axisTrack("time", { size: 8, apply: () => {}, prefetch });
+		const t = axisTrack({ size: 8, apply: () => {}, prefetch });
 		const d = new AnimationDriver(clock);
 		d.load(t, { fps: 10, loop: "wrap", prefetch: 2 });
 		d.play();

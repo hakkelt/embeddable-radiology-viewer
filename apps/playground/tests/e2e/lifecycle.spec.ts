@@ -12,7 +12,6 @@ test("a source set before the element is in the page loads on connection", async
 	const errors: string[] = [];
 	page.on("pageerror", (e) => errors.push(e.message));
 	await page.evaluate(async () => {
-		// biome-ignore lint/suspicious/noExplicitAny: harness globals
 		const w = window as any;
 		const el = document.createElement("kvader-viewer") as any;
 		el.style.cssText = "display:block;width:400px;height:300px";
@@ -44,7 +43,6 @@ test("removing a viewer while it is still starting leaves no engine behind", asy
 }) => {
 	await ViewerHandle.open(page, { volume: "ct" });
 	const engines = await page.evaluate(async () => {
-		// biome-ignore lint/suspicious/noExplicitAny: harness globals
 		const cs = (window as any).__cornerstone;
 		const before = cs.getRenderingEngines().length;
 		const el = document.createElement("kvader-viewer");
@@ -65,7 +63,6 @@ test("every one of five viewers keeps drawing", async ({ page }) => {
 		if (/too many active webgl/i.test(m.text())) warnings.push(m.text());
 	});
 	await page.evaluate(async () => {
-		// biome-ignore lint/suspicious/noExplicitAny: harness globals
 		const w = window as any;
 		for (let i = 0; i < 4; i++) {
 			const el = document.createElement("kvader-viewer") as any;
@@ -84,7 +81,6 @@ test("every one of five viewers keeps drawing", async ({ page }) => {
 	const before = await Promise.all(all.map(fingerprint));
 	await page.evaluate(() => {
 		for (const el of document.querySelectorAll("kvader-viewer"))
-			// biome-ignore lint/suspicious/noExplicitAny: private-but-present element state
 			(el as any).block.setSliceIndex(12);
 	});
 	for (const [i, v] of all.entries())

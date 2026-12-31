@@ -1,10 +1,13 @@
 import "@kvader/ui";
+// Re-exported from the element that dispatches it, so all three wrappers
+// describe one event contract rather than three copies of it.
 import type {
+	KvaderViewerElement,
 	LayoutConfig,
+	RecordingCompleteDetail,
 	ToolConfig,
 	ViewerProps,
 	VolumeSource,
-	KvaderViewerElement,
 } from "@kvader/ui";
 import { applyViewerProps } from "@kvader/ui";
 import {
@@ -17,9 +20,6 @@ import {
 	watch,
 } from "vue";
 
-// Re-exported from the element that dispatches it, so all three wrappers
-// describe one event contract rather than three copies of it.
-import type { RecordingCompleteDetail } from "@kvader/ui";
 export type { RecordingCompleteDetail };
 
 export type KvaderViewerProps = ViewerProps;
@@ -44,7 +44,10 @@ export const KvaderViewer = defineComponent({
 			type: Object as PropType<VolumeSource | null>,
 			default: null,
 		},
-		layout: { type: [String, Object] as PropType<LayoutConfig>, default: undefined },
+		layout: {
+			type: [String, Object] as PropType<LayoutConfig>,
+			default: undefined,
+		},
 		toolConfig: {
 			type: [String, Object] as PropType<ToolConfig | "default">,
 			default: undefined,

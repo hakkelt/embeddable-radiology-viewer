@@ -7,8 +7,8 @@ export type {
 	VolumeMeta,
 	VolumeSource,
 } from "@kvader/core";
-export * from "./viewerProps";
-export * from "./toolbar/axisControls";
-export * from "./toolbar/compareControls";
-export * from "./toolbar/Toolbar";
-export * from "./kvader-viewer-element";
+export * from "./kvader-viewer-element.js";
+export * from "./toolbar/axisControls.js";
+export * from "./toolbar/compareControls.js";
+export * from "./toolbar/Toolbar.js";
+export * from "./viewerProps.js";

@@ -191,7 +191,6 @@ test("a server error surfaces, and a retry then works", async ({ page }) => {
 
 	// The host retries with a fresh source and gets its picture.
 	await page.evaluate(async () => {
-		// biome-ignore lint/suspicious/noExplicitAny: page factory reach-in
 		const w = window as any;
 		await w.__kvader.viewers[0].setSource(w.__kvaderMakeSource());
 	});

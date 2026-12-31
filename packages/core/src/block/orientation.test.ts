@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { edgeLabels, patientDirection } from "./orientation";
+import { edgeLabels, patientDirection } from "./orientation.js";
 
 describe("patientDirection", () => {
 	it("names the six patient directions in LPS", () => {

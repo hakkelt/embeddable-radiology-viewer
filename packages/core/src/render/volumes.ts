@@ -16,9 +16,9 @@ import type {
 import {
 	DEFAULT_DIRECTION,
 	type Representation,
-	type VolumeMeta,
 	type VOIRange,
-} from "../model/types";
+	type VolumeMeta,
+} from "../model/types.js";
 
 /** Real samples, one per voxel, x fastest. */
 export type Samples = Uint8Array | Int16Array | Uint16Array | Float32Array;

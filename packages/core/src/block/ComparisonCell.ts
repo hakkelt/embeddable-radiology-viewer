@@ -1,4 +1,4 @@
-import type { Cell } from "./Block";
+import type { Cell } from "./Block.js";
 
 /** Divider is clamped to this range. */
 export const DIVIDER_MIN = 5;

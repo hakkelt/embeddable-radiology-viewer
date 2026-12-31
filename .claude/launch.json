@@ -1,11 +1,19 @@
 {
-  "version": "0.0.1",
-  "configurations": [
-    {
-      "name": "playground",
-      "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--filter", "@kvader/playground", "dev", "--", "--port", "5180", "--strictPort"],
-      "port": 5180
-    }
-  ]
+	"version": "0.0.1",
+	"configurations": [
+		{
+			"name": "playground",
+			"runtimeExecutable": "pnpm",
+			"runtimeArgs": [
+				"--filter",
+				"@kvader/playground",
+				"dev",
+				"--",
+				"--port",
+				"5180",
+				"--strictPort"
+			],
+			"port": 5180
+		}
+	]
 }

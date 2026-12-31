@@ -1,31 +1,43 @@
 {
-  "name": "@kvader/vue",
-  "version": "0.0.0",
-  "description": "Vue wrapper for the <kvader-viewer> custom element.",
-  "type": "module",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
-  "files": ["dist"],
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json && vite build",
-    "typecheck": "tsc --noEmit"
-  },
-  "peerDependencies": {
-    "vue": ">=3.4"
-  },
-  "dependencies": {
-    "@kvader/ui": "workspace:*"
-  },
-  "devDependencies": {
-    "typescript": "catalog:",
-    "vite": "catalog:",
-    "vue": "^3.5.0"
-  },
-  "license": "MIT"
+	"name": "@kvader/vue",
+	"version": "0.1.0",
+	"description": "Vue wrapper for the <kvader-viewer> custom element.",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "tsc -p tsconfig.build.json && vite build",
+		"typecheck": "tsc --noEmit"
+	},
+	"peerDependencies": {
+		"vue": ">=3.4"
+	},
+	"dependencies": {
+		"@kvader/ui": "workspace:^"
+	},
+	"devDependencies": {
+		"typescript": "catalog:",
+		"vite": "catalog:",
+		"vue": "^3.5.0"
+	},
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/hakkelt/kvader.git",
+		"directory": "packages/vue"
+	},
+	"homepage": "https://hakkelt.github.io/kvader/",
+	"bugs": "https://github.com/hakkelt/kvader/issues",
+	"publishConfig": {
+		"access": "public"
+	}
 }

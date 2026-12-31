@@ -3,7 +3,6 @@ import { canvasStats } from "../support/canvas";
 
 declare global {
 	interface Window {
-		// biome-ignore lint/suspicious/noExplicitAny: framework example harness
 		__fw: any;
 	}
 }
@@ -59,9 +58,7 @@ test("React 19: object props set as properties, no StrictMode leak", async ({
 	await expect
 		.poll(() =>
 			page.evaluate(
-				() =>
-					// biome-ignore lint/suspicious/noExplicitAny: element reach-in
-					(window.__fw.element() as any)?.currentController?.meta?.dtype,
+				() => (window.__fw.element() as any)?.currentController?.meta?.dtype,
 			),
 		)
 		.toBe("complex64");
@@ -104,9 +101,7 @@ test("Vue: isCustomElement compilation and reactive updates", async ({
 	await expect
 		.poll(() =>
 			page.evaluate(
-				() =>
-					// biome-ignore lint/suspicious/noExplicitAny: element reach-in
-					(window.__fw.element() as any)?.currentController?.isDynamic,
+				() => (window.__fw.element() as any)?.currentController?.isDynamic,
 			),
 		)
 		.toBe(true);

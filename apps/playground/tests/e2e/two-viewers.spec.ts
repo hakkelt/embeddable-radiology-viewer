@@ -21,9 +21,7 @@ async function openPair(page: import("@playwright/test").Page) {
 test("each viewer owns a distinct rendering engine", async ({ page }) => {
 	await openPair(page);
 	const ids = await page.evaluate(() =>
-		// biome-ignore lint/suspicious/noExplicitAny: private-but-present element state
 		(window as any).__kvader.viewers.map(
-			// biome-ignore lint/suspicious/noExplicitAny: see above
 			(v: any) => v.block.getRenderer().engine.id,
 		),
 	);
@@ -88,7 +86,6 @@ test("a window/level change on one viewer leaves the other alone", async ({
 test("destroying one viewer leaves the other rendering", async ({ page }) => {
 	await openPair(page);
 	await page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
 		(window as any).__kvader.viewers[0].remove();
 	});
 

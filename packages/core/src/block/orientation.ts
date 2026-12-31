@@ -1,4 +1,4 @@
-import type { CameraState, Point3 } from "../model/types";
+import type { CameraState, Point3 } from "../model/types.js";
 
 /** LPS: +x is patient left, +y posterior, +z superior. */
 const LETTERS = ["LR", "PA", "SI"] as const;

@@ -1,9 +1,9 @@
-import { cacheKey, Prefetcher, VolumeCache } from "../cache";
+import { cacheKey, Prefetcher, VolumeCache } from "../cache/index.js";
 import {
 	groupCount,
 	groupIndexFromSelection,
 	selectionFromGroupIndex,
-} from "../model/group";
+} from "../model/group.js";
 import {
 	type Colormap,
 	isComplexDtype,
@@ -11,17 +11,17 @@ import {
 	type Selection,
 	type ShownVolume,
 	type VolumeMeta,
-} from "../model/types";
+} from "../model/types.js";
 import {
 	createStaticVolume,
 	type DynamicVolume,
 	DynamicVolumeLoader,
 	removeVolume,
 	type Samples,
-} from "../render/volumes";
-import { ProjectionWorkerPool } from "../signal/ProjectionWorkerPool";
-import { rescale } from "../signal/SignalTransform";
-import type { GetSlabRequest, VolumeSource } from "../source/VolumeSource";
+} from "../render/volumes.js";
+import { ProjectionWorkerPool } from "../signal/ProjectionWorkerPool.js";
+import { rescale } from "../signal/SignalTransform.js";
+import type { GetSlabRequest, VolumeSource } from "../source/VolumeSource.js";
 
 const DEFAULT_REPR: Representation = "magnitude";
 

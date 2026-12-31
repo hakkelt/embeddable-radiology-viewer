@@ -39,7 +39,6 @@ async function probeValueAt(
 	// One annotation at a time: with several on screen the last entry of
 	// `getAnnotations()` is not necessarily the one just dropped.
 	await page.evaluate(() =>
-		// biome-ignore lint/suspicious/noExplicitAny: element method by name
 		(window as any).__kvader.viewers[0].clearAnnotations(),
 	);
 	const box = (await viewer.canvas("axial").boundingBox())!;
@@ -47,7 +46,6 @@ async function probeValueAt(
 
 	const read = () =>
 		page.evaluate(() => {
-			// biome-ignore lint/suspicious/noExplicitAny: annotation shape is cornerstone's
 			const anns = (
 				window as any
 			).__kvader.viewers[0].getAnnotations() as any[];
@@ -184,11 +182,10 @@ test("slice scroll walks the slices and stops at both bounds", async ({
 	await viewer.toolbar.selectTool("scroll");
 	const sliceIndex = () =>
 		page.evaluate(() => {
-			// biome-ignore lint/suspicious/noExplicitAny: viewport reach-in
 			const v = (window as any).__kvader.viewers[0];
 			const vp = v.block
-				.getRenderer().engine
-				.getViewport(v.block.getCells()[0].primaryViewportId);
+				.getRenderer()
+				.engine.getViewport(v.block.getCells()[0].primaryViewportId);
 			return vp.getSliceIndex?.() ?? -1;
 		});
 
@@ -237,7 +234,6 @@ test("a resize follows the host element without stretching the image", async ({
 	expect(after.variance).toBeGreaterThan(1);
 	expect(
 		await page.evaluate(() => {
-			// biome-ignore lint/suspicious/noExplicitAny: context-loss check
 			const v = (window as any).__kvader.viewers[0];
 			return !!v.block.getRenderer().engine;
 		}),
@@ -264,7 +260,6 @@ test("a 2× device pixel ratio renders at 2× backing store", async ({
 const annotationPoint = (page: Page): Promise<number[]> =>
 	page.evaluate(
 		() =>
-			// biome-ignore lint/suspicious/noExplicitAny: annotation shape is cornerstone's
 			(window as any).__kvader.viewers[0].getAnnotations()[0].data.handles
 				.points[0],
 	);
@@ -303,7 +298,6 @@ test("a rotated volume turns the way its direction matrix says", async ({
 	);
 	const p = await annotationPoint(page);
 	const d = await page.evaluate(
-		// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
 		() => (window as any).__kvader.viewers[0].currentController.meta.direction,
 	);
 	// world = D * ijk, so ijk = transpose(D) * world (unit spacing, zero origin).
@@ -344,7 +338,6 @@ test("slices are labelled only when the volume says how it is oriented", async (
 	expect(await labels("sagittal")).toMatchObject({ top: "S", bottom: "I" });
 
 	await page.evaluate(() => {
-		// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
 		(window as any).__kvader.viewers[0].setLayout("single");
 	});
 	await expect.poll(() => labels("axial")).toMatchObject({ right: "L" });
@@ -360,7 +353,6 @@ test("an exported frame carries the orientation labels", async ({ page }) => {
 	});
 	const brightAt = (edge: string) =>
 		page.evaluate((e) => {
-			// biome-ignore lint/suspicious/noExplicitAny: harness reach-in
 			const v = (window as any).__kvader.viewers[0];
 			const el = v.shadowRoot.querySelector(`[data-edge="${e}"]`);
 			const r = el.getBoundingClientRect();
@@ -369,7 +361,11 @@ test("an exported frame carries the orientation labels", async ({ page }) => {
 			const k = f.width / host.width;
 			let n = 0;
 			for (let y = (r.top - host.top) * k; y < (r.bottom - host.top) * k; y++)
-				for (let x = (r.left - host.left) * k; x < (r.right - host.left) * k; x++)
+				for (
+					let x = (r.left - host.left) * k;
+					x < (r.right - host.left) * k;
+					x++
+				)
 					if (f.data[(Math.floor(y) * f.width + Math.floor(x)) * 4] > 230) n++;
 			return n;
 		}, edge);
