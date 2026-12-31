@@ -121,8 +121,13 @@ test("a repeated representation switch is a cache hit", async ({ page }) => {
 		delay: "10",
 	});
 
+	const magnitude = (await viewer.stats("axial")).hash;
 	await viewer.toolbar.representationSelect.selectOption("phase");
 	await expect.poll(() => viewer.representation()).toBe("phase");
+	// The name changes at once; wait for phase to have loaded and been drawn.
+	await expect
+		.poll(async () => (await viewer.stats("axial")).hash)
+		.not.toBe(magnitude);
 	await viewer.toolbar.representationSelect.selectOption("magnitude");
 	await expect.poll(() => viewer.representation()).toBe("magnitude");
 

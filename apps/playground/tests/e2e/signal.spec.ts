@@ -41,8 +41,13 @@ test("every representation switch renders, and none throws", async ({
 
 	const seen = new Map<string, string>();
 	for (const repr of REPRESENTATIONS) {
+		const previous = [...seen.values()].at(-1);
 		await viewer.toolbar.representationSelect.selectOption(repr);
 		await expect.poll(() => viewer.representation()).toBe(repr);
+		// The name changes before the picture does.
+		await expect
+			.poll(async () => (await viewer.stats("axial")).hash)
+			.not.toBe(previous);
 		await expect
 			.poll(async () => (await viewer.stats("axial")).variance)
 			.toBeGreaterThan(1);
