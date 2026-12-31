@@ -187,7 +187,7 @@ test("slice scroll walks the slices and stops at both bounds", async ({
 			// biome-ignore lint/suspicious/noExplicitAny: viewport reach-in
 			const v = (window as any).__kvader.viewers[0];
 			const vp = v.block
-				.getRenderingEngine()
+				.getRenderer().engine
 				.getViewport(v.block.getCells()[0].primaryViewportId);
 			return vp.getSliceIndex?.() ?? -1;
 		});
@@ -239,7 +239,7 @@ test("a resize follows the host element without stretching the image", async ({
 		await page.evaluate(() => {
 			// biome-ignore lint/suspicious/noExplicitAny: context-loss check
 			const v = (window as any).__kvader.viewers[0];
-			return !!v.block.getRenderingEngine();
+			return !!v.block.getRenderer().engine;
 		}),
 	).toBe(true);
 });

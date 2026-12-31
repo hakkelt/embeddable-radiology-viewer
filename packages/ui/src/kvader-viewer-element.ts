@@ -21,6 +21,7 @@ import {
 	type Representation,
 	recordApng,
 	recordWebm,
+	Renderer,
 	resolveAxisIndex,
 	type Selection,
 	type SessionAnnotation,
@@ -78,8 +79,7 @@ const KEY_TO_TOOL = new Map(
  *
  * Renders inside an open shadow root (cornerstone's mouse
  * interaction works unchanged there). Two instances on one page never
- * collide: each owns its own `Block`, which owns its own cornerstone
- * `RenderingEngine`.
+ * collide: each owns its own `Block`, which owns its own `Renderer`.
  *
  * `setComparisonSource` brings up a second volume in
  * a divider split, with per-property link policies driven from the toolbar.
@@ -91,6 +91,8 @@ export class KvaderViewerElement extends HTMLElement {
 	private readonly stage: HTMLDivElement;
 	private readonly toolbar: VolumeToolbar;
 	private attachPromise: Promise<unknown> | null = null;
+	/** The volume to show, kept so that (re)connecting the element can load it. */
+	private source: VolumeSource | null = null;
 	/** Bumped per `setSource`, so a superseded load bails instead of replacing a newer one. */
 	private sourceGen = 0;
 	/** The same guard for representation switches. */
@@ -219,7 +221,7 @@ export class KvaderViewerElement extends HTMLElement {
 		});
 		on<void>("kvader-clear-measurements", () => {
 			this.toolBinding.clearAnnotations();
-			this.block.getRenderingEngine().render();
+			this.block.render();
 		});
 		on<void>("kvader-reset-view", () => this.resetView());
 		on<void>("kvader-save-image", () => {
@@ -297,6 +299,10 @@ export class KvaderViewerElement extends HTMLElement {
 		this.warnClosedHostRoot();
 		this.attachPromise = this.block.attach(this.stage, this.layout);
 		window.addEventListener("keydown", this.onKeydown);
+		if (this.source)
+			this.loadSource(this.source).catch((err) =>
+				console.error("<kvader-viewer>: could not load the volume", err),
+			);
 	}
 
 	/**
@@ -374,6 +380,7 @@ export class KvaderViewerElement extends HTMLElement {
 		this.linkManager?.destroy();
 		this.linkManager = null;
 		this.block.destroy();
+		this.attachPromise = null;
 		this.controller?.destroy();
 		this.controller = null;
 		this.comparisonController?.destroy();
@@ -427,8 +434,9 @@ export class KvaderViewerElement extends HTMLElement {
 			// Called before the initial attach resolved — attach captured the old
 			// layout, so re-apply once it is up (unless another layout won in the
 			// meantime).
-			void this.attachPromise.then(() => {
-				if (this.layout === layout) apply();
+			const attaching = this.attachPromise;
+			void attaching.then(() => {
+				if (this.attachPromise === attaching && this.layout === layout) apply();
 			});
 		}
 	}
@@ -469,7 +477,7 @@ export class KvaderViewerElement extends HTMLElement {
 		this.toolbar.has3d = has3d;
 		if (!has3d) return;
 		if (this.toolbar.presets3d.length === 0)
-			this.toolbar.presets3d = Block.volume3dPresetNames();
+			this.toolbar.presets3d = Renderer.presetNames();
 		this.toolbar.preset3d = this.block.getVolume3dPreset();
 		this.toolbar.opacity3d = this.block.getVolume3dOpacityScale();
 		this.syncOpacityCurve();
@@ -501,12 +509,12 @@ export class KvaderViewerElement extends HTMLElement {
 
 	setAnnotations(annotations: SessionAnnotation[]): void {
 		this.toolBinding.setAnnotations(annotations);
-		this.block.getRenderingEngine().render();
+		this.block.render();
 	}
 
 	clearAnnotations(): void {
 		this.toolBinding.clearAnnotations();
-		this.block.getRenderingEngine().render();
+		this.block.render();
 	}
 
 	setVolume3dPreset(name: string): void {
@@ -551,7 +559,7 @@ export class KvaderViewerElement extends HTMLElement {
 	resetView(): void {
 		this.block.resetCameras();
 		if (this.controller) this.block.setPrimaryVoi(this.controller.voiRange);
-		this.block.getRenderingEngine().render();
+		this.block.render();
 		this.emitState();
 	}
 
@@ -648,11 +656,17 @@ export class KvaderViewerElement extends HTMLElement {
 	/**
 	 * The one entry point: hand the element a VolumeSource and it renders. When
 	 * calls overlap the latest one wins; a superseded call resolves without effect.
+	 *
+	 * Before the element is in the document there is nothing to draw on: the call
+	 * only records the source and resolves, and the volume loads on connection.
 	 */
 	async setSource(source: VolumeSource): Promise<void> {
+		this.source = source;
+		if (this.isConnected) await this.loadSource(source);
+	}
+
+	private async loadSource(source: VolumeSource): Promise<void> {
 		const gen = ++this.sourceGen;
-		if (this.attachPromise) await this.attachPromise;
-		else this.attachPromise = this.block.attach(this.stage, this.layout);
 		await this.attachPromise;
 		if (gen !== this.sourceGen) return;
 
@@ -678,7 +692,7 @@ export class KvaderViewerElement extends HTMLElement {
 		controller.onVolumeRefined = (volumeId) => {
 			if (this.controller !== controller) return;
 			void this.block.setVolume(volumeId, controller.voiRange).then(() => {
-				this.block.getRenderingEngine().render();
+				this.block.render();
 			});
 		};
 
@@ -760,7 +774,7 @@ export class KvaderViewerElement extends HTMLElement {
 			const pairs = this.block.enableComparison();
 			this.toolBinding.addComparisonViewports(
 				this.block.getCells(),
-				this.block.getRenderingEngine().id,
+				this.block.getRenderer().id,
 			);
 			await this.block.setComparisonVolume(
 				comparison.activeVolumeId,
@@ -768,7 +782,7 @@ export class KvaderViewerElement extends HTMLElement {
 			);
 			if (gen !== this.comparisonGen) return;
 
-			this.linkManager = new LinkManager(this.block.getRenderingEngine());
+			this.linkManager = new LinkManager(this.block.getRenderer());
 			this.linkManager.setPairs(pairs);
 
 			// Fresh volume -> derive defaults; a re-show keeps the user's choices.
@@ -808,7 +822,7 @@ export class KvaderViewerElement extends HTMLElement {
 		if (this.block.comparisonEnabled) {
 			this.toolBinding.removeComparisonViewports(
 				this.block.getCells(),
-				this.block.getRenderingEngine().id,
+				this.block.getRenderer().id,
 			);
 			this.block.disableComparison();
 		}
@@ -863,7 +877,7 @@ export class KvaderViewerElement extends HTMLElement {
 		this.controller.setSelection(sel);
 		this.toolbar.selection = { ...sel };
 		this.syncComparisonSelection();
-		this.block.getRenderingEngine().render();
+		this.block.render();
 		this.emitState();
 	}
 
@@ -894,7 +908,7 @@ export class KvaderViewerElement extends HTMLElement {
 		}
 		if (changed) {
 			this.comparisonController.setSelection(next);
-			this.block.getRenderingEngine().render();
+			this.block.render();
 		}
 		this.toolbar.comparisonSelection = {
 			...this.comparisonController.selection,
@@ -993,7 +1007,7 @@ export class KvaderViewerElement extends HTMLElement {
 				this.toolbar.selection = sel;
 				this.toolbar.buffering = !this.controller.isSelectionResident(sel);
 				this.syncComparisonSelection();
-				this.block.getRenderingEngine().render();
+				this.block.render();
 			},
 			// Playback ↔ Prefetcher: on every frame the driver hands us the next
 			// N positions in the sweep direction; warm them at tier 2 so the step
@@ -1056,7 +1070,7 @@ export class KvaderViewerElement extends HTMLElement {
 			const prim = this.controller.selection[detail.name] ?? 0;
 			this.axisOffsets[detail.name] = detail.value - prim;
 		}
-		this.block.getRenderingEngine().render();
+		this.block.render();
 		this.emitState();
 	}
 
@@ -1083,7 +1097,7 @@ export class KvaderViewerElement extends HTMLElement {
 
 	/** Cornerstone viewport canvases, positioned within the composed frame. */
 	private composeLayers(stageRect: DOMRect, scale: number): CanvasLayer[] {
-		const engine = this.block.getRenderingEngine();
+		const renderer = this.block.getRenderer();
 		const split = this.block.comparisonEnabled;
 		const layers: CanvasLayer[] = [];
 
@@ -1093,7 +1107,7 @@ export class KvaderViewerElement extends HTMLElement {
 			side: "primary" | "comparison",
 			frac: number,
 		): void => {
-			const canvas = engine.getViewport(viewportId)?.getCanvas?.();
+			const canvas = renderer.canvas(viewportId);
 			if (!canvas) return;
 			const r = canvas.getBoundingClientRect();
 			const dx = (r.left - stageRect.left) * scale;
@@ -1206,7 +1220,7 @@ export class KvaderViewerElement extends HTMLElement {
 				for (const [cellId, pct] of savedDividers)
 					this.block.setDividerPosition(cellId, pct);
 			}
-			this.block.getRenderingEngine().render();
+			this.block.render();
 			if (wasPlaying) this.onPlaybackToggle(true);
 		}
 	}
@@ -1301,7 +1315,7 @@ export class KvaderViewerElement extends HTMLElement {
 			if (state.comparisonSelection && this.comparisonController?.isDynamic) {
 				this.comparisonController.setSelection(state.comparisonSelection);
 				this.toolbar.comparisonSelection = { ...state.comparisonSelection };
-				this.block.getRenderingEngine().render();
+				this.block.render();
 			}
 		}
 		if (opts?.silent) {

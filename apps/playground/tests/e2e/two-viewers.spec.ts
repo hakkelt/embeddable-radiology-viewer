@@ -24,7 +24,7 @@ test("each viewer owns a distinct rendering engine", async ({ page }) => {
 		// biome-ignore lint/suspicious/noExplicitAny: private-but-present element state
 		(window as any).__kvader.viewers.map(
 			// biome-ignore lint/suspicious/noExplicitAny: see above
-			(v: any) => v.block.getRenderingEngine().id,
+			(v: any) => v.block.getRenderer().engine.id,
 		),
 	);
 	expect(ids).toHaveLength(2);

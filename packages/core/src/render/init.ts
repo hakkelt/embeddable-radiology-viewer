@@ -66,7 +66,7 @@ function registerAllTools(): void {
 /**
  * cornerstone's `init()` is process-global, so this is idempotent and shared
  * by every viewer on the page. The `RenderingEngine` is not shared: each
- * `Block` makes its own with a generated id (see `createRenderingEngine`)
+ * `Renderer` makes its own with a generated id (see `createRenderingEngine`)
  * and destroys it on teardown, so two viewers never collide.
  */
 export async function ensureCornerstoneInitialized(): Promise<void> {
@@ -82,7 +82,14 @@ export async function ensureCornerstoneInitialized(): Promise<void> {
 			),
 		);
 
-		await csRenderInit();
+		// Each viewer has its own engine, and volume viewports only ever draw with
+		// the first context of its pool. Browsers allow about 16 WebGL contexts per
+		// page and drop the oldest beyond that, so the default pool of 7 froze the
+		// first viewer as soon as a page held three.
+		await csRenderInit({
+			rendering: { webGlContextCount: 1 },
+			// Merged over cornerstone's defaults, though its type asks for all fields.
+		} as Parameters<typeof csRenderInit>[0]);
 		csToolsInit();
 		registerAllTools();
 		loadingState = LoadingState.LOADED;
@@ -92,7 +99,7 @@ export async function ensureCornerstoneInitialized(): Promise<void> {
 
 let engineSeq = 0;
 
-/** One per Block instance. Caller owns its lifetime and must call `.destroy()` on teardown. */
+/** One per Renderer. Caller owns its lifetime and must call `.destroy()` on teardown. */
 export function createRenderingEngine(prefix = "kvader"): RenderingEngine {
 	const id = `${prefix}-${++engineSeq}-${Math.random().toString(36).slice(2, 8)}`;
 	return new RenderingEngine(id);
