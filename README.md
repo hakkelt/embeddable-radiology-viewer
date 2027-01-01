@@ -103,8 +103,9 @@ tests.
 
 1. Set the new version in every package (`pnpm check:versions` finds the ones that differ) and give it a section
    in [CHANGELOG.md](CHANGELOG.md), which becomes the release notes. Merge.
-2. Push a tag `v<version>`. `release.yml` runs CI again, then publishes to npm and PyPI and creates the GitHub
-   release.
+2. Push a tag `v<version>`. `release.yml` runs CI again, then publishes to PyPI, stages the npm
+   packages and creates the GitHub release.
+3. Approve the staged packages on npm, in the order `core`, `ui`, `react`, `vue`.
 
 ## License
 
