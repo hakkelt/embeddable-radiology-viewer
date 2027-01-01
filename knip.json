@@ -23,5 +23,9 @@
 			"ignoreDependencies": ["react-dom"]
 		}
 	},
-	"ignore": ["packages/notebook-py/scripts/vendor/**"]
+	"ignore": [
+		"packages/notebook-py/scripts/vendor/**",
+		"packages/notebook-*/src/**/channel.js"
+	],
+	"ignoreBinaries": ["julia"]
 }

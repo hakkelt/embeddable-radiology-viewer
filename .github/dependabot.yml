@@ -33,7 +33,12 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: julia
-    directories: [/packages/notebook-jl, /packages/notebook-jl/quality]
+    directories:
+      [
+        /packages/notebook-jl,
+        /packages/notebook-jl/quality,
+        /apps/playground/tests/e2e-julia,
+      ]
     schedule:
       interval: weekly
     cooldown:

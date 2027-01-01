@@ -139,6 +139,63 @@ jobs:
           julia --project=packages/notebook-jl/quality -e 'using Pkg; Pkg.instantiate()'
           julia --project=packages/notebook-jl/quality packages/notebook-jl/quality/runtests.jl
 
+      - name: Compile a program with juliac --trim
+        if: matrix.version == '1'
+        working-directory: packages/notebook-jl
+        run: |
+          julia --project=@juliac -e 'using Pkg; Pkg.add("JuliaC")'
+          julia --project=trim -e 'using Pkg; Pkg.instantiate()'
+          julia --project=@juliac -m JuliaC --output-exe kvader-trim --bundle "$RUNNER_TEMP/trim" --trim=safe --experimental trim
+          "$RUNNER_TEMP/trim/bin/kvader-trim" "$RUNNER_TEMP/page.html"
+          grep -q kvader-state "$RUNNER_TEMP/page.html"
+
+  # Live Jupyter, Pluto and BonitoBook.
+  julia-notebooks:
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: widget
+          path: packages/notebook-py/src/kvader/static
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: "1"
+      - uses: julia-actions/cache@v3
+        with:
+          cache-packages: "false" # as in the julia job
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Playwright starts it for every project.
+      - name: Set up the reference server
+        working-directory: packages/server
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -e ".[dev]"
+      # JupyterLab, and anywidget's half in the browser.
+      - name: Set up JupyterLab
+        working-directory: packages/notebook-py
+        env:
+          KVADER_SKIP_JS_BUILD: "1"
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -e ".[dev]"
+      - run: julia --project=apps/playground/tests/e2e-julia -e 'using Pkg; Pkg.instantiate()'
+      - run: npx playwright install --with-deps chromium
+        working-directory: apps/playground
+      - run: npx playwright test --project julia
+        working-directory: apps/playground
+
   clean-install:
     needs: packages
     runs-on: ubuntu-latest
@@ -176,7 +233,8 @@ jobs:
   # The one check to require on `main`: it needs no update when a job is renamed.
   ci-passed:
     if: always()
-    needs: [packages, python, julia, clean-install, docs, browser]
+    needs:
+      [packages, python, julia, julia-notebooks, clean-install, docs, browser]
     runs-on: ubuntu-latest
     steps:
       - run: ${{ !contains(join(needs.*.result, ','), 'failure') && !contains(join(needs.*.result, ','), 'cancelled') && !contains(join(needs.*.result, ','), 'skipped') }}

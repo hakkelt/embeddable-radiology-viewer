@@ -1,0 +1,12 @@
+name = "KvaderTrim"
+uuid = "3c1d1c52-54a1-4f6f-9f0e-5d6a3a0f6c11"
+version = "0.0.0"
+
+[deps]
+Kvader = "b1e5a9c2-6d3f-4a7e-9c0b-2f8d4e1a7b60"
+
+[sources]
+Kvader = {path = ".."}
+
+[compat]
+julia = "1.12"

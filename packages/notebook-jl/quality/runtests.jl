@@ -3,8 +3,10 @@
 #   julia --project=packages/notebook-jl/quality -e 'using Pkg; Pkg.instantiate()'
 #   julia --project=packages/notebook-jl/quality packages/notebook-jl/quality/runtests.jl
 using Aqua: Aqua
+using Bonito: Bonito # with IJulia, loads the extensions, so that they are checked too
 using CodeComplexity: CodeComplexity, CognitiveComplexity, CyclomaticComplexity
 using ExplicitImports: test_explicit_imports
+using IJulia: IJulia
 using JET: JET
 using Kvader: Kvader
 using Runic: Runic
@@ -15,11 +17,19 @@ using Test: @test, @testset
         Aqua.test_all(Kvader)
     end
     @testset "ExplicitImports" begin
-        # Documented by JSON3 and IJulia, but not marked public.
+        # What the package's own extensions use of it, and what the notebooks document, or other
+        # packages rely on, without marking it public. New names need a reason to be added here.
+        own = (:CHANNEL_JS, :CODE_GZ, :StoredCode, :answer, :is_inlined, :is_preview, :json_text, :new_id, :notebook_html, :state_html)
+        pluto = (:is_supported_by_display, :with_js_link)
+        bonito = (:jsrender, :onload, :div)
+        ijulia = (
+            :Comm, :JSONText, :JSONX, :_default_kernel, :_display_dict, :display_dict,
+            :msg_pub, :register_jsonmime, :send_comm, :send_ipython,
+        )
+        ignore = (own..., pluto..., bonito..., ijulia...)
         test_explicit_imports(
             Kvader;
-            all_explicit_imports_are_public = (; ignore = (:Comm,)),
-            all_qualified_accesses_are_public = (; ignore = (:write,)),
+            all_explicit_imports_are_public = (; ignore), all_qualified_accesses_are_public = (; ignore),
         )
     end
     @testset "JET" begin

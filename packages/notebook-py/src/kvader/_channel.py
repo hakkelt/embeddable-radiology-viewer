@@ -12,6 +12,7 @@ written into the open notebook from here.
 
 from __future__ import annotations
 
+import pathlib
 from typing import Any
 
 import anywidget
@@ -20,41 +21,9 @@ from IPython.display import display, update_display
 
 from ._page import state_html
 
-_ESM = """
-const write = (notebook, id, html) => {
-  for (const cell of notebook?.cells ?? [])
-    for (let i = 0; i < (cell.outputs?.length ?? 0); i++) {
-      const output = cell.outputs.get(i);
-      if (String(output.data["text/html"]).includes(`id="${id}"`))
-        output.setData({ data: { "text/html": html } });
-    }
-};
-const shown = new Set();
-export default {
-  initialize({ model }) {
-    const id = model.get("page_id");
-    (window.__kvaderChannels ??= {})[id] = (state) => {
-      model.set("state", state);
-      model.save_changes();
-      if (shown.has(id)) return;
-      const holder = document.createElement("script");
-      holder.type = "application/json";
-      holder.id = `kvader-state-${id}`;
-      holder.textContent = state.replaceAll("<", "\\u003c");
-      write(model.widget_manager?.context?.model, holder.id, holder.outerHTML);
-    };
-    window.dispatchEvent(new Event("kvader-channel"));
-  },
-  render({ model }) {
-    shown.add(model.get("page_id"));
-    model.send({ ready: true });
-  },
-};
-"""
-
 
 class Channel(anywidget.AnyWidget):
-    _esm = _ESM
+    _esm = pathlib.Path(__file__).parent / "channel.js"  # the Julia package has the same file
     page_id = traitlets.Unicode().tag(sync=True)
     state = traitlets.Unicode().tag(sync=True)
 

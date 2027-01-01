@@ -10,7 +10,8 @@
 			"**",
 			"!**/*.md",
 			"!**/custom-elements.json",
-			"!packages/notebook-py/scripts/vendor"
+			"!packages/notebook-py/scripts/vendor",
+			"!packages/notebook-*/src/**/*.html"
 		]
 	},
 	"linter": {

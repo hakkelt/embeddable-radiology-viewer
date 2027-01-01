@@ -1,7 +1,6 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
 	existsSync,
-	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
@@ -9,10 +8,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import process from "node:process";
-import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+import {
+	JUPYTER,
+	openNotebook,
+	picture,
+	startLab,
+	TOKEN,
+} from "../support/notebook";
 
 /**
  * The widget in a live JupyterLab, with a running kernel. The offline project
@@ -21,13 +25,7 @@ import { expect, test } from "@playwright/test";
  */
 test.describe.configure({ mode: "serial" });
 
-const PACKAGE = path.resolve(
-	path.dirname(fileURLToPath(import.meta.url)),
-	"../../../../packages/notebook-py",
-);
-const JUPYTER = path.join(PACKAGE, ".venv/bin/jupyter");
 const PORT = 8877;
-const TOKEN = "kvader-test";
 
 const CELLS = {
 	setup: `import json
@@ -68,43 +66,7 @@ test.beforeAll(async () => {
 		path.join(folder, "live.ipynb"),
 		JSON.stringify({ cells, metadata, nbformat: 4, nbformat_minor: 5 }),
 	);
-	// No "would you like to get news" box over the notebook.
-	mkdirSync(`${folder}-config/labconfig`, { recursive: true });
-	writeFileSync(
-		`${folder}-config/labconfig/page_config.json`,
-		JSON.stringify({
-			disabledExtensions: {
-				"@jupyterlab/apputils-extension:announcements": true,
-			},
-		}),
-	);
-	server = spawn(
-		JUPYTER,
-		[
-			"lab",
-			"--no-browser",
-			"--allow-root",
-			`--port=${PORT}`,
-			"--ServerApp.port_retries=0",
-			"--LabApp.expose_app_in_browser=True",
-			`--IdentityProvider.token=${TOKEN}`,
-			`--ServerApp.root_dir=${folder}`,
-		],
-		{
-			stdio: "ignore",
-			env: { ...process.env, JUPYTER_CONFIG_DIR: `${folder}-config` },
-		},
-	);
-	await expect
-		.poll(
-			() =>
-				fetch(`http://localhost:${PORT}/api?token=${TOKEN}`).then(
-					(r) => r.ok,
-					() => false,
-				),
-			{ timeout: 60_000 },
-		)
-		.toBe(true);
+	server = await startLab(folder, PORT);
 });
 
 test.afterAll(() => {
@@ -132,40 +94,7 @@ async function run(page: Page, ...names: (keyof typeof CELLS)[]) {
 	}
 }
 
-async function open(page: Page) {
-	await page.goto(
-		`http://localhost:${PORT}/lab/tree/live.ipynb?token=${TOKEN}`,
-	);
-	// JupyterLab drops a cell that is run before the notebook has its kernel.
-	await expect
-		.poll(
-			() =>
-				page.evaluate(() => {
-					const context = (window as any).jupyterapp?.shell.currentWidget
-						?.sessionContext;
-					return context?.isReady && context.session?.kernel?.connectionStatus;
-				}),
-			{ timeout: 60_000 },
-		)
-		.toBe("connected");
-}
-
-/** A fingerprint of the picture; empty while there is none. */
-const picture = (viewer: Locator) =>
-	viewer.evaluate((host) => {
-		const canvas = host.shadowRoot?.querySelector("canvas");
-		const data = canvas
-			?.getContext("2d")
-			?.getImageData(0, 0, canvas.width, canvas.height).data;
-		if (!data) return "";
-		let hash = 0;
-		let lit = 0;
-		for (let i = 0; i < data.length; i += 4) {
-			if (data[i] > 20) lit++;
-			hash = (hash * 31 + data[i]) | 0;
-		}
-		return lit > 100 ? String(hash) : "";
-	});
+const open = (page: Page) => openNotebook(page, PORT);
 
 test("the kernel serves slices, and gets the view back", async ({ page }) => {
 	await open(page);

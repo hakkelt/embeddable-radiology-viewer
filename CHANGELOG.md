@@ -2,6 +2,17 @@
 
 All packages share one version.
 
+## Unreleased
+
+**Julia**
+
+- The package works in Jupyter, Pluto and BonitoBook, tested live in each.
+- Viewers with inlined samples are plain HTML: notebooks keep them, and they need neither `anywidget` nor a build of the
+  JavaScript code.
+- `keep=`, `exact=`, `Kvader.options` and `Kvader.store_code()`, as in Python. `embed="preview"` is replaced by the full volume.
+- `Kvader.save_html` writes a viewer to a web page. It can be compiled with `juliac --trim`.
+- `view` is no longer exported, as it clashed with `Base.view`: call `Kvader.view`.
+
 ## 0.1.0
 
 First release: `kvader` on PyPI, and `@kvaderjs/core`, `@kvaderjs/ui`, `@kvaderjs/react` and `@kvaderjs/vue` on npm.

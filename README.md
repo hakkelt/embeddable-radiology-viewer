@@ -57,7 +57,7 @@ live examples.
 | `packages/ui`                  | The `<kvader-viewer>` element, its toolbar, and the notebook bundle |
 | `packages/{react,vue,angular}` | Thin wrappers over the element                                      |
 | `packages/notebook-py`         | Python/Jupyter binding (anywidget)                                  |
-| `packages/notebook-jl`         | Julia/IJulia binding                                                |
+| `packages/notebook-jl`         | Julia binding for Jupyter, Pluto and BonitoBook                     |
 | `packages/server`              | Reference HTTP backend (FastAPI)                                    |
 | `apps/playground`              | [Examples](apps/playground/examples/README.md), browser tests       |
 
@@ -83,7 +83,8 @@ pnpm --filter @kvaderjs/playground exec playwright test --project chromium
 ```
 
 The `offline` project also needs the widget bundle (`pnpm --filter @kvaderjs/ui build:widget`) and an
-environment in `packages/notebook-py`.
+environment in `packages/notebook-py`. The `julia` project needs these two and its own environment
+(`julia --project=apps/playground/tests/e2e-julia -e 'using Pkg; Pkg.instantiate()'`).
 
 ### Quality checks
 
@@ -106,6 +107,10 @@ tests.
 2. Push a tag `v<version>`. `release.yml` runs CI again, then publishes to PyPI, stages the npm
    packages and creates the GitHub release.
 3. Approve the staged packages on npm, in the order `core`, `ui`, `react`, `vue`.
+4. The Julia package takes the viewer's code from npm, so it comes last: run
+   `julia packages/notebook-jl/update_artifact.jl <version>` and merge the change. Then comment
+   `@JuliaRegistrator register subdir=packages/notebook-jl` on that commit. The Registrator app has to be installed
+   on the repository.
 
 ## License
 

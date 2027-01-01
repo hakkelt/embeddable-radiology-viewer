@@ -68,11 +68,21 @@ every pane, so it also catches a pane that moved and should not have. Add new fe
   widget's output with the state. After a reload JupyterLab makes the widget again, but drops the kernel's updates, so
   the widget's own code then writes into the open notebook.
 
+## Julia
+
+- `viewer.html`, `stored.html` and `channel.js` are the same files in `packages/notebook-py` and `packages/notebook-jl`.
+  Change them in Python and copy them; a Julia test compares them.
+- The package compiles with `juliac --trim=safe`, which CI checks with `packages/notebook-jl/trim`. So the path from `view`
+  to `save_html` has no dynamic dispatch: no JSON package, no `Base64`, no abstract fields, no `write` of mixed types.
+- IJulia and Bonito are extensions. The kernel's answers are in `answer`, the same for every notebook.
+- Pluto keeps cell ids such as `00000000-…-0001` for itself. BonitoBook starts a Julia process each time its page is loaded.
+- `Artifacts.toml` names a published `@kvaderjs/ui`. A version that is not on npm yet breaks every installation.
+
 ## Releases
 
 - All packages share one version; `pnpm check:versions` compares them. A `v*` tag publishes.
 - npm packages are staged and wait for the owner's approval, in the order core, ui, react, vue. Viewers from PyPI load
-  nothing until `ui` is approved.
+  nothing until `ui` is approved. The Julia package comes after that: `update_artifact.jl`, then the registry.
 
 ## Writing
 

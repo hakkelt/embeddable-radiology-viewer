@@ -88,12 +88,16 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
   A checkout of an unreleased version needs `store_code()`.
 - That HTML keeps the state in the browser's `localStorage`, under the id of the output. With `keep="notebook"` a
   widget without a view also sends it to the kernel, which writes it into an output next to the viewer.
+- Python and Julia fill the same template, `viewer.html`. Where the page can ask the kernel without a widget, its `@LINK@`
+  is a function that does: `with_js_link` in Pluto, a pair of observables in Bonito. Jupyter has no such way, so there
+  samples from the kernel need anywidget, for Julia too.
+- The Julia package takes the bundle from a clone's build, or else from the npm package, which is its artifact. It is read
+  while precompiling: an installed or trimmed program looks for no file.
 - nbconvert's HTML normally loads its widget manager from CDNs. `scripts/export_notebook.py` vendors those
   files so the export opens with no network.
 
 ## Known gaps
 
-- `embed="preview"` is replaced by the full volume only with a Python kernel; the Julia package does not offer it.
 - The Angular wrapper is private: it ships JIT output only and has no browser test.
 - The wrappers import the element at module load, so they are not safe to server-render.
-- A live IJulia session has not been tested. VS Code is checked by hand, and has no automated test.
+- VS Code is checked by hand, and has no automated test.

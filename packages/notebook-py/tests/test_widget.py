@@ -219,8 +219,8 @@ def test_changes_are_kept_where_asked(monkeypatch):
     def page(**kwargs):
         return view(a, **kwargs)._repr_mimebundle_()[0]["text/html"]
 
-    assert "false && navigator" in page(keep=False)
-    assert "true && navigator" in page()
+    assert "if (false) attempt(keep)" in page(keep=False)
+    assert "if (true) attempt(keep)" in page()
     assert not shown
     monkeypatch.setattr(kvader.options, "keep", "notebook")
     html = page()
