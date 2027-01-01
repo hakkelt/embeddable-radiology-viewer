@@ -86,7 +86,8 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
 - That HTML takes the bundle from `@kvaderjs/ui` on npm and checks its hash, unless `store_code()` put it into the
   notebook. So `@kvaderjs/ui` contains `dist/widget.js`, and a release fails if it differs from the Python package's.
   A checkout of an unreleased version needs `store_code()`.
-- Without a kernel, that HTML keeps the state in the browser's `localStorage`, under the id of the output.
+- That HTML keeps the state in the browser's `localStorage`, under the id of the output. With `keep="notebook"` a
+  widget without a view also sends it to the kernel, which writes it into an output next to the viewer.
 - nbconvert's HTML normally loads its widget manager from CDNs. `scripts/export_notebook.py` vendors those
   files so the export opens with no network.
 

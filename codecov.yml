@@ -3,9 +3,9 @@
 codecov:
   notify:
     wait_for_ci: true
-    # Unit tests of core and ui (one upload), two browser shards, two Python
+    # Unit tests of core and ui (one upload), four browser shards, two Python
     # packages and Julia. Judged earlier, the coverage looks far too low.
-    after_n_builds: 6
+    after_n_builds: 8
 
 coverage:
   status:
@@ -26,6 +26,6 @@ flags:
     paths: [packages/notebook-jl]
 
 comment:
-  after_n_builds: 6
+  after_n_builds: 8
   layout: "diff, flags, files"
   require_changes: true

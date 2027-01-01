@@ -12,7 +12,6 @@ import gzip
 import hashlib
 import json
 import pathlib
-import uuid
 from functools import cache
 from importlib.metadata import version
 from typing import Any
@@ -31,14 +30,26 @@ _VIEWER = """\
   while (near.parentNode && !near.querySelector("#kvader-@ID@")) near = near.parentNode;
   const el = near.querySelector("#kvader-@ID@");
   const values = @VALUES@;
-  // No kernel keeps the view and the measurements, so this browser does.
+  // What the user changes is kept in this browser, and through the kernel in the notebook.
   const attempt = (access) => { try { return access(); } catch { return null; } };
-  values._state = attempt(() => localStorage.getItem("kvader:@ID@")) ?? values._state;
-  const keep = () => localStorage.setItem("kvader:@ID@", values._state);
+  const inNotebook = () => document.getElementById("kvader-state-@ID@")?.textContent;
+  values._state = (@KEEP@ && attempt(() => localStorage.getItem("kvader:@ID@")))
+    || inNotebook() || values._state;
+  let waiting;
+  const send = () => {
+    const channel = window.__kvaderChannels?.["@ID@"];
+    channel?.set("state", values._state);
+    channel?.save_changes();
+  };
+  const keep = () => {
+    localStorage.setItem("kvader:@ID@", values._state);
+    clearTimeout(waiting);
+    waiting = setTimeout(send, 300);
+  };
   const model = {
     get: (key) => values[key],
     set: (key, value) => { values[key] = value; },
-    save_changes() { if (navigator.userActivation?.hasBeenActive) attempt(keep); },
+    save_changes() { if (@KEEP@ && navigator.userActivation?.hasBeenActive) attempt(keep); },
     send() {}, on() {}, off() {},
   };
   const load = async (url, integrity) => {
@@ -90,18 +101,33 @@ def code_html(bundle: pathlib.Path) -> str:
     return _STORED.replace("@CODE@", base64.b64encode(packed).decode("ascii"))
 
 
+def state_html(page_id: str, state: str) -> str:
+    """Where the viewer with this id finds what was changed in it."""
+    state = state.replace("<", "\\u003c")
+    return f'<script type="application/json" id="kvader-state-{page_id}">{state}</script>'
+
+
 def viewer_html(
-    bundle: pathlib.Path, config: dict[str, Any], state: str, still: str, text: str, *, stored: bool
+    bundle: pathlib.Path,
+    config: dict[str, Any],
+    state: str,
+    still: str,
+    text: str,
+    *,
+    page_id: str,
+    stored: bool,
+    keep: bool,
 ) -> str:
     """`still` (a PNG) and `text` are for where no script runs, as on GitHub."""
     url, digest = _source(bundle)
     # "<" is escaped so that no label can end the script.
     values = json.dumps({"_config": config, "_state": state}).replace("<", "\\u003c")
     return (
-        _VIEWER.replace("@ID@", uuid.uuid4().hex)
+        _VIEWER.replace("@ID@", page_id)
         .replace("@TEXT@", text)
         .replace("@STILL@", still)
         .replace("@STORED@", json.dumps(stored))
+        .replace("@KEEP@", json.dumps(keep))
         .replace("@URL@", url)
         .replace("@HASH@", digest)
         .replace("@VALUES@", values)

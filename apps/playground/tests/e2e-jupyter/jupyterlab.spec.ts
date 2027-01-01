@@ -44,6 +44,7 @@ viewer`,
 	readBack: `state = json.loads(viewer._state)
 print("frame", state["selection"]["time"], state["representation"])`,
 	inline: `kvader.view(series, dims=["time"], layout="single", embed=True)`,
+	kept: `kvader.view(ball, layout="single", embed=True, keep="notebook")`,
 };
 
 let server: ChildProcess;
@@ -218,4 +219,49 @@ test("a reopened notebook shows the viewer without running it", async ({
 	const first = await picture(viewer);
 	await viewer.getByLabel("time index").fill("3");
 	await expect.poll(() => picture(viewer)).not.toBe(first);
+});
+
+test("measurements can be stored in the notebook itself", async ({ page }) => {
+	const saved = () => readFileSync(path.join(folder, "live.ipynb"), "utf8");
+	const measurements = (viewer: Locator) =>
+		viewer.evaluate((el) => (el as any).getAnnotations().length);
+	const measure = async (viewer: Locator, y: number) => {
+		const box = (await viewer.boundingBox())!;
+		const [left, top] = [box.x + box.width / 2, box.y + box.height / 2 + y];
+		await page.mouse.move(left - 20, top);
+		await page.mouse.down();
+		await page.mouse.move(left + 20, top, { steps: 4 });
+		await page.mouse.up();
+	};
+	await open(page);
+	await run(page, "setup", "kept");
+	const viewer = cell(page, "kept").locator("kvader-viewer");
+	await viewer.scrollIntoViewIfNeeded();
+	await expect.poll(() => picture(viewer)).not.toBe("");
+	await viewer.evaluate((el) => (el as any).setPrimaryTool("length"));
+	// The second one comes after the kernel has put the first into the notebook.
+	for (const [i, y] of [-30, 30].entries()) {
+		await measure(viewer, y);
+		await expect.poll(() => measurements(viewer)).toBe(i + 1);
+		await expect
+			.poll(async () => {
+				await page.keyboard.press("Control+s");
+				return saved().split("annotationUID").length - 1;
+			})
+			.toBe(i + 1);
+	}
+	// It left no widget behind, which would need the kernel.
+	const outputs = JSON.parse(saved()).cells.at(-1).outputs;
+	expect(JSON.stringify(outputs)).not.toContain("widget-view");
+
+	const api = `http://localhost:${PORT}/api/sessions`;
+	const query = `?token=${TOKEN}`;
+	await page.evaluate(() => localStorage.clear());
+	await page.goto("about:blank");
+	for (const { id } of await (await fetch(api + query)).json())
+		await fetch(`${api}/${id}${query}`, { method: "DELETE" });
+	await open(page);
+	await viewer.scrollIntoViewIfNeeded();
+	await expect.poll(() => picture(viewer)).not.toBe("");
+	await expect.poll(() => measurements(viewer)).toBe(2);
 });

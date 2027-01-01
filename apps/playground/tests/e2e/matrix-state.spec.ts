@@ -340,27 +340,44 @@ test("undo takes back every change, and redo repeats it", async ({ page }) => {
 		representation: () => toolbar.representationSelect.selectOption("phase"),
 		layout: () => toolbar.layoutSelect.selectOption("mpr"),
 	};
+	/** The last entry of the undo history, once it is what the viewer shows. */
+	const recorded = () =>
+		page.evaluate(() => {
+			const el = window.__kvader!.viewers[0] as any;
+			const now = JSON.stringify(el.getState());
+			return el.history.at(-1) === now ? el.history.length - 1 : -1;
+		});
 	await settle();
+	await expect.poll(recorded).toBe(0);
 	const states = [await viewer.state()];
 	for (const [name, step] of Object.entries(steps)) {
 		await step();
 		await expect
 			.poll(() => viewer.state(), `${name} changes the state`)
 			.not.toEqual(states.at(-1));
-		await page.waitForTimeout(250);
+		// A slow step changes the state bit by bit, and is recorded at its end.
+		await expect
+			.poll(recorded, { message: `${name} is recorded`, timeout: 30_000 })
+			.toBe(states.length);
 		states.push(await viewer.state());
 	}
 	const names = Object.keys(steps);
 	for (let i = names.length; i > 0; i--) {
 		await call("undo");
 		await expect
-			.poll(() => viewer.state(), `undo ${names[i - 1]}`)
+			.poll(() => viewer.state(), {
+				message: `undo ${names[i - 1]}`,
+				timeout: 30_000,
+			})
 			.toEqual(states[i - 1]);
 	}
 	for (let i = 1; i <= names.length; i++) {
 		await call("redo");
 		await expect
-			.poll(() => viewer.state(), `redo ${names[i - 1]}`)
+			.poll(() => viewer.state(), {
+				message: `redo ${names[i - 1]}`,
+				timeout: 30_000,
+			})
 			.toEqual(states[i]);
 	}
 });
@@ -448,8 +465,8 @@ for (const layout of ["single", "mpr", "mpr+3d"])
 				"Pause",
 			);
 			await viewer.toolbar.playButton.click();
+			if ((await viewer.selection()).time === 0) await showFrame(viewer, 2);
 			const at = (await viewer.selection()).time;
-			if (at === 0) await showFrame(viewer, 2);
 			const now = await pictures();
 			expect(now).toHaveLength(still.length);
 			now.forEach((picture, i) => {

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,6 +17,7 @@ import anywidget
 import numpy as np
 import traitlets
 
+from ._channel import Channel
 from ._encode import EncodedVolume, encode, slab_bytes
 from ._page import code_html, viewer_html
 from ._still import still_png
@@ -29,6 +31,7 @@ class Options:
     """Defaults for every later `view(...)` in this session."""
 
     embed: bool | str = "auto"
+    keep: bool | str = "browser"
 
 
 options = Options()
@@ -64,9 +67,13 @@ class KvaderViewer(anywidget.AnyWidget):
     _state = traitlets.Unicode("").tag(sync=True)
 
     def __init__(
-        self, config: dict[str, Any], sides: dict[str, tuple[EncodedVolume, list[str]]]
+        self,
+        config: dict[str, Any],
+        sides: dict[str, tuple[EncodedVolume, list[str]]],
+        keep: bool | str = "browser",
     ) -> None:
         super().__init__(_config=config)
+        self._keep = keep
         self._sides = sides
         self.on_msg(self._answer)
 
@@ -95,8 +102,18 @@ class KvaderViewer(anywidget.AnyWidget):
         encoded = [side for side, _ in self._sides.values()]
         if all(side.base64 is not None for side in encoded):
             text = f"{self._title()}. Trust this notebook, or run this cell, to use it."
+            page_id = uuid.uuid4().hex
+            if self._keep == "notebook":
+                Channel(page_id, self._state).show()
             data["text/html"] = viewer_html(
-                _ESM, self._config, self._state, data["image/png"], text, stored=_stored
+                _ESM,
+                self._config,
+                self._state,
+                data["image/png"],
+                text,
+                page_id=page_id,
+                stored=_stored,
+                keep=self._keep is not False,
             )
             if not any(side.preview for side in encoded):
                 del data["application/vnd.jupyter.widget-view+json"]
@@ -185,6 +202,7 @@ def view(
     embed: bool | str | None = None,
     exact: bool = False,
     toolbar: dict[str, Any] | None = None,
+    keep: bool | str | None = None,
 ) -> KvaderViewer:
     """Render `array` in a Jupyter notebook.
 
@@ -201,7 +219,15 @@ def view(
 
     `toolbar` sets the colours, icons and placement of the controls, for example
     `toolbar={"theme": "stone", "position": "left"}`.
+
+    `keep` is where measurements and other changes made in the viewer are stored:
+    "browser", "notebook" (and the browser) or False. Without it,
+    `kvader.options.keep` decides.
     """
+    if keep is None:
+        keep = options.keep
+    if keep is True or keep not in ("browser", "notebook", False):
+        raise ValueError(f'keep is "browser", "notebook" or False, not {keep!r}')
     if embed is None:
         embed = options.embed
     if embed not in ("auto", "preview", True, False):
@@ -237,7 +263,7 @@ def view(
         config["comparison"] = _side_config(cmp)
         sides["comparison"] = (cmp, cmp_dims)
 
-    widget = KvaderViewer(config, sides)
+    widget = KvaderViewer(config, sides, keep)
     widget._state = _initial_state(
         layout,
         select,

@@ -206,3 +206,27 @@ def test_stored_code_counts_once_it_has_been_shown(monkeypatch):
     assert not waits()
     assert "__kvaderCode ??=" in stored._repr_html_()
     assert waits()
+
+
+def test_changes_are_kept_where_asked(monkeypatch):
+    shown, updated = [], []
+    monkeypatch.setattr("kvader._channel.display", lambda w, **_: shown.append(w))
+    monkeypatch.setattr(
+        "kvader._channel.update_display", lambda h, **_: updated.append(h["text/html"])
+    )
+    a = np.zeros((8, 8, 4), dtype=np.uint16)
+
+    def page(**kwargs):
+        return view(a, **kwargs)._repr_mimebundle_()[0]["text/html"]
+
+    assert "false && navigator" in page(keep=False)
+    assert "true && navigator" in page()
+    assert not shown
+    monkeypatch.setattr(kvader.options, "keep", "notebook")
+    html = page()
+    (channel,) = shown
+    assert f"kvader-state-{channel.page_id}" in html
+    channel.state = '{"label": "</script>"}'
+    assert updated[-1].count("</script>") == 1
+    with pytest.raises(ValueError, match="keep is"):
+        view(a, keep=True)

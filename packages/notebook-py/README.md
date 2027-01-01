@@ -78,9 +78,17 @@ the notebook again in JupyterLab, Jupyter Notebook or VS Code, and in any HTML e
 jupyter nbconvert --to html notebook.ipynb
 ```
 
-Measurements, windows and other settings you change there are kept in your browser, so they are there when you
-open the same page in it again. They are not in the file: someone else you send it to sees what `view(...)` described.
-Running the cell again starts afresh.
+Measurements, windows and other settings you change in a viewer are kept too. `keep=` says where:
+
+| value | behaviour |
+|---|---|
+| `"browser"` | in your browser, so they are there when you open the same page in it again, but not for someone else |
+| `"notebook"` | also in the notebook, so they go where the file goes |
+| `False` | nowhere |
+
+`kvader.options.keep = "notebook"` sets the default for the rest of the session. Storing in the notebook needs the
+kernel that ran the cell: save the notebook afterwards, and if you reload the page, run the cell again before you
+change more. Running a cell again always starts afresh.
 
 The notebook holds the data, but not the code of the viewer. The browser loads that (0.9 MB, then cached) from
 [jsDelivr](https://www.jsdelivr.com), and uses it only if it is exactly the file that came with your

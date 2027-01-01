@@ -12,6 +12,7 @@ First release: `kvader` on PyPI, and `@kvaderjs/core`, `@kvaderjs/ui`, `@kvaderj
 - Complex volumes, shown as magnitude, phase, real, imaginary or log-magnitude.
 - Samples come from the page, from a server, or from a live Python kernel.
 - A notebook stays interactive without a kernel, when reopened and when exported to HTML. With `kvader.store_code()` it needs no network either.
+- Measurements made in a notebook are kept in the browser, or with `keep="notebook"` in the file.
 
 **Viewer**
 
