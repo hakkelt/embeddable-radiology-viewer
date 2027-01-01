@@ -39,18 +39,16 @@ def _panes(
     volume: EncodedVolume, dims: list[str], selection: dict[str, int], repr_: str, views: int
 ) -> np.ndarray:
     """The middle slice of each plane, side by side, as 0..255."""
-    sizes = dict(zip(dims, volume.raw.shape[3:], strict=True))
+    sizes = dict(zip(dims, volume.raw.shape[3:]))
     block = volume.raw[(..., *(min(selection.get(d, 0), sizes[d] - 1) for d in dims))]
     window = volume.meta["valueRanges"][repr_ if np.iscomplexobj(block) else "magnitude"]
     low, high = window["lower"], window["upper"]
     spacing = [
         # A preview describes half the voxels at twice the spacing.
         s * small / n
-        for s, small, n in zip(
-            volume.meta["spacing"], volume.meta["dims"], block.shape, strict=True
-        )
+        for s, small, n in zip(volume.meta["spacing"], volume.meta["dims"], block.shape)
     ]
-    scale = _PANE / max(n * s for n, s in zip(block.shape, spacing, strict=True))
+    scale = _PANE / max(n * s for n, s in zip(block.shape, spacing))
 
     picture = np.zeros((_PANE, _PANE * views), np.uint8)
     for i, (cut, right, down, upwards) in enumerate(_VIEWS[:views]):
@@ -60,7 +58,7 @@ def _panes(
         if upwards:
             plane = plane[::-1]
         size = [max(1, round(block.shape[a] * spacing[a] * scale)) for a in (down, right)]
-        rows, columns = (np.arange(p) * n // p for p, n in zip(size, plane.shape, strict=True))
+        rows, columns = (np.arange(p) * n // p for p, n in zip(size, plane.shape))
         values = (plane[np.ix_(rows, columns)].astype(np.float64) - low) / ((high - low) or 1)
         grey = np.nan_to_num(np.clip(values, 0, 1) * 255).astype(np.uint8)
         top, left = ((_PANE - p) // 2 for p in size)
