@@ -4,7 +4,7 @@ All packages share one version.
 
 ## 0.1.0
 
-First release: `kvader` on PyPI, and `@kvader/core`, `@kvader/ui`, `@kvader/react` and `@kvader/vue` on npm.
+First release: `kvader` on PyPI, and `@kvaderjs/core`, `@kvaderjs/ui`, `@kvaderjs/react` and `@kvaderjs/vue` on npm.
 
 **Data**
 

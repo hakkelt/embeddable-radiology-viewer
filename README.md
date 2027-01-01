@@ -27,11 +27,11 @@ viewer is built on: a cornerstone is one such block.
 
 ## Use
 
-In a web page, after `npm install @kvader/ui @kvader/core`:
+In a web page, after `npm install @kvaderjs/ui @kvaderjs/core`:
 
 ```ts
-import "@kvader/ui";
-import { inlineSourceFromTyped } from "@kvader/core";
+import "@kvaderjs/ui";
+import { inlineSourceFromTyped } from "@kvaderjs/core";
 
 const viewer = document.querySelector("kvader-viewer");
 await viewer.setSource(inlineSourceFromTyped(meta, samples));
@@ -46,7 +46,7 @@ view(ct, spacing=(1, 1, 1), layout="mpr+3d")
 view(series, dims=["time"], fps=10)
 ```
 
-React and Vue have wrappers, `@kvader/react` and `@kvader/vue`. The [documentation](https://hakkelt.github.io/kvader/) has the full guide and
+React and Vue have wrappers, `@kvaderjs/react` and `@kvaderjs/vue`. The [documentation](https://hakkelt.github.io/kvader/) has the full guide and
 live examples.
 
 ## Layout
@@ -72,17 +72,17 @@ Needs Node 22+ and pnpm. The Python packages use [uv](https://docs.astral.sh/uv/
 pnpm install
 pnpm build
 pnpm test
-pnpm --filter @kvader/playground dev
+pnpm --filter @kvaderjs/playground dev
 ```
 
 Browser tests start the reference backend, so create its environment first:
 
 ```bash
 (cd packages/server && uv sync --extra dev)
-pnpm --filter @kvader/playground exec playwright test --project chromium
+pnpm --filter @kvaderjs/playground exec playwright test --project chromium
 ```
 
-The `offline` project also needs the widget bundle (`pnpm --filter @kvader/ui build:widget`) and an
+The `offline` project also needs the widget bundle (`pnpm --filter @kvaderjs/ui build:widget`) and an
 environment in `packages/notebook-py`.
 
 ### Quality checks

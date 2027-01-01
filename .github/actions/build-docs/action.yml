@@ -13,5 +13,5 @@ runs:
         pnpm install --frozen-lockfile
         pnpm build
         pnpm docs:build
-        PLAYGROUND_BASE=/kvader/playground/ pnpm --filter @kvader/playground build
+        PLAYGROUND_BASE=/kvader/playground/ pnpm --filter @kvaderjs/playground build
         cp -r apps/playground/dist docs/.vitepress/dist/playground

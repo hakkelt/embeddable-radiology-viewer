@@ -1,5 +1,5 @@
 {
-	"name": "@kvader/react",
+	"name": "@kvaderjs/react",
 	"version": "0.1.0",
 	"description": "React wrapper for the <kvader-viewer> custom element.",
 	"type": "module",
@@ -23,7 +23,7 @@
 		"react-dom": ">=18"
 	},
 	"dependencies": {
-		"@kvader/ui": "workspace:^"
+		"@kvaderjs/ui": "workspace:^"
 	},
 	"devDependencies": {
 		"@types/react": "^19.3.4",

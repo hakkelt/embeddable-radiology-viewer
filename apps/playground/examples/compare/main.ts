@@ -1,5 +1,5 @@
-import "@kvader/ui";
-import type { KvaderViewerElement } from "@kvader/ui";
+import "@kvaderjs/ui";
+import type { KvaderViewerElement } from "@kvaderjs/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel } from "../../src/lib/showcase";
 import { fixtureSource } from "../../src/lib/volumes";

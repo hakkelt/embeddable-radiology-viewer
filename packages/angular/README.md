@@ -1,9 +1,9 @@
-# @kvader/angular
+# @kvaderjs/angular
 
 Angular wrapper for the `<kvader-viewer>` custom element.
 
 ```ts
-import { KvaderViewerComponent } from "@kvader/angular";
+import { KvaderViewerComponent } from "@kvaderjs/angular";
 
 @Component({
   standalone: true,

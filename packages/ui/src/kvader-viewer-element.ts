@@ -36,7 +36,7 @@ import {
 	VolumeController,
 	type VolumeSource,
 	voiClose,
-} from "@kvader/core";
+} from "@kvaderjs/core";
 import "./toolbar/Toolbar.js";
 import type { IconSet, IconSetName } from "./toolbar/icons.js";
 import {

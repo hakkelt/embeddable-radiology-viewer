@@ -1,6 +1,6 @@
-import "@kvader/ui";
-import type { Representation } from "@kvader/core";
-import type { KvaderViewerElement } from "@kvader/ui";
+import "@kvaderjs/ui";
+import type { Representation } from "@kvaderjs/core";
+import type { KvaderViewerElement } from "@kvaderjs/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel, toolbarGroups } from "../../src/lib/showcase";
 import {

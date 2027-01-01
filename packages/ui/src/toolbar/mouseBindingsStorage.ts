@@ -2,7 +2,7 @@ import {
 	DEFAULT_MOUSE_BINDINGS,
 	type MouseInput,
 	type MouseToolBinding,
-} from "@kvader/core";
+} from "@kvaderjs/core";
 import {
 	BINDABLE_TOOLS,
 	type BindableTool,

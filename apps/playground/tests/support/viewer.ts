@@ -1,4 +1,4 @@
-import type { ViewportType } from "@kvader/core";
+import type { ViewportType } from "@kvaderjs/core";
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import { type CanvasStats, canvasStats, isRendered } from "./canvas";

@@ -47,20 +47,20 @@ importers:
       '@cornerstonejs/core':
         specifier: 'catalog:'
         version: 5.29.8(@cornerstonejs/metadata@5.29.8(@dcmjs-org/core@1.1.1)(@dcmjs-org/legacy@1.1.1))(@cornerstonejs/utils@5.29.8(loglevel@1.9.2))(autoprefixer@10.5.4(postcss@8.5.35))(wslink@2.5.0)
-      '@kvader/core':
+      '@kvaderjs/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@kvader/ui':
+      '@kvaderjs/ui':
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
       '@axe-core/playwright':
         specifier: ^4.14.1
         version: 4.14.1(playwright-core@1.66.1)
-      '@kvader/react':
+      '@kvaderjs/react':
         specifier: workspace:^
         version: link:../../packages/react
-      '@kvader/vue':
+      '@kvaderjs/vue':
         specifier: workspace:^
         version: link:../../packages/vue
       '@playwright/test':
@@ -102,7 +102,7 @@ importers:
 
   packages/angular:
     dependencies:
-      '@kvader/ui':
+      '@kvaderjs/ui':
         specifier: workspace:^
         version: link:../ui
     devDependencies:
@@ -149,7 +149,7 @@ importers:
 
   packages/react:
     dependencies:
-      '@kvader/ui':
+      '@kvaderjs/ui':
         specifier: workspace:^
         version: link:../ui
     devDependencies:
@@ -171,7 +171,7 @@ importers:
 
   packages/ui:
     dependencies:
-      '@kvader/core':
+      '@kvaderjs/core':
         specifier: workspace:^
         version: link:../core
       lit:
@@ -196,7 +196,7 @@ importers:
 
   packages/vue:
     dependencies:
-      '@kvader/ui':
+      '@kvaderjs/ui':
         specifier: workspace:^
         version: link:../ui
     devDependencies:

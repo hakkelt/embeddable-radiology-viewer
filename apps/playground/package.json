@@ -1,5 +1,5 @@
 {
-	"name": "@kvader/playground",
+	"name": "@kvaderjs/playground",
 	"private": true,
 	"version": "0.0.0",
 	"type": "module",
@@ -12,13 +12,13 @@
 	},
 	"dependencies": {
 		"@cornerstonejs/core": "catalog:",
-		"@kvader/core": "workspace:*",
-		"@kvader/ui": "workspace:*"
+		"@kvaderjs/core": "workspace:*",
+		"@kvaderjs/ui": "workspace:*"
 	},
 	"devDependencies": {
 		"@axe-core/playwright": "^4.14.1",
-		"@kvader/react": "workspace:^",
-		"@kvader/vue": "workspace:^",
+		"@kvaderjs/react": "workspace:^",
+		"@kvaderjs/vue": "workspace:^",
 		"@playwright/test": "^1.66.1",
 		"@types/node": "^26.6.12",
 		"@types/react": "^19",

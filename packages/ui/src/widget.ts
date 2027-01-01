@@ -9,7 +9,7 @@ import {
 	type LayoutConfig,
 	type VolumeMeta,
 	type VolumeSource,
-} from "@kvader/core";
+} from "@kvaderjs/core";
 import "./index.js";
 import type {
 	KvaderViewerElement,

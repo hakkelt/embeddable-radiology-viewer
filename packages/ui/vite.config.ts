@@ -9,7 +9,7 @@ export default defineConfig({
 			fileName: () => "index.js",
 		},
 		rolldownOptions: {
-			external: [/^@cornerstonejs\//, /^@kvader\//, "lit", /^lit\//],
+			external: [/^@cornerstonejs\//, /^@kvaderjs\//, "lit", /^lit\//],
 			// Third-party licences stay with the code they cover.
 			output: { comments: { legal: true } },
 		},

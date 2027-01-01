@@ -1,6 +1,6 @@
-import "@kvader/ui";
-import { HttpSource } from "@kvader/core";
-import type { KvaderViewerElement } from "@kvader/ui";
+import "@kvaderjs/ui";
+import { HttpSource } from "@kvaderjs/core";
+import type { KvaderViewerElement } from "@kvaderjs/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel } from "../../src/lib/showcase";
 import { ControllableSource, fixtureKernelSource } from "../../src/lib/sources";

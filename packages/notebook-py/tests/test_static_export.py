@@ -32,7 +32,7 @@ sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
 pytestmark = pytest.mark.skipif(
     not BUNDLE.exists(),
-    reason="frontend bundle missing — run: pnpm --filter @kvader/ui build:widget",
+    reason="frontend bundle missing — run: pnpm --filter @kvaderjs/ui build:widget",
 )
 
 

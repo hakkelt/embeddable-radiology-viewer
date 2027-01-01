@@ -41,7 +41,7 @@ test.beforeAll(async () => {
 	test.skip(
 		!existsSync(PYTHON) || !existsSync(BUNDLE),
 		"needs packages/notebook-py/.venv and the widget bundle " +
-			"(pnpm --filter @kvader/ui build:widget)",
+			"(pnpm --filter @kvaderjs/ui build:widget)",
 	);
 	if ([ONE, TWO, COMPLEX, FLOAT, SAVED].every((p) => existsSync(p))) return;
 	execFileSync(PYTHON, ["scripts/export_notebook.py", OUT_DIR], {

@@ -1,4 +1,4 @@
-import "@kvader/ui";
+import "@kvaderjs/ui";
 // Re-exported from the element that dispatches it, so all three wrappers
 // describe one event contract rather than three copies of it.
 import type {
@@ -9,8 +9,8 @@ import type {
 	ToolConfig,
 	ViewerProps,
 	VolumeSource,
-} from "@kvader/ui";
-import { applyViewerProps } from "@kvader/ui";
+} from "@kvaderjs/ui";
+import { applyViewerProps } from "@kvaderjs/ui";
 import {
 	defineComponent,
 	h,

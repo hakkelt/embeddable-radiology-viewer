@@ -6,7 +6,7 @@ import {
 	type Representation,
 	type VolumeMeta,
 	type VolumeSource,
-} from "@kvader/core";
+} from "@kvaderjs/core";
 import { markRequestAborted, recordRequest } from "./harness";
 import { type FixtureName, fixture } from "./volumes";
 

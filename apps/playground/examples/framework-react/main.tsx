@@ -1,6 +1,6 @@
 import * as cornerstone from "@cornerstonejs/core";
-import { KvaderViewer, type KvaderViewerHandle } from "@kvader/react";
-import type { VolumeSource } from "@kvader/ui";
+import { KvaderViewer, type KvaderViewerHandle } from "@kvaderjs/react";
+import type { VolumeSource } from "@kvaderjs/ui";
 import { StrictMode, useCallback, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { type FixtureName, fixtureSource } from "../../src/lib/volumes";

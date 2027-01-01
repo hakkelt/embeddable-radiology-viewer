@@ -1,10 +1,10 @@
-import "@kvader/ui";
+import "@kvaderjs/ui";
 import {
 	decodeStateFromParam,
 	encodeStateToParam,
 	type ViewerState,
-} from "@kvader/core";
-import type { KvaderViewerElement } from "@kvader/ui";
+} from "@kvaderjs/core";
+import type { KvaderViewerElement } from "@kvaderjs/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel, stateDeepLink } from "../../src/lib/showcase";
 import { fixtureSource } from "../../src/lib/volumes";

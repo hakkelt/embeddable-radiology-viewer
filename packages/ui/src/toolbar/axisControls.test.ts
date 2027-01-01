@@ -1,4 +1,4 @@
-import type { VolumeMeta } from "@kvader/core";
+import type { VolumeMeta } from "@kvaderjs/core";
 import { describe, expect, it } from "vitest";
 import { isZeroConfig, planDimensions } from "./axisControls.js";
 
