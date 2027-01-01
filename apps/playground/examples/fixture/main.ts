@@ -1,14 +1,14 @@
-import "@kvader/ui";
+import "@kvaderjs/ui";
 import * as cornerstone from "@cornerstonejs/core";
-import type { LayoutPreset } from "@kvader/core";
+import type { LayoutPreset } from "@kvaderjs/core";
 import {
 	decodeStateFromParam,
 	encodeStateToParam,
 	HttpSource,
 	inlineSourceFromTyped,
 	type VolumeSource,
-} from "@kvader/core";
-import type { KvaderViewerElement, ToolbarOptions } from "@kvader/ui";
+} from "@kvaderjs/core";
+import type { KvaderViewerElement, ToolbarOptions } from "@kvaderjs/ui";
 import { installHarness } from "../../src/lib/harness";
 import { ControllableSource, fixtureKernelSource } from "../../src/lib/sources";
 import {

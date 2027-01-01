@@ -1,8 +1,8 @@
-import "@kvader/ui";
+import "@kvaderjs/ui";
 // Re-exported from the element that dispatches it, so all three wrappers
 // describe one event contract rather than three copies of it.
-import type { RecordingCompleteDetail, ViewerProps } from "@kvader/ui";
-import { applyViewerProps, type KvaderViewerElement } from "@kvader/ui";
+import type { RecordingCompleteDetail, ViewerProps } from "@kvaderjs/ui";
+import { applyViewerProps, type KvaderViewerElement } from "@kvaderjs/ui";
 import {
 	type CSSProperties,
 	createElement,

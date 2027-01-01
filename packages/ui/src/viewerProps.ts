@@ -1,4 +1,4 @@
-import type { LayoutConfig, ToolConfig, VolumeSource } from "@kvader/core";
+import type { LayoutConfig, ToolConfig, VolumeSource } from "@kvaderjs/core";
 import type {
 	KvaderViewerElement,
 	ToolbarOptions,

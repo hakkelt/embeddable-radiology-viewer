@@ -1,6 +1,6 @@
-import "@kvader/ui";
-import { inlineSourceFromTyped } from "@kvader/core";
-import type { KvaderViewerElement } from "@kvader/ui";
+import "@kvaderjs/ui";
+import { inlineSourceFromTyped } from "@kvaderjs/core";
+import type { KvaderViewerElement } from "@kvaderjs/ui";
 import { installHarness } from "../../src/lib/harness";
 import { mountPanel } from "../../src/lib/showcase";
 import { scalarVolume } from "../../src/lib/synthetic";

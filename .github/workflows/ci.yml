@@ -35,7 +35,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm check:packages
       - name: The published API manifest is up to date
-        run: pnpm --filter @kvader/ui analyze && git diff --exit-code packages/ui/custom-elements.json
+        run: pnpm --filter @kvaderjs/ui analyze && git diff --exit-code packages/ui/custom-elements.json
       - run: pnpm --filter "./packages/{core,ui}" test --coverage
       - uses: codecov/codecov-action@v7
         with:
@@ -45,7 +45,7 @@ jobs:
             files: "packages/core/coverage/lcov.info,packages/ui/coverage/lcov.info",
             disable_search: true,
           }
-      - run: pnpm --filter @kvader/ui build:widget
+      - run: pnpm --filter @kvaderjs/ui build:widget
       - uses: actions/upload-artifact@v7
         with:
           name: widget
@@ -163,7 +163,7 @@ jobs:
           path: packages/notebook-py/src/kvader/static
       - run: pnpm install --frozen-lockfile
       - if: matrix.kind == 'npm'
-        run: pnpm build && pnpm --filter @kvader/playground exec playwright install --with-deps chromium
+        run: pnpm build && pnpm --filter @kvaderjs/playground exec playwright install --with-deps chromium
       - run: pnpm test:install ${{ matrix.kind }}
 
   docs:
@@ -219,7 +219,7 @@ jobs:
           python -m venv .venv
           .venv/bin/python -m pip install -e ".[dev]"
       # Without the bundle and this environment the offline and JupyterLab tests skip themselves.
-      - run: pnpm --filter @kvader/ui build:widget
+      - run: pnpm --filter @kvaderjs/ui build:widget
       - name: Set up the notebook package
         working-directory: packages/notebook-py
         env:

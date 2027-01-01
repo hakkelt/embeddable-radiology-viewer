@@ -1,9 +1,13 @@
-# @kvader/react
+# @kvaderjs/react
 
 React wrapper for the `<kvader-viewer>` custom element.
 
+```bash
+npm install @kvaderjs/react @kvaderjs/core
+```
+
 ```tsx
-import { KvaderViewer } from "@kvader/react";
+import { KvaderViewer } from "@kvaderjs/react";
 
 <KvaderViewer
   source={source}

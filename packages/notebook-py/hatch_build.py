@@ -35,10 +35,10 @@ class WidgetBundleHook(BuildHookInterface):
                 return
             raise RuntimeError(
                 "pnpm not found and no prebuilt bundle at "
-                f"{BUNDLE}. Build it with: pnpm --filter @kvader/ui build:widget"
+                f"{BUNDLE}. Build it with: pnpm --filter @kvaderjs/ui build:widget"
             )
         subprocess.run(
-            [pnpm, "--filter", "@kvader/ui", "build:widget"],
+            [pnpm, "--filter", "@kvaderjs/ui", "build:widget"],
             cwd=UI_PACKAGE.parent.parent,
             check=True,
         )

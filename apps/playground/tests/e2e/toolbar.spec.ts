@@ -1,4 +1,4 @@
-import type { ToolbarOptions } from "@kvader/ui";
+import type { ToolbarOptions } from "@kvaderjs/ui";
 import { expect, test } from "../support/test";
 import type { MenuName } from "../support/toolbar";
 import { ViewerHandle } from "../support/viewer";

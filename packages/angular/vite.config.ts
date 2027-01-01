@@ -15,7 +15,7 @@ export default defineConfig({
 				/^@angular\//,
 				"rxjs",
 				/^rxjs\//,
-				/^@kvader\//,
+				/^@kvaderjs\//,
 				/^@cornerstonejs\//,
 				"lit",
 				/^lit\//,

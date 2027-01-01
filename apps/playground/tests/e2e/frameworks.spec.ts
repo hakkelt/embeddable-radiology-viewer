@@ -110,14 +110,14 @@ test("Vue: isCustomElement compilation and reactive updates", async ({
 });
 
 test.fixme("Angular: property binding, events and change detection", async () => {
-	// `@kvader/angular` ships the standalone component, but Angular 19's
+	// `@kvaderjs/angular` ships the standalone component, but Angular 19's
 	// compiler-cli hard-refuses TypeScript >= 5.9 (the repo is on 5.9.3), so the
 	// Vite Angular plugin cannot build an example app here. Needs either an
 	// Angular that supports TS 5.9 or a pinned older TS for the playground.
 });
 
 test.fixme("SSR: each app renders on the server and hydrates client-only", async () => {
-	// The adapters (`@kvader/{react,vue,angular}`) run `import "@kvader/ui"` at
+	// The adapters (`@kvaderjs/{react,vue,angular}`) run `import "@kvaderjs/ui"` at
 	// module load, which calls `customElements.define` — that throws under Node.
 	// SSR-safety needs the element registration deferred to first mount.
 });

@@ -1,5 +1,5 @@
-import { isMeasureTool, type PrimaryToolId } from "@kvader/core";
-import type { ToolbarGroupName } from "@kvader/ui";
+import { isMeasureTool, type PrimaryToolId } from "@kvaderjs/core";
+import type { ToolbarGroupName } from "@kvaderjs/ui";
 import { expect, type Locator } from "@playwright/test";
 
 // The group and tool vocabularies are the shipped ones, not a copy: a spec that

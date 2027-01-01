@@ -29,7 +29,7 @@ function _bundle_path()
     error(
         """
         kvader frontend bundle not found. Build it once:
-            pnpm --filter @kvader/ui build:widget
+            pnpm --filter @kvaderjs/ui build:widget
         then either copy packages/notebook-py/src/kvader/static/widget.js to
         packages/notebook-jl/assets/widget.js, or set ENV["KVADER_WIDGET_JS"].
         """

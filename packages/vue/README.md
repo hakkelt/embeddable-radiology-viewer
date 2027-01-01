@@ -1,10 +1,14 @@
-# @kvader/vue
+# @kvaderjs/vue
 
 Vue 3 wrapper for the `<kvader-viewer>` custom element.
 
+```bash
+npm install @kvaderjs/vue @kvaderjs/core
+```
+
 ```vue
 <script setup lang="ts">
-import { KvaderViewer } from "@kvader/vue";
+import { KvaderViewer } from "@kvaderjs/vue";
 </script>
 
 <template>

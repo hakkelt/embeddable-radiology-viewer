@@ -1,7 +1,7 @@
 /**
  * The transport `KernelSource` talks over — a request/response channel to a
  * live Python or Julia kernel. Kept host-agnostic on purpose:
- * `@kvader/core` must never import `anywidget` or ipywidgets. `@kvader/ui`'s
+ * `@kvaderjs/core` must never import `anywidget` or ipywidgets. `@kvaderjs/ui`'s
  * widget entry supplies the concrete implementation, mapping this onto
  * anywidget's `model.send` + `msg:custom` + binary buffers.
  */

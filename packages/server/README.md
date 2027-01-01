@@ -42,7 +42,7 @@ store.add("study1", ArrayVolume(my_array, dims=["time"], spacing=(1, 1, 1)))
 app = create_app(store, cors_origins=["https://my-app.example"])
 ```
 
-The frontend consumes it with `HttpSource` from `@kvader/core`:
+The frontend consumes it with `HttpSource` from `@kvaderjs/core`:
 
 ```ts
 new HttpSource("http://127.0.0.1:8000", "study1", { deliversComplex: false })

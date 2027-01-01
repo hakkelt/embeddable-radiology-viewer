@@ -76,6 +76,33 @@ test("an unknown key is ignored rather than fatal", async ({ page }) => {
 	expect((await viewer.stats("axial")).variance).toBeGreaterThan(1);
 });
 
+test("a state that names only some of the axes is applied in full", async ({
+	page,
+}) => {
+	// What `view(select={"channel": 7}, split=35)` sends from a notebook.
+	const viewer = await ViewerHandle.open(page, {
+		volume: "cplx-nd",
+		compare: "cplx-nd",
+		layout: "single",
+	});
+	await viewer.toolbar.setAxis("echo", 4);
+	const state = (await viewer.state()) as any;
+	await page.evaluate(
+		(s) => (window as any).__kvader.viewers[0].applyState(s),
+		{
+			...state,
+			selection: { channel: 7 },
+			divider: 35,
+			links: { ...state.links, voi: "free" },
+		},
+	);
+
+	expect(await viewer.selection()).toMatchObject({ echo: 4, channel: 7 });
+	const applied = (await viewer.state()) as any;
+	expect(Object.values(applied.divider)).toEqual([35]);
+	expect(applied.links.voi).toBe("free");
+});
+
 test("a state in the URL hash restores on load", async ({ page }) => {
 	const viewer = await ViewerHandle.open(page, {
 		volume: "cplx-nd",

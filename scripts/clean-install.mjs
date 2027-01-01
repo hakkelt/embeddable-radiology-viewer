@@ -4,7 +4,7 @@
  * where something else has usually installed it already.
  *
  *   node scripts/clean-install.mjs npm      after `pnpm build`
- *   node scripts/clean-install.mjs python   after `pnpm --filter @kvader/ui build:widget`
+ *   node scripts/clean-install.mjs python   after `pnpm --filter @kvaderjs/ui build:widget`
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -34,11 +34,11 @@ const APP = {
 <kvader-viewer id="plain"></kvader-viewer><div id="react"></div><div id="vue"></div>
 <script type="module" src="/main.ts"></script>
 `,
-	"main.ts": `import { inlineSourceFromTyped, type VolumeMeta } from "@kvader/core";
-import { KvaderViewer as ReactViewer } from "@kvader/react";
-import "@kvader/ui";
-import type { KvaderViewerElement } from "@kvader/ui";
-import { KvaderViewer as VueViewer } from "@kvader/vue";
+	"main.ts": `import { inlineSourceFromTyped, type VolumeMeta } from "@kvaderjs/core";
+import { KvaderViewer as ReactViewer } from "@kvaderjs/react";
+import "@kvaderjs/ui";
+import type { KvaderViewerElement } from "@kvaderjs/ui";
+import { KvaderViewer as VueViewer } from "@kvaderjs/vue";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { createApp, h } from "vue";
@@ -87,7 +87,7 @@ async function npm() {
 			["pack", "--pack-destination", out],
 			join(root, "packages", name),
 		);
-		tarballs[`@kvader/${name}`] = `file:${join(out, readdirSync(out)[0])}`;
+		tarballs[`@kvaderjs/${name}`] = `file:${join(out, readdirSync(out)[0])}`;
 	}
 	const app = join(work, "app");
 	mkdirSync(app);

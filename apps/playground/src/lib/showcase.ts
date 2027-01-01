@@ -1,7 +1,7 @@
 /**
  * Shared control panel for the feature-showcase example pages.
  *
- * Dev/example code only — no `@kvader/ui` runtime dependency. Every showcase
+ * Dev/example code only — no `@kvaderjs/ui` runtime dependency. Every showcase
  * page mounts one fixed-position overlay with the same look: a title, a live
  * status line, a row of action buttons/selects, and a scrolling log. The page's
  * `main.ts` wires the buttons to `<kvader-viewer>` calls; this file only draws.

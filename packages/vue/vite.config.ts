@@ -9,7 +9,7 @@ export default defineConfig({
 			fileName: () => "index.js",
 		},
 		rolldownOptions: {
-			external: ["vue", /^@kvader\//, /^@cornerstonejs\//, "lit", /^lit\//],
+			external: ["vue", /^@kvaderjs\//, /^@cornerstonejs\//, "lit", /^lit\//],
 		},
 		outDir: "dist",
 		emptyOutDir: false,
