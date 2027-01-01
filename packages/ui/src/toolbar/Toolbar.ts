@@ -322,6 +322,8 @@ export class VolumeToolbar extends LitElement {
 	@property({ attribute: false }) layout: LayoutPreset = "single";
 	/** Which tool owns the primary mouse button. */
 	@property({ attribute: false }) primaryTool: PrimaryToolId = "wwwc";
+	/** Set by the element: a measurement is selected, and can be deleted. */
+	@property({ attribute: false }) measurementSelected = false;
 	/** Set by the element: true when the current layout contains a 3D cell. */
 	@property({ type: Boolean }) has3d = false;
 	@property({ attribute: false }) presets3d: string[] = [];
@@ -829,6 +831,18 @@ export class VolumeToolbar extends LitElement {
 			pressed: active,
 			items: [
 				...ids.map((id) => this.toolItem(id)),
+				...(this.measurementSelected
+					? [
+							{
+								label: "Delete selected measurement",
+								icon: "delete" as const,
+								key: "Del",
+								role: "delete-measurement",
+								pick: () =>
+									this.emit<void>("kvader-delete-measurement", undefined),
+							},
+						]
+					: []),
 				{
 					label: "Delete all measurements",
 					icon: "delete",
@@ -947,6 +961,7 @@ export class VolumeToolbar extends LitElement {
 			),
 			["Previous slice", "↑"],
 			["Next slice", "↓"],
+			["Delete the selected measurement", "Del"],
 			["Reset view", OUTPUT_SHORTCUTS.reset],
 			["Save image", OUTPUT_SHORTCUTS["save-image"]],
 			["Play or pause", OUTPUT_SHORTCUTS.play],

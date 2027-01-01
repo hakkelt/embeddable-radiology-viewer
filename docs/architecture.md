@@ -63,6 +63,13 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
 - vtk.js reaches Node's `events` through `xmlbuilder2` without declaring it. `@kvaderjs/core` depends on the npm
   package of that name; without it a Vite app fails while loading, before anything is drawn.
 
+- Measurements live in one store for the whole page, keyed by frame of reference. Each viewer therefore has a
+  frame of its own, or they would show up in every viewer.
+- Setting a window replaces the colours of a 3D preset, so `Renderer` leaves those viewports alone.
+- The trackball tool resets the camera whenever its element changes size. `ToolBinding` turns that off.
+- A viewport can be removed, or its old volume freed, while a new volume is being put on it. Code that runs after
+  an `await` must check that it is still the latest.
+
 ## Notebook constraints
 
 - anywidget serves the module from a `blob:` URL, so nothing relative to `import.meta.url` resolves. The widget
@@ -79,6 +86,7 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
 - That HTML takes the bundle from `@kvaderjs/ui` on npm and checks its hash, unless `store_code()` put it into the
   notebook. So `@kvaderjs/ui` contains `dist/widget.js`, and a release fails if it differs from the Python package's.
   A checkout of an unreleased version needs `store_code()`.
+- Without a kernel, that HTML keeps the state in the browser's `localStorage`, under the id of the output.
 - nbconvert's HTML normally loads its widget manager from CDNs. `scripts/export_notebook.py` vendors those
   files so the export opens with no network.
 

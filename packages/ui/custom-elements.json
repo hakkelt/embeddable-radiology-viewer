@@ -150,7 +150,7 @@
               "name": "toolBinding",
               "privacy": "private",
               "readonly": true,
-              "default": "new ToolBinding()"
+              "default": "new ToolBinding(this.block.blockId)"
             },
             {
               "kind": "field",
@@ -415,6 +415,24 @@
               "description": "Every control carries a single-key shortcut. Bound while the\nviewer (or anything in its shadow tree) holds focus, so two viewers on one\npage never both react and a key never fires while the host is typing\nelsewhere. A shortcut is ignored when focus is in a text field."
             },
             {
+              "kind": "method",
+              "name": "deleteWithKey",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "event",
+                  "type": {
+                    "text": "KeyboardEvent"
+                  }
+                }
+              ]
+            },
+            {
               "kind": "field",
               "name": "activeCellId",
               "type": {
@@ -459,6 +477,15 @@
                 }
               },
               "description": "A host that nests `<kvader-viewer>` inside its own *closed* shadow root\nis documented as unsupported: nothing outside that root — devtools,\nanalytics, this library's own harness — has a way in. The element itself\nstill renders fine (its own shadow root is open, unaffected by an\nancestor's), but it says so once, loudly, since the host otherwise has\nno signal that they've boxed their own tooling out."
+            },
+            {
+              "kind": "field",
+              "name": "offSelection",
+              "type": {
+                "text": "(() => void) | null"
+              },
+              "privacy": "private",
+              "default": "null"
             },
             {
               "kind": "method",
@@ -522,14 +549,6 @@
                   "text": "void"
                 }
               },
-              "parameters": [
-                {
-                  "name": "previous",
-                  "type": {
-                    "text": "LayoutConfig"
-                  }
-                }
-              ],
               "description": "A layout change rebuilds every cell. The block puts its own volumes and\nwindow back (`restoreVolumes`); what is left here is what only the element\nknows — tool groups, and bringing the comparison split back up."
             },
             {
@@ -628,7 +647,7 @@
                   "text": "SessionAnnotation[]"
                 }
               },
-              "description": "Session annotations: readable and writable, never persisted."
+              "description": "The measurements, with their values."
             },
             {
               "kind": "method",
@@ -658,6 +677,16 @@
             },
             {
               "kind": "method",
+              "name": "deleteSelectedAnnotations",
+              "return": {
+                "type": {
+                  "text": "boolean"
+                }
+              },
+              "description": "Delete the measurement clicked or drawn last. Returns whether there was one."
+            },
+            {
+              "kind": "method",
               "name": "setVolume3dPreset",
               "return": {
                 "type": {
@@ -668,10 +697,11 @@
                 {
                   "name": "name",
                   "type": {
-                    "text": "string"
+                    "text": "string | null"
                   }
                 }
-              ]
+              ],
+              "description": "`null` fades the volume in over its own range of values."
             },
             {
               "kind": "method",
@@ -727,7 +757,7 @@
                   "text": "void"
                 }
               },
-              "description": "Reset view: cameras back to their default framing and the window back to\nthe value range of the representation *currently* shown — reading the\nlive representation's range is the whole point (reset after a\nrepresentation change must not land on a blank image)."
+              "description": "Reset view: cameras back to their default framing and the window back to\nthe value range of the representation *currently* shown — reading the\nlive representation's range is the whole point (reset after a\nrepresentation change must not land on a blank image). The second volume\ngoes back to where the first one is."
             },
             {
               "kind": "method",
@@ -961,6 +991,43 @@
             },
             {
               "kind": "method",
+              "name": "linkSides",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "pairs",
+                  "type": {
+                    "text": "LinkPair[]"
+                  }
+                },
+                {
+                  "name": "comparison",
+                  "type": {
+                    "text": "VolumeController"
+                  }
+                },
+                {
+                  "name": "fresh",
+                  "type": {
+                    "text": "boolean"
+                  }
+                },
+                {
+                  "name": "before",
+                  "type": {
+                    "text": "typeof this.comparisonView"
+                  }
+                }
+              ],
+              "description": "Link the two sides, with the differences they had if they were linked before."
+            },
+            {
+              "kind": "method",
               "name": "buildComparisonController",
               "privacy": "private",
               "return": {
@@ -983,6 +1050,26 @@
                 }
               ],
               "description": "Null when a newer activation overtook this one while the volume loaded."
+            },
+            {
+              "kind": "field",
+              "name": "comparisonReady",
+              "type": {
+                "text": "boolean"
+              },
+              "privacy": "private",
+              "default": "false",
+              "description": "False while the split is still being built, and its window not yet the user's."
+            },
+            {
+              "kind": "field",
+              "name": "comparisonView",
+              "type": {
+                "text": "{\n\t\tvoi: VOIRange;\n\t\trepresentation: Representation;\n\t} | null"
+              },
+              "privacy": "private",
+              "default": "null",
+              "description": "The second volume as it was when the split was last taken down."
             },
             {
               "kind": "method",
@@ -1351,6 +1438,42 @@
             },
             {
               "kind": "method",
+              "name": "apply3dState",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "state",
+                  "type": {
+                    "text": "ViewerState"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
+              "name": "applyLinkState",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "parameters": [
+                {
+                  "name": "state",
+                  "type": {
+                    "text": "ViewerState"
+                  }
+                }
+              ]
+            },
+            {
+              "kind": "method",
               "name": "applyComparisonState",
               "privacy": "private",
               "return": {
@@ -1404,6 +1527,28 @@
                 }
               },
               "description": "Fired after any state-affecting interaction; the widget bridges it to the\nkernel. Coalesced to one event per frame so a slider drag (per-pointermove\n`@input`) does not snapshot + serialize on every frame."
+            },
+            {
+              "kind": "method",
+              "name": "flushState",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "description": "Record and report a change that is still waiting for the next frame."
+            },
+            {
+              "kind": "method",
+              "name": "addComparisonToHistory",
+              "privacy": "private",
+              "return": {
+                "type": {
+                  "text": "void"
+                }
+              },
+              "description": "A view recorded before the comparison came up says nothing about the links."
             },
             {
               "kind": "method",
@@ -1869,6 +2014,15 @@
               },
               "default": "\"wwwc\"",
               "description": "Which tool owns the primary mouse button."
+            },
+            {
+              "kind": "field",
+              "name": "measurementSelected",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "description": "Set by the element: a measurement is selected, and can be deleted."
             },
             {
               "kind": "field",

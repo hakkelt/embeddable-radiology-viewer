@@ -177,6 +177,20 @@ export function camerasClose(a: CameraState, b: CameraState): boolean {
 	);
 }
 
+/** Two cameras that differ in the slice at most. */
+export function sameFraming(a: CameraState, b: CameraState): boolean {
+	const { viewPlaneNormal: n, focalPoint: f } = a;
+	if (!n || !f || !b.focalPoint) return false;
+	const [x, y, z] = sub(f, b.focalPoint);
+	const depth = x * n[0] + y * n[1] + z * n[2];
+	return (
+		pointsClose(f, add(b.focalPoint, scale(n, depth))) &&
+		pointsClose(n, b.viewPlaneNormal) &&
+		pointsClose(a.viewUp, b.viewUp) &&
+		Math.abs((a.parallelScale ?? 0) - (b.parallelScale ?? 0)) < EPS
+	);
+}
+
 export function voiClose(a: VOIRange, b: VOIRange): boolean {
 	return Math.abs(a.lower - b.lower) < EPS && Math.abs(a.upper - b.upper) < EPS;
 }

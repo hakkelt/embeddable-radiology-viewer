@@ -1,3 +1,4 @@
+import { eventTarget, getEnabledElement } from "@cornerstonejs/core";
 import {
 	AngleTool,
 	ArrowAnnotateTool,
@@ -5,6 +6,7 @@ import {
 	BidirectionalTool,
 	CircleROITool,
 	CobbAngleTool,
+	cancelActiveManipulations,
 	Enums as csToolsEnums,
 	DragProbeTool,
 	EllipticalROITool,
@@ -92,31 +94,90 @@ const ANNOTATION_TOOL_MAP: Record<AnnotationToolName, { toolName: string }> = {
 /**
  * The shape the annotation read/write API deals in: cornerstone's own
  * `Annotation`, narrowed to the one field this package needs to route a
- * restore. Deliberately structural — annotations are session-only and are
- * never versioned or migrated.
+ * restore. Deliberately structural.
  */
 export interface SessionAnnotation {
-	metadata?: { FrameOfReferenceUID?: string; toolName?: string };
+	annotationUID?: string;
+	metadata?: {
+		FrameOfReferenceUID?: string;
+		toolName?: string;
+		viewPlaneNormal?: unknown;
+		viewUp?: unknown;
+	};
+	data?: {
+		handles?: { points?: unknown[]; [key: string]: unknown };
+		[key: string]: unknown;
+	};
 	[key: string]: unknown;
 }
+
+/** Tools that take their points in more than one go. */
+const POINTS_NEEDED: Record<string, number> = {
+	[AngleTool.toolName]: 3,
+	[CobbAngleTool.toolName]: 4,
+};
+
+function isFinished({ metadata, data }: SessionAnnotation): boolean {
+	const needed = POINTS_NEEDED[metadata?.toolName ?? ""] ?? 1;
+	return (data?.handles?.points?.length ?? 0) >= needed;
+}
+
+type Handles = NonNullable<SessionAnnotation["data"]>["handles"];
+
+/** Where a label lies is worked out at every drawing, unless someone moved it. */
+function savedHandles(handles: Handles): Handles {
+	const textBox = handles?.textBox as { hasMoved?: boolean } | undefined;
+	return {
+		...handles,
+		activeHandleIndex: null,
+		...(textBox && !textBox.hasMoved
+			? {
+					textBox: {
+						hasMoved: false,
+						worldPosition: [0, 0, 0],
+						worldBoundingBox: {
+							topLeft: [0, 0, 0],
+							topRight: [0, 0, 0],
+							bottomLeft: [0, 0, 0],
+							bottomRight: [0, 0, 0],
+						},
+					},
+				}
+			: {}),
+	};
+}
+
+/** A deep copy without typed arrays, which JSON would turn into objects. */
+const plain = <T>(value: T): T =>
+	JSON.parse(
+		JSON.stringify(value, (_key, v) =>
+			ArrayBuffer.isView(v) ? Array.from(v as Float32Array) : v,
+		),
+	);
 
 /**
  * Manages cornerstone3D tool groups, one per cell (keyed by the cell's
  * *primary* viewport id — comparison viewports join the same group when
  * they are created, so both sides of the divider react to the same tools).
- * Annotations are session-only: readable/writable through the API,
- * never serialized.
+ * Measurements are this viewer's own, though cornerstone keeps all of a page's
+ * in one place.
  */
 export class ToolBinding {
 	private toolGroupIds: string[] = [];
 	/** Tool group id -> whether its cell is a 3D viewport (different tool set). */
 	private readonly is3dGroup = new Map<string, boolean>();
 	private readonly activeAnnotations = new Set<AnnotationToolName>();
+	private cells: readonly Cell[] = [];
+
+	/** `frame`: the viewer's own, see {@link Renderer}. */
+	constructor(private readonly frame: string) {}
+
 	/** What currently owns the primary mouse button. Survives a re-layout. */
 	private primaryTool: PrimaryToolId = "wwwc";
 
 	setupToolGroups(cells: Cell[], config: ToolConfig | "default"): void {
 		this.destroyAllToolGroups();
+		this.cells = cells;
 		for (const cell of cells) this.createToolGroupForCell(cell, config);
 		const measuring = config === "default" ? [] : config.activeAnnotations;
 		for (const name of measuring ?? []) this.enableAnnotation(name);
@@ -141,10 +202,15 @@ export class ToolBinding {
 		if (is3D) this.setup3DTools(toolGroup);
 		else this.setupPlanarTools(toolGroup, config);
 
-		for (const { toolName } of Object.values(ANNOTATION_TOOL_MAP))
+		for (const { toolName } of Object.values(ANNOTATION_TOOL_MAP)) {
 			toolGroup.addTool(toolName);
+			// A tool in no mode at all does not draw the measurements there are.
+			if (!is3D) toolGroup.setToolPassive(toolName);
+		}
 
 		toolGroup.addViewport(cell.primaryViewportId);
+		if (cell.comparisonElement)
+			toolGroup.addViewport(cell.comparisonViewportId);
 	}
 
 	private setupPlanarTools(
@@ -181,6 +247,10 @@ export class ToolBinding {
 		toolGroup: NonNullable<ReturnType<typeof ToolGroupManager.createToolGroup>>,
 	): void {
 		toolGroup.addTool(TrackballRotateTool.toolName);
+		// It would reset the camera whenever the element changes size; the
+		// renderer does better.
+		toolGroup.getToolInstance(TrackballRotateTool.toolName).onSetToolActive =
+			() => {};
 		toolGroup.addTool(ZoomTool.toolName);
 		toolGroup.addTool(PanTool.toolName);
 
@@ -273,34 +343,60 @@ export class ToolBinding {
 		return this.primaryTool;
 	}
 
-	// ─── Session annotations (read/write, never persisted) ───────────────────
+	// ─── Measurements ─────────────────────────────────────────────────────────
 
-	/**
-	 * Every annotation currently in cornerstone's session state, as a plain
-	 * structure. Session-only by design: this is the read half of the
-	 * API, not a persistence hook.
-	 */
-	getAnnotations(): SessionAnnotation[] {
-		const all =
-			annotation.state.getAllAnnotations() as unknown as SessionAnnotation[];
-		return JSON.parse(JSON.stringify(all)) as SessionAnnotation[];
+	private own(): SessionAnnotation[] {
+		return annotation.state
+			.getAllAnnotations()
+			.filter(
+				(a) => a.metadata?.FrameOfReferenceUID === this.frame,
+			) as unknown as SessionAnnotation[];
 	}
 
-	/**
-	 * Replace the session's annotations wholesale. Each one is filed under the
-	 * frame of reference recorded in its own metadata, which is what keeps a
-	 * restored measurement attached to the volume it was drawn on.
-	 */
-	setAnnotations(annotations: SessionAnnotation[]): void {
+	/** This viewer's measurements as plain data, with the values they show. */
+	getAnnotations(): SessionAnnotation[] {
+		return plain(this.own());
+	}
+
+	/** The same without values, which follow from the volume, and without unfinished ones. */
+	getSavedAnnotations(): SessionAnnotation[] {
+		return this.getAnnotations()
+			.filter(isFinished)
+			.map((a) => {
+				const { toolName, viewPlaneNormal, viewUp } = a.metadata ?? {};
+				return {
+					annotationUID: a.annotationUID,
+					metadata: { toolName, viewPlaneNormal, viewUp },
+					data: {
+						...a.data,
+						cachedStats: {},
+						handles: savedHandles(a.data?.handles),
+					},
+				};
+			});
+	}
+
+	/** Replace this viewer's measurements. They may come from another viewer or page. */
+	setAnnotations(annotations: readonly SessionAnnotation[]): void {
 		this.clearAnnotations();
 		for (const a of annotations) {
-			const frameOfReferenceUID = a?.metadata?.FrameOfReferenceUID;
-			if (!frameOfReferenceUID) continue;
+			if (!a?.metadata?.toolName || !a.data) continue;
 			try {
+				const copy = JSON.parse(JSON.stringify(a)) as SessionAnnotation;
+				// Another viewer on the page may have the one this was copied from.
+				if (annotation.state.getAnnotation(String(copy.annotationUID)))
+					delete copy.annotationUID;
 				annotation.state.addAnnotation(
-					// biome-ignore lint/suspicious/noExplicitAny: cornerstone's Annotation type is structural
-					JSON.parse(JSON.stringify(a)) as any,
-					frameOfReferenceUID,
+					{
+						...copy,
+						metadata: { ...copy.metadata, FrameOfReferenceUID: this.frame },
+						data: { ...copy.data, cachedStats: {} },
+						highlighted: false,
+						isSelected: false,
+						invalidated: true,
+						// biome-ignore lint/suspicious/noExplicitAny: cornerstone's Annotation type is structural
+					} as any,
+					this.frame,
 				);
 			} catch {
 				// a malformed entry must not take the rest of the restore with it
@@ -309,7 +405,52 @@ export class ToolBinding {
 	}
 
 	clearAnnotations(): void {
-		annotation.state.removeAllAnnotations();
+		this.remove(this.own());
+	}
+
+	/** The measurements clicked or drawn last. */
+	private selected(): SessionAnnotation[] {
+		return this.own().filter((a) =>
+			annotation.selection.isAnnotationSelected(String(a.annotationUID)),
+		);
+	}
+
+	hasSelectedAnnotation(): boolean {
+		return this.selected().length > 0;
+	}
+
+	/** Returns whether there was one. */
+	deleteSelectedAnnotations(): boolean {
+		const selected = this.selected();
+		this.remove(selected);
+		return selected.length > 0;
+	}
+
+	private remove(annotations: readonly SessionAnnotation[]): void {
+		// Left alone, a tool would wait for the rest of a measurement that is gone.
+		for (const { element, comparisonElement } of this.cells)
+			for (const el of [element, comparisonElement])
+				if (el && getEnabledElement(el)) cancelActiveManipulations(el);
+		for (const { annotationUID } of annotations) {
+			const uid = String(annotationUID);
+			annotation.selection.setAnnotationSelected(uid, false);
+			annotation.state.removeAnnotation(uid);
+		}
+	}
+
+	/**
+	 * Call back when a measurement is finished, selected or let go, in any
+	 * viewer on the page. Returns the unsubscribe function.
+	 */
+	onAnnotationChange(changed: (finished: boolean) => void): () => void {
+		const { ANNOTATION_SELECTION_CHANGE, ANNOTATION_COMPLETED } =
+			csToolsEnums.Events;
+		const events = [ANNOTATION_SELECTION_CHANGE, ANNOTATION_COMPLETED];
+		const listener = (e: Event) => changed(e.type === ANNOTATION_COMPLETED);
+		for (const e of events) eventTarget.addEventListener(e, listener);
+		return () => {
+			for (const e of events) eventTarget.removeEventListener(e, listener);
+		};
 	}
 
 	enableAnnotation(name: AnnotationToolName): void {

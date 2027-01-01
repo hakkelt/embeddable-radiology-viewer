@@ -117,4 +117,20 @@ def test_exported_html_is_interactive_without_a_kernel(tmp_path, embed, saves_wi
             }""",
             timeout=60_000,
         )
+
+        # What someone measures is there again when the page is opened again.
+        measurements = "document.querySelector('kvader-viewer')?.getAnnotations().length"
+        assert page.evaluate(measurements) == 0
+        box = page.locator("kvader-viewer").bounding_box()
+        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.evaluate("document.querySelector('kvader-viewer').setPrimaryTool('length')")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 20, y + 10, steps=4)
+        page.mouse.up()
+        page.wait_for_function(
+            "Object.values(localStorage).some((v) => v.includes('annotationUID'))"
+        )
+        page.reload(wait_until="load", timeout=120_000)
+        page.wait_for_function(f"{measurements} === 1", timeout=120_000)
         browser.close()

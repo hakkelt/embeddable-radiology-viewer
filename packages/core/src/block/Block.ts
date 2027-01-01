@@ -191,12 +191,9 @@ export class Block {
 		this.background = background;
 		// The user's live window survives the rebuild; reading it after the
 		// teardown would be too late.
-		const liveVoi = this.getPrimaryVoi();
-		if (this.attached.primary && liveVoi)
-			this.attached.primary = {
-				...this.attached.primary,
-				voiRange: liveVoi,
-			};
+		this.windowToRestore = this.getPrimaryVoi() ?? this.windowToRestore;
+		this.rememberSlices("primary");
+		delete this.swapping.primary;
 		this.destroyLayout();
 
 		const resolved = isPreset(layout) ? resolvePreset(layout) : layout;
@@ -313,7 +310,7 @@ export class Block {
 		if (!renderer) return () => {};
 		return renderer.on(element, "voi", (detail) => {
 			const range = detail?.range;
-			if (this.suppressVoiSync || !range) return;
+			if (this.suppressVoiSync || this.swapping[side] || !range) return;
 			this.suppressVoiSync = true;
 			try {
 				for (const target of this.cells)
@@ -430,18 +427,29 @@ export class Block {
 	 * prevent (see model/types.ts). Never rely on inference for this.
 	 */
 	async setVolume(shown: ShownVolume, side: Side = "primary"): Promise<void> {
+		if (side === "primary") {
+			this.slices.primary.clear();
+			this.windowToRestore = undefined;
+		}
 		await this.attachVolume(side, shown);
 	}
 
 	/**
 	 * Swap one side to another copy of the volume it shows, at a higher
 	 * resolution or in another representation, leaving the cameras where the user put them.
+	 * `window` is the one to show it with, if not its own.
 	 */
-	async replaceVolume(side: Side, shown: ShownVolume): Promise<void> {
+	async replaceVolume(
+		side: Side,
+		shown: ShownVolume,
+		window?: VOIRange,
+	): Promise<void> {
 		const cameras = this.viewportIds(side).map(
 			(id) => [id, this.renderer?.getCamera(id)] as const,
 		);
-		await this.attachVolume(side, shown);
+		this.rememberSlices(side);
+		// Interrupted by another swap or layout, which has its own cameras.
+		if (!(await this.attachVolume(side, shown, window))) return;
 		for (const [id, camera] of cameras)
 			if (camera) this.renderer?.updateCamera(id, camera);
 	}
@@ -453,10 +461,16 @@ export class Block {
 	 * invented), and a new volume resets it, so any path that forgot the follow-up call would silently
 	 * start inventing voxel values.
 	 */
-	private async attachVolume(side: Side, shown: ShownVolume): Promise<void> {
+	private async attachVolume(
+		side: Side,
+		shown: ShownVolume,
+		window = shown.voiRange,
+	): Promise<boolean> {
 		const { volumeId, voiRange, colormap = "gray" } = shown;
 		const renderer = this.renderer;
-		if (!renderer) return;
+		if (!renderer) return false;
+		const swap = { window };
+		this.swapping[side] = swap;
 		// Remembered so a layout change can put the same volumes back on the new
 		// viewports itself — see {@link restoreVolumes}.
 		this.attached[side] = shown;
@@ -470,19 +484,27 @@ export class Block {
 						? cell.primaryViewportId
 						: cell.comparisonViewportId;
 				if (!(await renderer.setVolume(id, volumeId))) return;
+				if (this.swapping[side] !== swap) return;
 				renderer.setColormap(id, colormap);
-				if (voiRange) renderer.setVoi(id, voiRange);
+				if (swap.window) renderer.setVoi(id, swap.window);
 				if (cell.viewportType === "3d") this.initTransferFunction(id, voiRange);
 				renderer.setNearestInterpolation(id);
 				renderer.render(id);
 			}),
 		);
+		if (this.swapping[side] !== swap) return false;
+		delete this.swapping[side];
 		this.applyOpacityScale();
 		this.updateOrientationLabels();
+		return true;
 	}
+
+	/** The window each side will have once the volume that is being put on it is there. */
+	private swapping: Partial<Record<Side, { window?: VOIRange }>> = {};
 
 	/** What is attached to each side, for re-attachment after a layout rebuild. */
 	private attached: Partial<Record<Side, ShownVolume>> = {};
+	private windowToRestore: VOIRange | undefined;
 
 	/**
 	 * Put the volumes back on the viewports after a layout change rebuilt them.
@@ -496,7 +518,10 @@ export class Block {
 	 */
 	async restoreVolumes(): Promise<void> {
 		const primary = this.attached.primary;
-		if (primary) await this.attachVolume("primary", primary);
+		if (primary) {
+			await this.attachVolume("primary", primary, this.windowToRestore);
+			this.restoreSlices("primary");
+		}
 		const comparison = this.attached.comparison;
 		if (comparison && this.comparisonEnabled)
 			await this.attachVolume("comparison", comparison);
@@ -508,12 +533,15 @@ export class Block {
 	}
 
 	getVoi(side: Side): VOIRange | undefined {
+		const swap = this.swapping[side];
+		if (swap?.window) return swap.window;
 		const id = this.viewportIds(side)[0];
 		return id === undefined ? undefined : this.renderer?.getVoi(id);
 	}
 
 	/** Apply a VOI to every primary viewport without re-attaching the volume (cheap; no GPU re-upload). */
 	setPrimaryVoi(voiRange: VOIRange): void {
+		if (this.swapping.primary) this.swapping.primary.window = voiRange;
 		for (const id of this.viewportIds("primary")) {
 			this.renderer?.setVoi(id, voiRange);
 			this.renderer?.render(id);
@@ -521,14 +549,15 @@ export class Block {
 	}
 
 	/**
-	 * Reset every viewport's camera to its default framing — the Output group's
+	 * Reset every primary camera to its default framing — the Output group's
 	 * "Reset view". VOI is *not* touched here: the caller owns the value range
 	 * for the representation currently shown and re-applies it with
 	 * {@link setPrimaryVoi}, which is the only way to avoid cornerstone's
 	 * default-range inference (see {@link setVolume}).
 	 */
 	resetCameras(): void {
-		for (const id of this.viewportIds()) this.renderer?.resetCamera(id);
+		for (const id of this.viewportIds("primary"))
+			this.renderer?.resetCamera(id);
 	}
 
 	// ─── 3D transfer function ──────────────
@@ -551,16 +580,22 @@ export class Block {
 	/**
 	 * Apply a volume-rendering preset to every 3D viewport (primary and
 	 * comparison alike, so a split shows one preset rather than two). It brings
-	 * its own opacity: an earlier graph or scale is dropped.
+	 * its own opacity: an earlier graph or scale is dropped. `null` is the
+	 * automatic one.
 	 */
-	setVolume3dPreset(name: string): void {
+	setVolume3dPreset(name: string | null): void {
 		if (!this.renderer) return;
 		this.preset3d = name;
 		this.opacityCurve3d = null;
 		this.opacityScale3d = 1;
-		for (const id of this.allVolume3dViewportIds()) {
-			this.renderer.setPreset(id, name);
-			this.opacityBaseline.delete(id);
+		for (const side of ["primary", "comparison"] as const) {
+			const window = this.getVoi(side);
+			for (const id of this.viewportIds(side)) {
+				if (!this.allVolume3dViewportIds().includes(id)) continue;
+				this.initTransferFunction(id, this.attached[side]?.voiRange);
+				// Without a preset the colours follow the window again.
+				if (name === null && window) this.renderer.setVoi(id, window);
+			}
 		}
 		this.applyOpacityScale();
 	}
@@ -576,6 +611,7 @@ export class Block {
 			this.renderer?.setPreset(id, this.preset3d);
 			return;
 		}
+		this.renderer?.clearPreset(id);
 		if (!range || range.upper <= range.lower) return;
 		const span = range.upper - range.lower;
 		this.renderer?.setOpacityNodes(id, [
@@ -743,6 +779,8 @@ export class Block {
 	}
 
 	disableComparison(): void {
+		this.rememberSlices("comparison");
+		delete this.swapping.comparison;
 		for (const id of this.viewportIds("comparison"))
 			this.renderer?.removeViewport(id);
 		for (const cc of this.comparisonCells) cc.destroy();
@@ -898,6 +936,39 @@ export class Block {
 		for (const cell of this.cells)
 			if (cell.viewportType !== "3d" && (cellId ?? cell.cellId) === cell.cellId)
 				this.renderer?.setSliceIndex(cell.primaryViewportId, index);
+	}
+
+	/** The slice each view was at, so that it is there again when the view is. */
+	private readonly slices: Record<Side, Map<ViewportType, number>> = {
+		primary: new Map(),
+		comparison: new Map(),
+	};
+
+	private eachSliceView(
+		side: Side,
+		act: (view: ViewportType, id: string) => void,
+	): void {
+		const ids = this.viewportIds(side);
+		this.cells.forEach(({ viewportType }, i) => {
+			if (viewportType !== "3d" && ids[i]) act(viewportType, ids[i]);
+		});
+	}
+
+	private rememberSlices(side: Side): void {
+		const { renderer } = this;
+		// A half-swapped side has lost its slices; the last ones are still noted.
+		if (!renderer || this.swapping[side]) return;
+		this.eachSliceView(side, (view, id) => {
+			if (renderer.hasVolume(id))
+				this.slices[side].set(view, renderer.sliceIndex(id));
+		});
+	}
+
+	restoreSlices(side: Side): void {
+		this.eachSliceView(side, (view, id) => {
+			const index = this.slices[side].get(view);
+			if (index !== undefined) this.renderer?.setSliceIndex(id, index);
+		});
 	}
 
 	getSlices(): SlicePosition[] {

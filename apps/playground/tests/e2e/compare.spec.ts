@@ -45,25 +45,6 @@ async function setAxisPolicy(
 	await viewer.toolbar.close("compare");
 }
 
-/** Toggle the camera/voi lock button until it reads the wanted (two-state) policy. */
-async function setLockPolicy(
-	viewer: ViewerHandle,
-	label: "camera" | "voi",
-	locked: boolean,
-): Promise<void> {
-	const button = viewer.toolbar.lockButton(label);
-	const wanted = locked ? "offset" : "free";
-	await viewer.toolbar.open("compare");
-	for (let i = 0; i < 3; i++) {
-		const current = await button.getAttribute("data-policy");
-		if (current === wanted) break;
-		await button.click();
-		await expect(button).not.toHaveAttribute("data-policy", current ?? "");
-	}
-	await expect(button).toHaveAttribute("data-policy", wanted);
-	await viewer.toolbar.close("compare");
-}
-
 /** The on-canvas divider handle for one cell (the toolbar has no divider control). */
 function dividerHandle(
 	viewer: ViewerHandle,
@@ -176,7 +157,7 @@ test("camera: locked mirrors at zero offset, unlocked decouples, re-locking keep
 
 	// A fresh comparison activates locked at zero offset (see `initPolicy`):
 	// panning the primary carries the comparison side the same delta.
-	await setLockPolicy(viewer, "camera", true);
+	await viewer.toolbar.setLock("camera", true);
 	const lockedBefore = (await viewer.camera("axial", "b")) as {
 		focalPoint: number[];
 	};
@@ -193,7 +174,7 @@ test("camera: locked mirrors at zero offset, unlocked decouples, re-locking keep
 	};
 	expect(lockedAfter.focalPoint).not.toEqual(lockedBefore.focalPoint);
 
-	await setLockPolicy(viewer, "camera", false);
+	await viewer.toolbar.setLock("camera", false);
 	const freeBefore = (await viewer.camera("axial", "b")) as {
 		focalPoint: number[];
 	};
@@ -204,7 +185,7 @@ test("camera: locked mirrors at zero offset, unlocked decouples, re-locking keep
 	expect(freeAfter.focalPoint).toEqual(freeBefore.focalPoint);
 
 	// Re-locking keeps the difference the free pan just created.
-	await setLockPolicy(viewer, "camera", true);
+	await viewer.toolbar.setLock("camera", true);
 	const offsetBefore = (await viewer.camera("axial", "b")) as {
 		focalPoint: number[];
 	};
@@ -227,7 +208,7 @@ test("camera: locked mirrors at zero offset, unlocked decouples, re-locking keep
 
 test("voi: locked follows, unlocked does not", async ({ page }) => {
 	const viewer = await openCompare(page);
-	await setLockPolicy(viewer, "voi", true);
+	await viewer.toolbar.setLock("voi", true);
 	await viewer.toolbar.selectTool("wwwc");
 
 	const window = async () => {
@@ -249,7 +230,7 @@ test("voi: locked follows, unlocked does not", async ({ page }) => {
 	await drag(100);
 	await expect.poll(window).not.toBe(before);
 
-	await setLockPolicy(viewer, "voi", false);
+	await viewer.toolbar.setLock("voi", false);
 	const held = await window();
 	await drag(-100);
 	expect(await window()).toBe(held);
@@ -257,7 +238,7 @@ test("voi: locked follows, unlocked does not", async ({ page }) => {
 
 test("a stored camera difference can be cleared", async ({ page }) => {
 	const viewer = await openCompare(page);
-	await setLockPolicy(viewer, "camera", false);
+	await viewer.toolbar.setLock("camera", false);
 	await viewer.toolbar.selectTool("pan");
 	const box = (await viewer.canvas("axial", "b").boundingBox())!;
 	const x = box.x + box.width * 0.75;
@@ -275,7 +256,7 @@ test("a stored camera difference can be cleared", async ({ page }) => {
 		);
 	};
 	expect(await diff()).toBeGreaterThan(0.5);
-	await setLockPolicy(viewer, "camera", true);
+	await viewer.toolbar.setLock("camera", true);
 	expect(await diff()).toBeGreaterThan(0.5);
 
 	await viewer.toolbar.within("compare", () =>
@@ -413,7 +394,7 @@ for (const linked of [true, false])
 		page,
 	}) => {
 		const viewer = await openCompare(page);
-		if (!linked) await setLockPolicy(viewer, "voi", false);
+		if (!linked) await viewer.toolbar.setLock("voi", false);
 		const voi = async (side: "a" | "b") =>
 			Promise.all(
 				(["axial", "coronal", "sagittal"] as const).map((cell) =>

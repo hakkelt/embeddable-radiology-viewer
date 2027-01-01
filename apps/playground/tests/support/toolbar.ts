@@ -150,6 +150,13 @@ export class ToolbarHandle {
 		return this.root.locator(`input[data-link="${label}"]`);
 	}
 
+	/** Link or unlink the two sides' cameras or windows. */
+	async setLock(label: "camera" | "voi", linked: boolean): Promise<void> {
+		await this.within("compare", () =>
+			this.lockButton(label).setChecked(linked),
+		);
+	}
+
 	/** The tool id currently holding the primary mouse button, per `aria-pressed` or `aria-checked`. */
 	async activeTool(): Promise<ToolId | null> {
 		const pressed = this.root.locator(

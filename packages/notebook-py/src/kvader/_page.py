@@ -31,10 +31,15 @@ _VIEWER = """\
   while (near.parentNode && !near.querySelector("#kvader-@ID@")) near = near.parentNode;
   const el = near.querySelector("#kvader-@ID@");
   const values = @VALUES@;
+  // No kernel keeps the view and the measurements, so this browser does.
+  const attempt = (access) => { try { return access(); } catch { return null; } };
+  values._state = attempt(() => localStorage.getItem("kvader:@ID@")) ?? values._state;
+  const keep = () => localStorage.setItem("kvader:@ID@", values._state);
   const model = {
     get: (key) => values[key],
     set: (key, value) => { values[key] = value; },
-    save_changes() {}, send() {}, on() {}, off() {},
+    save_changes() { if (navigator.userActivation?.hasBeenActive) attempt(keep); },
+    send() {}, on() {}, off() {},
   };
   const load = async (url, integrity) => {
     const answer = await fetch(url, { integrity });
