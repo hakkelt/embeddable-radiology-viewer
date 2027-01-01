@@ -67,12 +67,18 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
 
 - anywidget serves the module from a `blob:` URL, so nothing relative to `import.meta.url` resolves. The widget
   bundle must be one file with its workers inlined; the build fails if a second file is emitted.
-- The bundle is stored once per view in a notebook, so `vite.widget.config.ts` keeps it small: it restores
+- Notebooks carry the bundle or load it from npm, so `vite.widget.config.ts` keeps it small: it restores
   tree-shaking for cornerstone, replaces unreachable dependencies with stubs that throw, and gzips the result
   behind a small loader. Before stubbing something else, draw with every tool: freehand and spline use the
   polygon-clipping library, which looks like segmentation-only code.
 - Projection runs in a worker for large volumes (phase takes about 1.1 s on a 256³ complex volume on the main
   thread), so that worker must stay inlinable.
+- A notebook often loses its widgets: VS Code never saves them, JupyterLab only on request, and then shows
+  "model not found" rather than another format of the same output. So a Python viewer with inlined samples is
+  plain HTML (`_page.py`) and offers no widget. Each output also has a PNG, for GitHub and untrusted notebooks.
+- That HTML takes the bundle from `@kvaderjs/ui` on npm and checks its hash, unless `store_code()` put it into the
+  notebook. So `@kvaderjs/ui` contains `dist/widget.js`, and a release fails if it differs from the Python package's.
+  A checkout of an unreleased version needs `store_code()`.
 - nbconvert's HTML normally loads its widget manager from CDNs. `scripts/export_notebook.py` vendors those
   files so the export opens with no network.
 

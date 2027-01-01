@@ -179,7 +179,7 @@ def _saved_view_cell() -> str:
 
 def _export(cells: list[str], out: pathlib.Path) -> None:
     nb = nbformat.v4.new_notebook()
-    for source in cells:
+    for source in ["import kvader; kvader.store_code()", *cells]:
         nb.cells.append(nbformat.v4.new_code_cell(source))
     NotebookClient(nb, timeout=300, kernel_name="python3").execute()
     html, _ = HTMLExporter(template_name="lab").from_notebook_node(nb)

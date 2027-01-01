@@ -17,7 +17,7 @@ Three things have to be true at once. Each exists elsewhere; the combination is 
 1. **The data keeps its shape.** Any number of named axes beyond the three spatial ones, and complex samples
    that can be switched between magnitude, phase, real, imaginary and log-magnitude.
 2. **It is a component.** One custom element that works in any web app, with several on a page.
-3. **It outlives the kernel.** An exported notebook stays interactive with no server, kernel or network.
+3. **It outlives the kernel.** An exported notebook stays interactive with no server or kernel, and with no network if it stores the viewer's code.
 
 A feature that serves none of these needs a strong reason to be here.
 

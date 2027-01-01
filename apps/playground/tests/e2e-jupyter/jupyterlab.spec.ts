@@ -3,6 +3,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -36,7 +37,8 @@ x, y, z = np.meshgrid(*[np.linspace(-1, 1, n) for n in (32, 32, 8)], indexing="i
 ball = (x**2 + y**2 + z**2 < 0.6).astype("float32")
 # A different picture in every frame, and in every representation.
 series = np.stack([ball * (1 + t) + x * t for t in range(4)], axis=-1)
-wave = (series * np.exp(1j * y * 2)[..., None]).astype("complex64")`,
+wave = (series * np.exp(1j * y * 2)[..., None]).astype("complex64")
+kvader.store_code()`,
 	kernel: `viewer = kvader.view(wave, dims=["time"], layout="single", embed=False)
 viewer`,
 	readBack: `state = json.loads(viewer._state)
@@ -191,4 +193,29 @@ test("a viewer with inlined data draws next to it", async ({ page }) => {
 		await viewer.scrollIntoViewIfNeeded();
 		await expect.poll(() => picture(viewer)).not.toBe("");
 	}
+});
+
+test("a reopened notebook shows the viewer without running it", async ({
+	page,
+}) => {
+	await open(page);
+	await run(page, "setup", "inline");
+	await page.keyboard.press("Control+s");
+	await expect
+		.poll(() => readFileSync(path.join(folder, "live.ipynb"), "utf8"))
+		.toContain("text/html");
+	// A kernel that still ran would hand the widget back.
+	const api = `http://localhost:${PORT}/api/sessions`;
+	const query = `?token=${TOKEN}`;
+	await page.goto("about:blank");
+	for (const { id } of await (await fetch(api + query)).json())
+		await fetch(`${api}/${id}${query}`, { method: "DELETE" });
+
+	await open(page);
+	const viewer = cell(page, "inline").locator("kvader-viewer");
+	await viewer.scrollIntoViewIfNeeded();
+	await expect.poll(() => picture(viewer)).not.toBe("");
+	const first = await picture(viewer);
+	await viewer.getByLabel("time index").fill("3");
+	await expect.poll(() => picture(viewer)).not.toBe(first);
 });

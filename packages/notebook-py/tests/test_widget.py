@@ -1,8 +1,14 @@
+import base64
+import hashlib
 import json
+import pathlib
+import struct
+import zlib
 
 import numpy as np
 import pytest
 
+import kvader
 from kvader import KvaderViewer, view
 
 
@@ -17,7 +23,7 @@ def test_view_plain_3d_builds_config_with_no_extra():
 
 def test_repr_names_the_data_and_what_to_do():
     w = view(np.zeros((8, 8, 4), dtype=np.float32))
-    assert repr(w) == "kvader viewer, 8 × 8 × 4 float32. Run this cell to show it."
+    assert repr(w) == "kvader viewer, 8 × 8 × 4 float32. Run this cell to use it."
 
 
 def test_view_time_axis_and_initial_state():
@@ -113,3 +119,90 @@ def test_toolbar_options_reach_the_page():
     look = {"theme": {"base": "stone", "accent": "#ff7ac6"}, "position": "left"}
     assert view(np.zeros((4, 4, 2)), toolbar=look)._config["toolbar"] == look
     assert view(np.zeros((4, 4, 2)))._config["toolbar"] is None
+
+
+WIDGET = "application/vnd.jupyter.widget-view+json"
+
+
+def test_inlined_samples_make_a_page_of_their_own():
+    a = np.zeros((8, 8, 4), dtype=np.uint16)
+    data, _ = view(a, toolbar={"extra": [{"label": "</script>"}]})._repr_mimebundle_()
+    assert WIDGET not in data
+    assert data["text/html"].count("</script>") == 1
+
+
+def test_samples_in_the_kernel_need_the_widget():
+    a = np.zeros((8, 8, 4), dtype=np.uint16)
+    for w in (view(a, embed=False), view(a, compare=a, embed=False)):
+        data, _ = w._repr_mimebundle_()
+        assert WIDGET in data
+        assert "text/html" not in data
+    preview, _ = view(a, embed="preview")._repr_mimebundle_()
+    assert WIDGET in preview
+    assert "text/html" in preview
+
+
+def pixels(w):
+    """Decode the still picture: unfiltered 8-bit grey."""
+    png = base64.b64decode(w._repr_mimebundle_()[0]["image/png"])
+    width, height = struct.unpack(">II", png[16:24])
+    start = png.index(b"IDAT")
+    (size,) = struct.unpack(">I", png[start - 4 : start])
+    rows = np.frombuffer(zlib.decompress(png[start + 4 : start + 4 + size]), np.uint8)
+    return rows.reshape(height, width + 1)[:, 1:]
+
+
+def test_the_still_picture_shows_the_three_planes():
+    a = np.zeros((8, 4, 2), dtype=np.float32)
+    a[0] = 1  # the side with low x
+    a[:, :, 1] += 2  # the top
+    a[7, 0, 0] = np.nan
+    axial, coronal, sagittal = np.split(pixels(view(a, spacing=(1, 1, 2))), 3, axis=1)
+    assert axial.shape == (256, 256)
+    assert axial[128, 5] == 255 and axial[128, 250] == 170  # x runs right
+    assert axial[60, 128] == 0 and axial[196, 128] == 0  # 8 mm wide, 4 mm high
+    assert coronal[70, 250] == 170 and coronal[186, 250] == 0  # high z is up
+    assert sagittal[70, 128] == 170 and sagittal[70, 60] == 0
+    assert pixels(view(a, layout="single")).shape == (256, 256)
+
+
+def test_the_still_picture_follows_the_arguments():
+    a = np.zeros((4, 4, 4, 2), dtype=np.complex64)
+    a[..., 1] = 1j
+    w = view(a, dims=["time"], select={"time": 1}, repr="imaginary", layout="single")
+    assert (pixels(w) == 255).all()
+    assert (pixels(view(a, dims=["time"], repr="imaginary", layout="single")) == 0).all()
+    w = view(a[..., 0], compare=a[..., 1], layout="single", split=25, embed=False)
+    assert (pixels(w)[:, :64] == 0).all()
+
+
+def test_the_default_for_embed_can_be_set(monkeypatch):
+    a = np.zeros((8, 8, 4), dtype=np.uint16)
+    monkeypatch.setattr(kvader.options, "embed", False)
+    assert view(a)._config["primary"]["embed"] is None
+    assert view(a, embed=True)._config["primary"]["embed"] is not None
+    monkeypatch.setattr(kvader.options, "embed", "yes")
+    with pytest.raises(ValueError, match="embed is"):
+        view(a)
+
+
+def test_viewers_load_the_same_bundle_from_npm():
+    page = view(np.zeros((8, 8, 4), dtype=np.uint16))._repr_mimebundle_()[0]["text/html"]
+    bundle = pathlib.Path(kvader.__file__).parent / "static" / "widget.js"
+    digest = base64.b64encode(hashlib.sha384(bundle.read_bytes()).digest()).decode()
+    assert f'"sha384-{digest}"' in page
+    assert f"/npm/@kvaderjs/ui@{kvader.__version__}/dist/widget.js" in page
+    assert len(page) < 10_000
+
+
+def test_stored_code_counts_once_it_has_been_shown(monkeypatch):
+    monkeypatch.setattr("kvader._widget._stored", False)
+    a = np.zeros((8, 8, 4), dtype=np.uint16)
+
+    def waits():
+        return "= 0; true &&" in view(a)._repr_mimebundle_()[0]["text/html"]
+
+    stored = kvader.store_code()
+    assert not waits()
+    assert "__kvaderCode ??=" in stored._repr_html_()
+    assert waits()

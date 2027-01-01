@@ -129,6 +129,48 @@ test("the opacity handle scales the transfer function", async ({ page }) => {
 	).toBeCloseTo(0.1, 5);
 });
 
+test("dragging in 3D rotates with any tool, and pans with Shift", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "mpr+3d",
+	});
+	await expect
+		.poll(async () => (await viewer.stats("3d")).variance, { timeout: 30_000 })
+		.toBeGreaterThan(1);
+	const camera = async () =>
+		(await viewer.camera("3d")) as {
+			viewPlaneNormal: number[];
+			focalPoint: number[];
+			parallelScale: number;
+		};
+	const box = (await viewer.canvas("3d").boundingBox())!;
+	const drag = async () => {
+		const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x + 30, y + 20, { steps: 5 });
+		await page.mouse.up();
+	};
+	for (const tool of ["pan", "zoom", "wwwc", "length"] as const) {
+		await viewer.toolbar.selectTool(tool);
+		const before = await camera();
+		await drag();
+		const after = await camera();
+		expect(after.viewPlaneNormal).not.toEqual(before.viewPlaneNormal);
+		expect(after.parallelScale).toBeCloseTo(before.parallelScale);
+	}
+	const before = await camera();
+	await page.keyboard.down("Shift");
+	await drag();
+	await page.keyboard.up("Shift");
+	const after = await camera();
+	expect(after.focalPoint).not.toEqual(before.focalPoint);
+	for (const i of [0, 1, 2])
+		expect(after.viewPlaneNormal[i]).toBeCloseTo(before.viewPlaneNormal[i]);
+});
+
 test("a linked camera turns both 3D viewports together", async ({ page }) => {
 	const viewer = await ViewerHandle.open(page, {
 		volume: "ct",

@@ -32,7 +32,7 @@ import {
 	type ToolConfig,
 } from "../model/types.js";
 
-const { MouseBindings } = csToolsEnums;
+const { KeyboardBindings, MouseBindings } = csToolsEnums;
 
 const MOUSE_BUTTON_MAP: Record<MouseInput, number> = {
 	left: MouseBindings.Primary,
@@ -188,10 +188,20 @@ export class ToolBinding {
 			bindings: [{ mouseButton: MouseBindings.Primary }],
 		});
 		toolGroup.setToolActive(PanTool.toolName, {
-			bindings: [{ mouseButton: MouseBindings.Auxiliary }],
+			bindings: [
+				{ mouseButton: MouseBindings.Auxiliary },
+				// For whoever has no middle button.
+				{
+					mouseButton: MouseBindings.Primary,
+					modifierKey: KeyboardBindings.Shift,
+				},
+			],
 		});
 		toolGroup.setToolActive(ZoomTool.toolName, {
-			bindings: [{ mouseButton: MouseBindings.Secondary }],
+			bindings: [
+				{ mouseButton: MouseBindings.Secondary },
+				{ numTouchPoints: 2 },
+			],
 		});
 	}
 
@@ -230,9 +240,7 @@ export class ToolBinding {
 	 * button goes passive first, so a measure tool taking over genuinely
 	 * displaces window/level rather than stacking a second handler on it.
 	 *
-	 * 3D cells take pan and zoom; every other id leaves them on
-	 * TrackballRotate, since window/level, slice scroll and planar annotations
-	 * have no meaning in a volume-rendered viewport.
+	 * 3D cells keep what `setup3DTools` gave them: a drag there always rotates.
 	 */
 	setPrimaryTool(id: PrimaryToolId): void {
 		const chosen = PRIMARY_TOOL_NAMES[id];
@@ -240,18 +248,15 @@ export class ToolBinding {
 
 		for (const tgId of this.toolGroupIds) {
 			const toolGroup = ToolGroupManager.getToolGroup(tgId);
-			if (!toolGroup) continue;
-			const turns =
-				this.is3dGroup.get(tgId) === true && id !== "pan" && id !== "zoom";
-			const next = turns ? TrackballRotateTool.toolName : chosen;
+			if (!toolGroup || this.is3dGroup.get(tgId)) continue;
 
 			// Ask the group what holds the button: one that was just rebuilt has its
 			// default tool there, whatever was chosen before.
 			const held = toolGroup.toolOptions as Record<string, HeldTool>;
 			for (const [name, { bindings }] of Object.entries(held))
-				if (name !== next && bindings?.some(isPlainPrimary))
+				if (name !== chosen && bindings?.some(isPlainPrimary))
 					toolGroup.setToolPassive(name);
-			toolGroup.setToolActive(next, {
+			toolGroup.setToolActive(chosen, {
 				bindings: [{ mouseButton: MouseBindings.Primary }],
 			});
 		}
@@ -312,6 +317,7 @@ export class ToolBinding {
 		if (!entry) return;
 		this.activeAnnotations.add(name);
 		for (const tgId of this.toolGroupIds) {
+			if (this.is3dGroup.get(tgId)) continue;
 			ToolGroupManager.getToolGroup(tgId)?.setToolActive(entry.toolName, {
 				bindings: [{ mouseButton: MouseBindings.Primary }],
 			});

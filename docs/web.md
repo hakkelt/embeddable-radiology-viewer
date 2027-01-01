@@ -72,6 +72,7 @@ keys (for the view last clicked), and dragging with the Scroll tool.
 Time has a slider below the images, and every other dimension a number field in the bar. All numbers on screen count from 1; the API counts from 0.
 
 The left mouse button uses the tool chosen in the bar, the middle one pans and the right one zooms.
+In the 3D view the left button always rotates, and with Shift it pans.
 The "More" menu changes that, and the browser remembers it.
 
 Two compared volumes share window and position, whichever side you change. To set them apart,

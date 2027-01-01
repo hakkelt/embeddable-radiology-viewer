@@ -37,6 +37,10 @@ jobs:
           done
           python -m pip install build
           KVADER_SKIP_JS_BUILD=1 python -m build --outdir pypi packages/notebook-py
+      # Notebooks refuse any other file than the one the Python package knows.
+      - run: |
+          tar -xOf npm/kvaderjs-ui-*.tgz package/dist/widget.js |
+            cmp - <(unzip -p pypi/kvader-*.whl kvader/static/widget.js)
       - uses: actions/upload-artifact@v7
         with: { name: npm, path: npm, if-no-files-found: error }
       - uses: actions/upload-artifact@v7

@@ -408,6 +408,36 @@ test("the right side drives the left one too, for window and position", async ({
 	for (const i of [0, 1, 2]) expect(a[i]).toBeCloseTo(b[i]);
 });
 
+for (const linked of [true, false])
+	test(`the right sides of all planes share a window (${linked ? "linked" : "free"})`, async ({
+		page,
+	}) => {
+		const viewer = await openCompare(page);
+		if (!linked) await setLockPolicy(viewer, "voi", false);
+		const voi = async (side: "a" | "b") =>
+			Promise.all(
+				(["axial", "coronal", "sagittal"] as const).map((cell) =>
+					viewer.voiOf(cell, side),
+				),
+			);
+		const [left] = await voi("a");
+		const [right] = await voi("b");
+		await viewer.toolbar.selectTool("wwwc");
+		const box = (await viewer.canvas("axial", "b").boundingBox())!;
+		const x = box.x + box.width * 0.75;
+		const y = box.y + box.height / 2;
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x + 40, y, { steps: 8 });
+		await page.mouse.up();
+
+		await expect.poll(async () => (await voi("b"))[0]).not.toEqual(right);
+		const [now] = await voi("b");
+		expect(await voi("b")).toEqual([now, now, now]);
+		const other = linked ? now : left;
+		expect(await voi("a")).toEqual([other, other, other]);
+	});
+
 test("a constant difference is shown and typed as a difference", async ({
 	page,
 }) => {

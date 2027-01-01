@@ -47,8 +47,11 @@ def _volume_b64() -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def _notebook():
+def _notebook(embed):
     nb = nbformat.v4.new_notebook()
+    if embed == "stored":
+        nb.cells.append(nbformat.v4.new_code_cell("import kvader; kvader.store_code()"))
+        embed = True
     nb.cells.append(
         nbformat.v4.new_code_cell(
             textwrap.dedent(
@@ -57,7 +60,7 @@ def _notebook():
                 import numpy as np
                 from kvader import view
                 vol = np.load(io.BytesIO(base64.b64decode("{_volume_b64()}")))
-                view(vol, spacing=(1, 1, 1), layout="single", embed=True)
+                view(vol, spacing=(1, 1, 1), layout="single", embed={embed!r})
                 """
             ).strip()
         )
@@ -65,9 +68,20 @@ def _notebook():
     return nb
 
 
-def test_exported_html_is_interactive_without_a_kernel(tmp_path):
-    nb = _notebook()
-    NbClient(nb, timeout=120, kernel_name="python3").execute()
+def answer_as_npm(route):
+    headers = {"access-control-allow-origin": "*", "content-type": "text/javascript"}
+    route.fulfill(body=BUNDLE.read_bytes(), headers=headers)
+
+
+# VS Code never saves widgets, and JupyterLab only when asked to.
+@pytest.mark.parametrize(
+    ("embed", "saves_widgets"),
+    [(True, False), ("stored", False), ("preview", False), ("preview", True)],
+)
+def test_exported_html_is_interactive_without_a_kernel(tmp_path, embed, saves_widgets):
+    nb = _notebook(embed)
+    NbClient(nb, timeout=120, kernel_name="python3", store_widget_state=saves_widgets).execute()
+    assert ("widgets" in nb.metadata) == saves_widgets
 
     html, _ = HTMLExporter(template_name="lab").from_notebook_node(nb)
     out = tmp_path / "exported.html"
@@ -81,27 +95,26 @@ def test_exported_html_is_interactive_without_a_kernel(tmp_path):
         except Exception as exc:
             pytest.skip(f"no Playwright browser: {exc}")
         page = browser.new_page(viewport={"width": 1000, "height": 700})
-        cornerstone_up = []
-        page.on(
-            "console",
-            lambda m: cornerstone_up.append(True) if "CornerstoneRender" in m.text else None,
-        )
+        if embed == "stored":
+            page.context.set_offline(True)
+        else:  # this version may not be on npm yet
+            page.route("https://cdn.jsdelivr.net/npm/@kvaderjs/**", answer_as_npm)
         # `load`, not `networkidle`: nbconvert's widget manager keeps a CDN
         # connection open, so the page never truly idles.
         page.goto(out.as_uri(), wait_until="load", timeout=120_000)
 
         # The widget must mount from the embedded state with no kernel behind it.
         page.wait_for_selector("kvader-viewer", timeout=120_000)
-        mounted = page.wait_for_function(
+        # The sphere is lit, and the corners around it are not.
+        page.wait_for_function(
             """() => {
-              const v = document.querySelector('kvader-viewer');
-              const c = v && v.shadowRoot && v.shadowRoot.querySelector('canvas');
-              return !!c && c.width > 0 && c.height > 0;
+              const c = document.querySelector('kvader-viewer').shadowRoot?.querySelector('canvas');
+              if (!c?.width || !c.height) return false;
+              const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+              let lit = 0;
+              for (let i = 0; i < data.length; i += 4) if (data[i] > 200) lit++;
+              return lit > 100 && lit < data.length / 8;
             }""",
-            timeout=120_000,
+            timeout=60_000,
         )
-        assert mounted
-        # cornerstone actually initialised a renderer (GPU or software).
-        page.wait_for_timeout(3_000)
-        assert cornerstone_up, "cornerstone never logged a renderer — widget did not run"
         browser.close()

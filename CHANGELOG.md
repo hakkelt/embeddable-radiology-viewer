@@ -11,7 +11,7 @@ First release: `kvader` on PyPI, and `@kvaderjs/core`, `@kvaderjs/ui`, `@kvaderj
 - Volumes with any number of named dimensions beyond x, y and z.
 - Complex volumes, shown as magnitude, phase, real, imaginary or log-magnitude.
 - Samples come from the page, from a server, or from a live Python kernel.
-- A notebook exported to HTML stays interactive without a kernel or a network.
+- A notebook stays interactive without a kernel, when reopened and when exported to HTML. With `kvader.store_code()` it needs no network either.
 
 **Viewer**
 
@@ -23,6 +23,6 @@ First release: `kvader` on PyPI, and `@kvaderjs/core`, `@kvaderjs/ui`, `@kvaderj
 
 **Known limits**
 
-- VS Code does not save viewers in the notebook: run the cells again after reopening it.
+- On GitHub, a notebook shows a still picture of each viewer.
 - The React and Vue wrappers cannot be imported during server-side rendering.
 - The Julia package is in the repository but not in the General registry.

@@ -296,31 +296,38 @@ export class Block {
 	}
 
 	/**
-	 * Live window/level sync across every primary viewport in the layout (MPR:
+	 * Live window/level sync across the cells of the layout, per side (MPR:
 	 * a `WindowLevelTool` drag on axial should update coronal/sagittal too).
 	 * This is distinct from {@link LinkManager}, which only couples a cell's
 	 * primary and comparison side — this couples sibling cells of the *same*
 	 * side. A `suppress` flag plus a closeness check keep it from bouncing.
 	 */
 	private setupVoiSync(): void {
+		for (const cell of this.cells)
+			this.unsubscribe.push(this.shareVoi("primary", cell, cell.element));
+	}
+
+	/** Pass a window set on one side of `source` to that side of every other cell. */
+	private shareVoi(side: Side, source: Cell, element: HTMLElement): () => void {
 		const renderer = this.renderer;
-		if (this.cells.length < 2 || !renderer) return;
-		for (const source of this.cells) {
-			this.unsubscribe.push(
-				renderer.on(source.element, "voi", (detail) => {
-					const range = detail?.range;
-					if (this.suppressVoiSync || !range) return;
-					this.suppressVoiSync = true;
-					try {
-						for (const target of this.cells)
-							if (target !== source)
-								renderer.updateVoi(target.primaryViewportId, range);
-					} finally {
-						this.suppressVoiSync = false;
-					}
-				}),
-			);
-		}
+		if (!renderer) return () => {};
+		return renderer.on(element, "voi", (detail) => {
+			const range = detail?.range;
+			if (this.suppressVoiSync || !range) return;
+			this.suppressVoiSync = true;
+			try {
+				for (const target of this.cells)
+					if (target !== source)
+						renderer.updateVoi(
+							side === "primary"
+								? target.primaryViewportId
+								: target.comparisonViewportId,
+							range,
+						);
+			} finally {
+				this.suppressVoiSync = false;
+			}
+		});
 	}
 
 	/** Report the slices and the window as they change. */
@@ -729,6 +736,7 @@ export class Block {
 			this.renderer.on(compEl, "camera", () =>
 				this.updateOrientationLabels(cell),
 			);
+			this.shareVoi("comparison", cell, compEl);
 		}
 		this.updateOrientationLabels();
 		return this.getComparisonPairs();
