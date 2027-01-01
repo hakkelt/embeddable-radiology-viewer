@@ -7,7 +7,8 @@ before changing code: it has the data rules, and what cornerstone and notebooks 
 ## Commits and pull requests
 
 - Commit as the repository owner: the name and email of their own commits in `git log`, for author and committer.
-- End a message that Claude helped with by `Assisted-by: Claude`. No `Co-Authored-By` line for Claude.
+- End a message that Claude helped with by a line that names the model, in the form of a co-author line:
+  such as `Assisted-by: Claude Opus 5.6 <noreply@anthropic.com>`. No `Co-Authored-By` line for Claude.
 - No links to Claude sessions and no session IDs, in commit messages or pull requests.
 - `main` takes only pull requests with a green `ci-passed`. That check needs all the others, except Codecov's.
 
@@ -64,7 +65,8 @@ every pane, so it also catches a pane that moved and should not have. Add new fe
   file in the wheel must be the one in `@kvaderjs/ui`.
 - GitHub shows only the PNG of an output. VS Code has no automated test: say so when a change may affect it.
 - With `keep="notebook"`, `_channel.py` uses a widget without a view to reach the kernel, which then replaces the
-  widget's output with the state.
+  widget's output with the state. After a reload JupyterLab makes the widget again, but drops the kernel's updates, so
+  the widget's own code then writes into the open notebook.
 
 ## Releases
 

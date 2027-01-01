@@ -87,8 +87,8 @@ Measurements, windows and other settings you change in a viewer are kept too. `k
 | `False` | nowhere |
 
 `kvader.options.keep = "notebook"` sets the default for the rest of the session. Storing in the notebook needs the
-kernel that ran the cell: save the notebook afterwards, and if you reload the page, run the cell again before you
-change more. Running a cell again always starts afresh.
+kernel that ran the cell: save the notebook afterwards, and if the kernel was stopped, run the cell again before you
+change more. In VS Code, run it again after reloading the window too. Running a cell again always starts afresh.
 
 The notebook holds the data, but not the code of the viewer. The browser loads that (0.9 MB, then cached) from
 [jsDelivr](https://www.jsdelivr.com), and uses it only if it is exactly the file that came with your

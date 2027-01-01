@@ -1,8 +1,13 @@
 """How a viewer that is plain HTML tells the kernel what was changed in it.
 
 Such a page cannot reach the kernel, but a widget can. This one shows nothing:
-it hands its model to the page. Then the kernel puts the state in its place,
-since a notebook is not sure to keep a widget. The model works on without a view.
+it hands the page a function that stores the state. Then the kernel puts the
+state in its place, since a notebook is not sure to keep a widget. The model
+works on without a view.
+
+JupyterLab makes the model again when the page is reloaded and the kernel still
+runs. But nobody knows then which output the kernel means, so the state is
+written into the open notebook from here.
 """
 
 from __future__ import annotations
@@ -16,10 +21,35 @@ from IPython.display import display, update_display
 from ._page import state_html
 
 _ESM = """
-export default { render({ model }) {
-  (window.__kvaderChannels ??= {})[model.get("page_id")] = model;
-  model.send({ ready: true });
-} };
+const write = (notebook, id, html) => {
+  for (const cell of notebook?.cells ?? [])
+    for (let i = 0; i < (cell.outputs?.length ?? 0); i++) {
+      const output = cell.outputs.get(i);
+      if (String(output.data["text/html"]).includes(`id="${id}"`))
+        output.setData({ data: { "text/html": html } });
+    }
+};
+const shown = new Set();
+export default {
+  initialize({ model }) {
+    const id = model.get("page_id");
+    (window.__kvaderChannels ??= {})[id] = (state) => {
+      model.set("state", state);
+      model.save_changes();
+      if (shown.has(id)) return;
+      const holder = document.createElement("script");
+      holder.type = "application/json";
+      holder.id = `kvader-state-${id}`;
+      holder.textContent = state.replaceAll("<", "\\u003c");
+      write(model.widget_manager?.context?.model, holder.id, holder.outerHTML);
+    };
+    window.dispatchEvent(new Event("kvader-channel"));
+  },
+  render({ model }) {
+    shown.add(model.get("page_id"));
+    model.send({ ready: true });
+  },
+};
 """
 
 

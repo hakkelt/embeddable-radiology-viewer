@@ -239,8 +239,24 @@ test("measurements can be stored in the notebook itself", async ({ page }) => {
 	await viewer.scrollIntoViewIfNeeded();
 	await expect.poll(() => picture(viewer)).not.toBe("");
 	await viewer.evaluate((el) => (el as any).setPrimaryTool("length"));
-	// The second one comes after the kernel has put the first into the notebook.
-	for (const [i, y] of [-30, 30].entries()) {
+	// The second one comes after the kernel has put the first into the notebook,
+	// the third after a reload, the last in a tab opened again: with the same kernel.
+	for (const [i, y] of [-60, -30, 30, 60].entries()) {
+		if (i === 3)
+			await page.evaluate(async () => {
+				const { commands } = (window as any).jupyterapp;
+				// Closed while it saves, JupyterLab shows an error over the notebook.
+				await commands.execute("docmanager:save");
+				await commands.execute("application:close");
+				await commands.execute("docmanager:open", { path: "live.ipynb" });
+			});
+		if (i >= 2) {
+			if (i === 2) await open(page);
+			await viewer.scrollIntoViewIfNeeded();
+			await expect.poll(() => picture(viewer)).not.toBe("");
+			await expect.poll(() => measurements(viewer)).toBe(i);
+			await viewer.evaluate((el) => (el as any).setPrimaryTool("length"));
+		}
 		await measure(viewer, y);
 		await expect.poll(() => measurements(viewer)).toBe(i + 1);
 		await expect
@@ -263,5 +279,5 @@ test("measurements can be stored in the notebook itself", async ({ page }) => {
 	await open(page);
 	await viewer.scrollIntoViewIfNeeded();
 	await expect.poll(() => picture(viewer)).not.toBe("");
-	await expect.poll(() => measurements(viewer)).toBe(2);
+	await expect.poll(() => measurements(viewer)).toBe(4);
 });
