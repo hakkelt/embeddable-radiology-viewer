@@ -25,7 +25,7 @@ Pkg.build("Kvader")   # vendors the JS bundle if it has been built
 The bundle comes from `packages/ui`:
 
 ```bash
-pnpm --filter @kvader/ui build:widget
+pnpm --filter @kvaderjs/ui build:widget
 ```
 
 `Pkg.build` copies it into `assets/widget.js`. If it is not built, `Kvader`

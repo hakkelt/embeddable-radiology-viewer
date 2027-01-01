@@ -1,4 +1,4 @@
-import type { KvaderViewerElement } from "@kvader/ui";
+import type { KvaderViewerElement } from "@kvaderjs/ui";
 import { installGlProbe, readGlStats, resetGlStats } from "./glProbe";
 
 /**
@@ -7,7 +7,7 @@ import { installGlProbe, readGlStats, resetGlStats } from "./glProbe";
  * reached into private fields ad hoc, which does not survive a dozen more
  * pages. Tests address `window.__kvader` and nothing else.
  *
- * Dev/example code only — nothing here ships in `@kvader/ui`.
+ * Dev/example code only — nothing here ships in `@kvaderjs/ui`.
  */
 interface RequestLogEntry {
 	id: string;

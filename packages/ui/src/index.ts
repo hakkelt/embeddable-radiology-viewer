@@ -6,7 +6,7 @@ export type {
 	ViewerState,
 	VolumeMeta,
 	VolumeSource,
-} from "@kvader/core";
+} from "@kvaderjs/core";
 export * from "./kvader-viewer-element.js";
 export * from "./toolbar/axisControls.js";
 export * from "./toolbar/compareControls.js";

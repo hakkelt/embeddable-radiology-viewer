@@ -1,6 +1,6 @@
 # Playground examples
 
-Manual-test pages for `<kvader-viewer>` (`@kvader/ui`). Every page mounts the
+Manual-test pages for `<kvader-viewer>` (`@kvaderjs/ui`). Every page mounts the
 real custom element against a generated fixture volume and puts a control panel
 in the top-left corner with notes and buttons for the feature it covers.
 
@@ -12,13 +12,13 @@ These are also where several e2e specs point (`fixture/`, `framework-react/`,
 From the repo root:
 
 ```bash
-pnpm -r --filter './packages/*' build   # playground resolves @kvader/{core,ui} to dist
-pnpm --filter @kvader/playground dev    # Vite on http://localhost:5180
+pnpm -r --filter './packages/*' build   # playground resolves @kvaderjs/{core,ui} to dist
+pnpm --filter @kvaderjs/playground dev    # Vite on http://localhost:5180
 ```
 
 Open <http://localhost:5180/> for the launcher, or go straight to a page at
-`/examples/<name>/`. Rebuild the packages whenever you change `@kvader/core`
-or `@kvader/ui`.
+`/examples/<name>/`. Rebuild the packages whenever you change `@kvaderjs/core`
+or `@kvaderjs/ui`.
 
 The `transports` page and the HTTP fixture deep-links also need the reference
 backend:
@@ -43,8 +43,8 @@ cd packages/server && uv run kvader-server --port 8000
 
 ## Framework adapters
 
-- [`framework-react/`](framework-react/) — `@kvader/react` wrapper.
-- [`framework-vue/`](framework-vue/) — `@kvader/vue` wrapper.
+- [`framework-react/`](framework-react/) — `@kvaderjs/react` wrapper.
+- [`framework-vue/`](framework-vue/) — `@kvaderjs/vue` wrapper.
 
 ## Fixture driver page
 

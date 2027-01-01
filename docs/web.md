@@ -1,7 +1,7 @@
 # In a web page
 
 ```bash
-npm install @kvader/ui @kvader/core
+npm install @kvaderjs/ui @kvaderjs/core
 ```
 
 ```html
@@ -9,9 +9,9 @@ npm install @kvader/ui @kvader/core
 ```
 
 ```ts
-import { inlineSourceFromTyped } from "@kvader/core";
-import type { KvaderViewerElement } from "@kvader/ui";
-import "@kvader/ui"; // defines <kvader-viewer>
+import { inlineSourceFromTyped } from "@kvaderjs/core";
+import type { KvaderViewerElement } from "@kvaderjs/ui";
+import "@kvaderjs/ui"; // defines <kvader-viewer>
 
 const viewer = document.querySelector("kvader-viewer") as KvaderViewerElement;
 await viewer.setSource(

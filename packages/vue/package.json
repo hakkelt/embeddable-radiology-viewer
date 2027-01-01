@@ -1,5 +1,5 @@
 {
-	"name": "@kvader/vue",
+	"name": "@kvaderjs/vue",
 	"version": "0.1.0",
 	"description": "Vue wrapper for the <kvader-viewer> custom element.",
 	"type": "module",
@@ -22,7 +22,7 @@
 		"vue": ">=3.4"
 	},
 	"dependencies": {
-		"@kvader/ui": "workspace:^"
+		"@kvaderjs/ui": "workspace:^"
 	},
 	"devDependencies": {
 		"typescript": "catalog:",

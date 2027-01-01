@@ -1,6 +1,6 @@
 import * as cornerstone from "@cornerstonejs/core";
-import type { VolumeSource } from "@kvader/ui";
-import { KvaderViewer } from "@kvader/vue";
+import type { VolumeSource } from "@kvaderjs/ui";
+import { KvaderViewer } from "@kvaderjs/vue";
 import { createApp, defineComponent, markRaw, ref } from "vue";
 import { type FixtureName, fixtureSource } from "../../src/lib/volumes";
 

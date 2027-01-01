@@ -1,4 +1,4 @@
-import "@kvader/ui";
+import "@kvaderjs/ui";
 import {
 	Component,
 	CUSTOM_ELEMENTS_SCHEMA,
@@ -23,8 +23,8 @@ import type {
 	ToolbarOptions,
 	ToolConfig,
 	VolumeSource,
-} from "@kvader/ui";
-import { applyViewerProps } from "@kvader/ui";
+} from "@kvaderjs/ui";
+import { applyViewerProps } from "@kvaderjs/ui";
 
 export type { RecordingCompleteDetail };
 

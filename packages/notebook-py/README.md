@@ -1,7 +1,7 @@
 # kvader
 
 Embeddable N-dimensional volume viewer for Jupyter notebooks. An
-[anywidget](https://anywidget.dev) frontend over `@kvader/ui`.
+[anywidget](https://anywidget.dev) frontend over `@kvaderjs/ui`.
 
 ```bash
 pip install kvader
@@ -72,7 +72,7 @@ The frontend is one file, `src/kvader/static/widget.js`, built from
 `packages/ui`:
 
 ```bash
-pnpm --filter @kvader/ui build:widget
+pnpm --filter @kvaderjs/ui build:widget
 ```
 
 `pip install .` / `hatch build` run that automatically (see `hatch_build.py`);

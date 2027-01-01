@@ -3,7 +3,7 @@ import {
 	inlineSourceFromTyped,
 	type RealTypedArray,
 	type VolumeMeta,
-} from "@kvader/core";
+} from "@kvaderjs/core";
 
 /**
  * The named fixture volumes the example pages and e2e specs share.
@@ -13,7 +13,7 @@ import {
  * nothing binary is committed.
  *
  * Layout rule everywhere below: x fastest, then y, z, then the extra dims in
- * declared order (`@kvader/core` model/group).
+ * declared order (`@kvaderjs/core` model/group).
  */
 export type FixtureName =
 	| "ct"

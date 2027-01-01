@@ -12,7 +12,7 @@ const BUNDLE = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
 	"../../../../packages/notebook-py/src/kvader/static/widget.js",
 );
-test.skip(!existsSync(BUNDLE), "needs pnpm --filter @kvader/ui build:widget");
+test.skip(!existsSync(BUNDLE), "needs pnpm --filter @kvaderjs/ui build:widget");
 
 /** Mount the widget with a stand-in for the notebook's model object. */
 async function mount(

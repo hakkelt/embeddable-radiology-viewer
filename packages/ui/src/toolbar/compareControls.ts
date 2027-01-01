@@ -3,7 +3,7 @@ import {
 	type Links,
 	linkableAxes,
 	type VolumeMeta,
-} from "@kvader/core";
+} from "@kvaderjs/core";
 
 export interface AxisLinkRow {
 	name: string;

@@ -1,5 +1,5 @@
 {
-	"name": "@kvader/core",
+	"name": "@kvaderjs/core",
 	"version": "0.1.0",
 	"description": "Headless core for the volumetric viewer: cornerstone, state, timing, no chrome.",
 	"type": "module",

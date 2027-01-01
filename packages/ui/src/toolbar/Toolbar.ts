@@ -19,7 +19,7 @@ import {
 	type SlicePosition,
 	type VOIRange,
 	type VolumeMeta,
-} from "@kvader/core";
+} from "@kvaderjs/core";
 import { html, LitElement, nothing, type PropertyValues, svg } from "lit";
 import { property, state } from "lit/decorators.js";
 import { type AxisSelectorSpec, planDimensions } from "./axisControls.js";

@@ -30,7 +30,7 @@ jobs:
           python-version: "3.13"
       - run: node scripts/check-versions.mjs "$GITHUB_REF_NAME"
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build && pnpm --filter @kvader/ui build:widget
+      - run: pnpm build && pnpm --filter @kvaderjs/ui build:widget
       - run: |
           for name in core ui react vue; do
             (cd "packages/$name" && pnpm pack --pack-destination "$GITHUB_WORKSPACE/npm")
@@ -62,9 +62,9 @@ jobs:
       - run: |
           for name in core ui react vue; do
             version="${GITHUB_REF_NAME#v}"
-            if npm view "@kvader/$name@$version" version 2>/dev/null | grep -q .; then continue; fi
-            if npm stage list "@kvader/$name" 2>/dev/null | grep -qF "$version"; then continue; fi
-            npm stage publish "./npm/kvader-$name-$version.tgz" --access public --provenance
+            if npm view "@kvaderjs/$name@$version" version 2>/dev/null | grep -q .; then continue; fi
+            if npm stage list "@kvaderjs/$name" 2>/dev/null | grep -qF "$version"; then continue; fi
+            npm stage publish "./npm/kvaderjs-$name-$version.tgz" --access public --provenance
           done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
