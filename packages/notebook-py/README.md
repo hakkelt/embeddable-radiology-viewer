@@ -27,6 +27,9 @@ are taken in the axis order given — nothing is transposed, reduced, or
 combined. Coil combination, repetition averaging and projection along an axis
 are the caller's job in NumPy.
 
+`compare=` takes a volume with the same axes, which may differ in length: the shorter
+one stays on its last position. Or it takes a single volume, to hold against a series.
+
 `direction` is the 3×3 direction cosine matrix, flattened row by row, in LPS
 coordinates (SimpleITK's `GetDirection()`). With it, slices are placed as they
 lie in the patient and labelled L/R, A/P and S/I; without it there are no labels.

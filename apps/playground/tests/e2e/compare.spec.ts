@@ -147,6 +147,28 @@ test("the divider clamps and is keyboard-operable", async ({ page }) => {
 	await expect.poll(() => viewer.dividerPercent("axial")).toBe(94);
 });
 
+test("both sides start in the same place, and a new representation keeps it", async ({
+	page,
+}) => {
+	const viewer = await openCompare(page, {
+		volume: "cplx",
+		compare: "cplx",
+	});
+	const cameras = async () => [
+		await viewer.camera("axial"),
+		await viewer.camera("axial", "b"),
+	];
+	const [a, b] = await cameras();
+	expect(b).toEqual(a);
+
+	await panPrimary(page, viewer, 30);
+	const moved = await cameras();
+	expect(moved[0]).not.toEqual(a);
+	await viewer.toolbar.representationSelect.selectOption("phase");
+	await expect.poll(() => viewer.representation()).toBe("phase");
+	await expect.poll(cameras).toEqual(moved);
+});
+
 test("camera: locked mirrors at zero offset, unlocked decouples, re-locking keeps the diff", async ({
 	page,
 }) => {
@@ -344,6 +366,69 @@ test("dual time sliders move together under offset and apart under free", async 
 	await expect
 		.poll(async () => (await viewer.comparisonSelection()).time)
 		.toBe(primary + 5);
+});
+
+test("a constant difference is shown and typed as a difference", async ({
+	page,
+}) => {
+	const viewer = await openCompare(page);
+	const frame = viewer.toolbar.role("frame");
+	const difference = viewer.toolbar.role("comparison-offset");
+	const times = async () => [
+		(await viewer.selection()).time,
+		(await viewer.comparisonSelection()).time,
+	];
+	await frame.fill("4");
+	await expect.poll(times).toEqual([4, 4]);
+
+	await viewer.toolbar.open("compare");
+	await expect(difference).toHaveValue("0");
+	await difference.fill("-3");
+	await difference.press("Enter");
+	await expect.poll(times).toEqual([4, 1]);
+
+	// B stops at its first frame, and the difference is kept for later.
+	await frame.fill("2");
+	await expect.poll(times).toEqual([2, 0]);
+	await expect(difference).toHaveValue("-3");
+	await frame.fill("5");
+	await expect.poll(times).toEqual([5, 2]);
+});
+
+test("a restored difference between the sides is kept while stepping", async ({
+	page,
+}) => {
+	const viewer = await openCompare(page);
+	await page.evaluate(async () => {
+		const v = (window as any).__kvader.viewers[0];
+		await v.applyState({
+			...v.getState(),
+			selection: { time: 1 },
+			comparisonSelection: { time: 3 },
+		});
+	});
+	await viewer.toolbar.role("frame").fill("2");
+	await expect
+		.poll(async () => (await viewer.comparisonSelection()).time)
+		.toBe(4);
+});
+
+test("two series of different length can be compared", async ({ page }) => {
+	const viewer = await openCompare(page, {
+		volume: "dyn-long",
+		compare: "dyn",
+		layout: "single",
+	});
+	const frame = viewer.toolbar.role("frame");
+	const b = async () => (await viewer.comparisonSelection()).time;
+	await frame.fill("5");
+	await expect.poll(b).toBe(5);
+	// The shorter one stays on its last frame.
+	await frame.fill("40");
+	await expect.poll(b).toBe(7);
+	expect((await viewer.selection()).time).toBe(40);
+	await frame.fill("6");
+	await expect.poll(b).toBe(6);
 });
 
 test("comparison off leaves the primary viewer as it was", async ({ page }) => {

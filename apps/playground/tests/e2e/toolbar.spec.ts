@@ -186,6 +186,45 @@ test("manipulation and measure are one exclusive radio set", async ({
 	);
 });
 
+test("a tool chosen after a layout change takes over from windowing", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "single",
+	});
+	await viewer.toolbar.selectTool("zoom"); // kept by the new layout
+	await viewer.toolbar.layoutSelect.selectOption("mpr");
+	await expect.poll(() => viewer.cellCount()).toBe(3);
+	const drag = async () => {
+		const box = (await viewer.canvas("axial").boundingBox())!;
+		const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x + 30, y + 50, { steps: 8 });
+		await page.mouse.up();
+	};
+	const view = async () => {
+		const { focalPoint, parallelScale } = (await viewer.camera("axial")) as any;
+		return { focalPoint, parallelScale };
+	};
+	const voi = await viewer.voi();
+
+	const start = await view();
+	await drag();
+	await expect
+		.poll(async () => (await view()).parallelScale)
+		.not.toBe(start.parallelScale);
+	await viewer.toolbar.selectTool("pan");
+	const zoomed = await view();
+	await drag();
+	await expect
+		.poll(async () => (await view()).focalPoint)
+		.not.toEqual(zoomed.focalPoint);
+	expect((await view()).parallelScale).toBe(zoomed.parallelScale);
+	expect(await viewer.voi()).toEqual(voi);
+});
+
 test("every measure tool draws an annotation", async ({ page }) => {
 	const viewer = await ViewerHandle.open(page, {
 		volume: "ct-aniso",

@@ -5,6 +5,7 @@ import {
 	type Types,
 	utilities,
 } from "@cornerstonejs/core";
+import type { Edge } from "../block/orientation.js";
 import { camerasClose, voiClose } from "../link/linkMath.js";
 import type {
 	CameraState,
@@ -282,6 +283,33 @@ export class Renderer {
 		const viewport = this.viewport(id);
 		viewport?.resetCamera?.();
 		viewport?.render();
+	}
+
+	/**
+	 * How far the volume lies inside each edge of its viewport, in CSS pixels.
+	 * Negative where it reaches past the edge.
+	 */
+	imageInsets(id: string): Record<Edge, number> | undefined {
+		const viewport = this.viewport(id);
+		const image = this.actor(id)?.getMapper()?.getInputData();
+		if (!viewport || !image) return undefined;
+		const [i, j, k] = image.getDimensions();
+		const { clientWidth: width, clientHeight: height } = viewport.getCanvas();
+		const insets = { top: height, right: width, bottom: height, left: width };
+		for (let corner = 0; corner < 8; corner++) {
+			const [x, y] = viewport.worldToCanvas(
+				image.indexToWorld([
+					corner & 1 ? i - 0.5 : -0.5,
+					corner & 2 ? j - 0.5 : -0.5,
+					corner & 4 ? k - 0.5 : -0.5,
+				]) as Types.Point3,
+			);
+			insets.left = Math.min(insets.left, x);
+			insets.right = Math.min(insets.right, width - x);
+			insets.top = Math.min(insets.top, y);
+			insets.bottom = Math.min(insets.bottom, height - y);
+		}
+		return Object.values(insets).every(Number.isFinite) ? insets : undefined;
 	}
 
 	sliceCount(id: string): number {

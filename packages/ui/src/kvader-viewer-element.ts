@@ -204,9 +204,13 @@ export class KvaderViewerElement extends HTMLElement {
         position: absolute; inset: 0; display: grid; background: #000;
         grid: "bar bar" auto "side stage" minmax(0, 1fr) "strip strip" auto / auto minmax(0, 1fr);
       }
-      /* Keeps the orientation labels clear of a floating bar. */
-      .stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; }
-      .stage:has(~ volume-toolbar[position='floating']) { --kvader-label-bottom: 70px; }
+      /* Keeps the orientation labels clear of the slice number and a floating bar. */
+      .stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; --kvader-label-bottom: 34px; }
+      .stage:has(~ volume-toolbar[position='floating']) { --kvader-label-bottom: 94px; }
+      @media (pointer: coarse) {
+        .stage { --kvader-label-bottom: 46px; }
+        .stage:has(~ volume-toolbar[position='floating']) { --kvader-label-bottom: 116px; }
+      }
       .stage.no-text [data-edge] { display: none; }
     `;
 		root.appendChild(style);
@@ -981,9 +985,7 @@ export class KvaderViewerElement extends HTMLElement {
 			await this.syncComparisonRepresentation(this.controller.representation);
 			if (gen !== this.comparisonGen) return;
 
-			this.toolbar.comparisonSelection = comparison.isDynamic
-				? { ...comparison.selection }
-				: {};
+			this.showComparisonSelection();
 			this.toolbar.comparisonMeta = comparison.meta;
 			this.toolbar.links = { ...this.links };
 			this.toolbar.compareActive = true;
@@ -1111,9 +1113,16 @@ export class KvaderViewerElement extends HTMLElement {
 			this.comparisonController.setSelection(next);
 			this.block.render();
 		}
-		this.toolbar.comparisonSelection = {
-			...this.comparisonController.selection,
-		};
+		this.showComparisonSelection();
+	}
+
+	/** Tell the toolbar where the second volume stands, and what is held constant. */
+	private showComparisonSelection(): void {
+		const comparison = this.comparisonController;
+		this.toolbar.comparisonSelection = comparison?.isDynamic
+			? { ...comparison.selection }
+			: {};
+		this.toolbar.axisOffsets = { ...this.axisOffsets };
 	}
 
 	private async applyRepresentation(repr: Representation): Promise<void> {
@@ -1123,7 +1132,7 @@ export class KvaderViewerElement extends HTMLElement {
 		await controller.setRepresentation(repr);
 		// A slow build must not land on top of a representation chosen after it.
 		if (gen !== this.representationGen) return;
-		await this.block.setVolume(controller.shown);
+		await this.block.replaceVolume("primary", controller.shown);
 		if (gen !== this.representationGen) return;
 		this.toolbar.representation = repr;
 		// Representation is always synced while a comparison is active — it is
@@ -1145,7 +1154,7 @@ export class KvaderViewerElement extends HTMLElement {
 			comparison !== this.comparisonController
 		)
 			return;
-		await this.block.setVolume(comparison.shown, "comparison");
+		await this.block.replaceVolume("comparison", comparison.shown);
 	}
 
 	// ─── Motion ────────────────────────────────────────────────────
@@ -1265,13 +1274,13 @@ export class KvaderViewerElement extends HTMLElement {
 		if (!comp?.isDynamic || !this.controller) return;
 		const next: Selection = { ...comp.selection, [detail.name]: detail.value };
 		comp.setSelection(next);
-		this.toolbar.comparisonSelection = next;
 		// Keep a manual nudge sticky: if the axis is held at a fixed offset,
 		// re-capture that offset from the value the user just set.
 		if (this.links?.axes[detail.name] === "offset") {
 			const prim = this.controller.selection[detail.name] ?? 0;
 			this.axisOffsets[detail.name] = detail.value - prim;
 		}
+		this.showComparisonSelection();
 		this.block.render();
 		this.emitState();
 	}
@@ -1543,7 +1552,11 @@ export class KvaderViewerElement extends HTMLElement {
 				...state.comparisonSelection,
 			};
 			this.comparisonController.setSelection(selection);
-			this.toolbar.comparisonSelection = selection;
+			// The differences are not part of the state; they follow from it.
+			for (const [axis, index] of Object.entries(selection))
+				this.axisOffsets[axis] =
+					index - (this.controller?.selection[axis] ?? 0);
+			this.showComparisonSelection();
 			this.block.render();
 		}
 	}

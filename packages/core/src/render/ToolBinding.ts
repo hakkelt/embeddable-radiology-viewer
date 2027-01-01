@@ -41,6 +41,20 @@ const MOUSE_BUTTON_MAP: Record<MouseInput, number> = {
 	wheel: MouseBindings.Wheel,
 };
 
+/** What a tool group knows about one of its tools; cornerstone leaves it untyped. */
+interface HeldTool {
+	bindings?: { mouseButton?: number; modifierKey?: number }[];
+}
+
+function isPlainPrimary(
+	binding: NonNullable<HeldTool["bindings"]>[number],
+): boolean {
+	return (
+		binding.mouseButton === MouseBindings.Primary &&
+		binding.modifierKey === undefined
+	);
+}
+
 /**
  * Fills in whatever the host's partial `bindings` list omits, from
  * `DEFAULT_MOUSE_BINDINGS`, so a host that only rebinds e.g. WindowLevel
@@ -221,25 +235,22 @@ export class ToolBinding {
 	 * have no meaning in a volume-rendered viewport.
 	 */
 	setPrimaryTool(id: PrimaryToolId): void {
-		const previous = PRIMARY_TOOL_NAMES[this.primaryTool];
-		const next = PRIMARY_TOOL_NAMES[id];
+		const chosen = PRIMARY_TOOL_NAMES[id];
 		this.primaryTool = id;
 
 		for (const tgId of this.toolGroupIds) {
 			const toolGroup = ToolGroupManager.getToolGroup(tgId);
 			if (!toolGroup) continue;
-			const is3D = this.is3dGroup.get(tgId) === true;
+			const turns =
+				this.is3dGroup.get(tgId) === true && id !== "pan" && id !== "zoom";
+			const next = turns ? TrackballRotateTool.toolName : chosen;
 
-			if (is3D) {
-				const supported = id === "pan" || id === "zoom";
-				toolGroup.setToolActive(
-					supported ? next : TrackballRotateTool.toolName,
-					{ bindings: [{ mouseButton: MouseBindings.Primary }] },
-				);
-				continue;
-			}
-
-			if (previous !== next) toolGroup.setToolPassive(previous);
+			// Ask the group what holds the button: one that was just rebuilt has its
+			// default tool there, whatever was chosen before.
+			const held = toolGroup.toolOptions as Record<string, HeldTool>;
+			for (const [name, { bindings }] of Object.entries(held))
+				if (name !== next && bindings?.some(isPlainPrimary))
+					toolGroup.setToolPassive(name);
 			toolGroup.setToolActive(next, {
 				bindings: [{ mouseButton: MouseBindings.Primary }],
 			});
@@ -250,7 +261,7 @@ export class ToolBinding {
 		// retires it.
 		this.activeAnnotations.clear();
 		if (isMeasureTool(id))
-			this.activeAnnotations.add(next as AnnotationToolName);
+			this.activeAnnotations.add(chosen as AnnotationToolName);
 	}
 
 	getPrimaryTool(): PrimaryToolId {

@@ -23,13 +23,20 @@ export const MAX_CELLS = 4;
 /** Size of the orientation labels, in CSS pixels. */
 export const LABEL_PX = 13;
 
+/** Beside the image (`--gap` from the edge of the cell), but never out of view. */
 const LABEL_PLACEMENT: Record<Edge, string> = {
-	top: "top:var(--kvader-label-top,6px);left:50%;transform:translateX(-50%)",
-	right: "right:6px;top:50%;transform:translateY(-50%)",
+	top: "top:max(var(--kvader-label-top,6px),var(--gap,0px));left:50%;transform:translateX(-50%)",
+	right: "right:max(6px,var(--gap,0px));top:50%;transform:translateY(-50%)",
 	bottom:
-		"bottom:var(--kvader-label-bottom,6px);left:50%;transform:translateX(-50%)",
-	left: "left:6px;top:50%;transform:translateY(-50%)",
+		"bottom:max(var(--kvader-label-bottom,6px),var(--gap,0px));left:50%;transform:translateX(-50%)",
+	left: "left:max(6px,var(--gap,0px));top:50%;transform:translateY(-50%)",
 };
+
+/** The room a label takes between the image and the edge of the cell, with some air. */
+function labelExtent(edge: Edge, text: string): number {
+	const upright = edge === "top" || edge === "bottom";
+	return upright ? LABEL_PX + 7 : LABEL_PX * 0.8 * text.length + 6;
+}
 
 /** `[min, max]` of the node x positions — the domain the graph normalises over. */
 function nodeXRange(nodes: OpacityNode[]): [number, number] {
@@ -107,16 +114,24 @@ function rotateAboutAxis(v: Point3, axis: Point3, rad: number): Point3 {
 
 let blockSeq = 0;
 
-function setEdgeLabel(host: HTMLElement, edge: Edge, text: string): void {
+function setEdgeLabel(
+	host: HTMLElement,
+	edge: Edge,
+	text: string,
+	inset = 0,
+): void {
 	let el = host.querySelector<HTMLElement>(`[data-edge="${edge}"]`);
 	if (!el && text) {
 		el = document.createElement("span");
 		el.dataset.edge = edge;
-		el.style.cssText = `position:absolute;z-index:4;pointer-events:none;color:#fff;font:600 ${LABEL_PX}px system-ui,sans-serif;text-shadow:0 0 3px #000,0 0 3px #000;${LABEL_PLACEMENT[edge]}`;
+		el.style.cssText = `position:absolute;z-index:4;pointer-events:none;color:#fff;font:600 ${LABEL_PX}px/${LABEL_PX + 3}px system-ui,sans-serif;text-shadow:0 0 3px #000,0 0 3px #000;${LABEL_PLACEMENT[edge]}`;
 		host.appendChild(el);
 	}
 	// The camera moves on every frame of a drag; the text rarely changes.
 	if (el && el.textContent !== text) el.textContent = text;
+	const gap = `${Math.max(0, Math.round(inset - labelExtent(edge, text)))}px`;
+	if (el && el.style.getPropertyValue("--gap") !== gap)
+		el.style.setProperty("--gap", gap);
 }
 
 /**
@@ -262,7 +277,10 @@ export class Block {
 		this.container.appendChild(grid);
 		this.renderer.setViewports(viewports);
 
-		this.resizeObserver = new ResizeObserver(() => this.renderer?.resize());
+		this.resizeObserver = new ResizeObserver(() => {
+			this.renderer?.resize();
+			this.updateOrientationLabels();
+		});
 		this.resizeObserver.observe(this.container);
 
 		this.setupVoiSync();
@@ -358,8 +376,17 @@ export class Block {
 			const host = cell.element.parentElement;
 			if (!host) continue;
 			const texts = this.edgeTexts(cell);
+			const insets = this.renderer?.imageInsets(cell.primaryViewportId);
+			const right = this.comparisonEnabled
+				? this.renderer?.imageInsets(cell.comparisonViewportId)
+				: insets;
 			for (const edge of Object.keys(LABEL_PLACEMENT) as Edge[])
-				setEdgeLabel(host, edge, texts[edge] ?? "");
+				setEdgeLabel(
+					host,
+					edge,
+					texts[edge] ?? "",
+					(edge === "right" ? right : insets)?.[edge],
+				);
 		}
 	}
 
@@ -400,8 +427,8 @@ export class Block {
 	}
 
 	/**
-	 * Swap one side to another copy of the volume it shows, for example at a
-	 * higher resolution, leaving the cameras where the user put them.
+	 * Swap one side to another copy of the volume it shows, at a higher
+	 * resolution or in another representation, leaving the cameras where the user put them.
 	 */
 	async replaceVolume(side: Side, shown: ShownVolume): Promise<void> {
 		const cameras = this.viewportIds(side).map(

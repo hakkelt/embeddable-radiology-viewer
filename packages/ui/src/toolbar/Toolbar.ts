@@ -285,6 +285,8 @@ export class VolumeToolbar extends LitElement {
 	} = {};
 	/** Comparison-side selection, for the second slider of an axis under a split. */
 	@property({ attribute: false }) comparisonSelection: Selection = {};
+	/** How far the second volume is ahead on each axis held at a constant difference. */
+	@property({ attribute: false }) axisOffsets: Selection = {};
 
 	// ─── Host-facing configuration (`configureToolbar`) ─────────
 	@property({ reflect: true }) position: ToolbarPosition = "top";
@@ -1308,7 +1310,7 @@ export class VolumeToolbar extends LitElement {
     `;
 	}
 
-	/** Counts from 1. A number out of range is marked, and gone when the field loses the focus. */
+	/** A position, counted from 1. */
 	private renderNumber(field: {
 		label: string;
 		role: string;
@@ -1317,7 +1319,29 @@ export class VolumeToolbar extends LitElement {
 		count: number;
 		pick: (index: number) => void;
 	}) {
-		const { index, count } = field;
+		const { index, count, pick, ...rest } = field;
+		return this.renderInteger({
+			...rest,
+			value: index + 1,
+			min: 1,
+			max: count,
+			of: count,
+			pick: (position) => pick(position - 1),
+		});
+	}
+
+	/** A number out of range is marked, and gone when the field loses the focus. */
+	private renderInteger(field: {
+		label: string;
+		role: string;
+		axis?: string;
+		value: number;
+		min: number;
+		max: number;
+		of?: number;
+		pick: (value: number) => void;
+	}) {
+		const { value, min, max, of } = field;
 		return html`
       <span class="number">
         <input
@@ -1325,13 +1349,13 @@ export class VolumeToolbar extends LitElement {
           data-role=${field.role}
           data-axis=${field.axis ?? nothing}
           aria-label=${field.label}
-          min="1"
-          max=${count}
-          .value=${String(index + 1)}
+          min=${min}
+          max=${max}
+          .value=${String(value)}
           @change=${(e: Event) => {
 						const input = e.target as HTMLInputElement;
-						const next = input.valueAsNumber - 1;
-						const valid = Number.isInteger(next) && next >= 0 && next < count;
+						const next = input.valueAsNumber;
+						const valid = Number.isInteger(next) && next >= min && next <= max;
 						input.ariaInvalid = valid ? null : "true";
 						if (valid) field.pick(next);
 					}}
@@ -1339,10 +1363,10 @@ export class VolumeToolbar extends LitElement {
 						const input = e.target as HTMLInputElement;
 						if (!input.ariaInvalid) return;
 						input.ariaInvalid = null;
-						input.value = String(index + 1);
+						input.value = String(value);
 					}}
         />
-        <span class="of">/ ${count}</span>
+        ${of === undefined ? nothing : html`<span class="of">/ ${of}</span>`}
       </span>
     `;
 	}
@@ -1366,8 +1390,7 @@ export class VolumeToolbar extends LitElement {
 	private renderAxisLink(link: AxisLinkRow) {
 		const { name, policy, linkable } = link;
 		const axis = this.comparisonAxis(link);
-		const difference =
-			(this.comparisonSelection[name] ?? 0) - (this.selection[name] ?? 0);
+		const difference = this.axisOffsets[name] ?? 0;
 		const hint = linkable
 			? `B follows A in ${name}: ${POLICY_HINTS[policy]}`
 			: `${name} is on one side only`;
@@ -1391,7 +1414,12 @@ export class VolumeToolbar extends LitElement {
           <span>${name}: ${linkable ? POLICY_HINTS[policy] : "one side only"}</span>
         </button>
         ${
-					axis
+					axis && policy === "offset"
+						? this.renderDifference(axis, difference)
+						: nothing
+				}
+        ${
+					axis && policy === "free"
 						? this.renderAxisField({
 								axis,
 								label: `Comparison ${name} index`,
@@ -1410,6 +1438,27 @@ export class VolumeToolbar extends LitElement {
           @click=${() => this.emit<ClearDiffDetail>("kvader-clear-diff", { axis: name })}
         >Align</button>
       </div>
+    `;
+	}
+
+	/** The constant difference itself. B can only go where it has a position. */
+	private renderDifference(axis: AxisSelectorSpec, difference: number) {
+		const { name, size } = axis;
+		const at = this.selection[name] ?? 0;
+		const label = `${name} difference, B minus A`;
+		return html`
+      <label class="field axis" title=${label}>
+        <span>B − A</span>
+        ${this.renderInteger({
+					label,
+					role: "comparison-offset",
+					axis: name,
+					value: difference,
+					min: -at,
+					max: size - 1 - at,
+					pick: (by) => this.emitComparison(name, at + by),
+				})}
+      </label>
     `;
 	}
 
