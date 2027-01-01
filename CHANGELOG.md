@@ -23,6 +23,6 @@ First release: `kvader` on PyPI, and `@kvaderjs/core`, `@kvaderjs/ui`, `@kvaderj
 
 **Known limits**
 
-- VS Code notebooks have not been tested.
+- VS Code does not save viewers in the notebook: run the cells again after reopening it.
 - The React and Vue wrappers cannot be imported during server-side rendering.
 - The Julia package is in the repository but not in the General registry.

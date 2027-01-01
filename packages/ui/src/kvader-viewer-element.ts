@@ -20,6 +20,7 @@ import {
 	type MouseToolBinding,
 	orbitTrack,
 	type PrimaryToolId,
+	primaryToolFor,
 	Renderer,
 	type Representation,
 	recordApng,
@@ -320,6 +321,14 @@ export class KvaderViewerElement extends HTMLElement {
 			},
 			true,
 		);
+		// On a page that scrolls, the browser would take a middle-button drag.
+		this.stage.addEventListener(
+			"mousedown",
+			(e) => {
+				if (e.button === 1) e.preventDefault();
+			},
+			true,
+		);
 		// cornerstone marks every key pressed on an image as handled: be first.
 		this.stage.addEventListener("keydown", this.onKeydown, true);
 		this.block.onSliceChange = () => this.refreshSlices();
@@ -330,6 +339,7 @@ export class KvaderViewerElement extends HTMLElement {
 			this.emitState();
 		};
 		this.toolbar.mouseBindings = this.mouseBindings;
+		this.chooseLeftTool(this.mouseBindings);
 
 		// No `onFrame` handler: the driver already calls `track.seek` on every
 		// frame, and the axis track's `apply` (the only track playback ever
@@ -625,6 +635,12 @@ export class KvaderViewerElement extends HTMLElement {
 		this.toolbar.primaryTool = id;
 	}
 
+	/** Start with the tool that the bindings put on the left button. */
+	private chooseLeftTool(bindings: readonly MouseToolBinding[]): void {
+		const left = bindings.find((b) => b.mouseButton === "left");
+		if (left) this.setPrimaryTool(primaryToolFor(left.toolName));
+	}
+
 	getPrimaryTool(): PrimaryToolId {
 		return this.toolBinding.getPrimaryTool();
 	}
@@ -646,8 +662,7 @@ export class KvaderViewerElement extends HTMLElement {
 
 	setVolume3dPreset(name: string): void {
 		this.block.setVolume3dPreset(name);
-		this.toolbar.preset3d = name;
-		this.syncOpacityCurve();
+		this.refreshToolbar3d();
 		this.emitState();
 	}
 
@@ -760,6 +775,11 @@ export class KvaderViewerElement extends HTMLElement {
 
 	setToolConfig(config: ToolConfig | "default"): void {
 		this.toolConfig = config;
+		if (config !== "default") {
+			// A measurement the host names takes the left button, whatever was there.
+			if (config.activeAnnotations?.length) this.setPrimaryTool("wwwc");
+			else this.chooseLeftTool(config.bindings ?? []);
+		}
 		if (this.block.getCells().length > 0)
 			this.toolBinding.setupToolGroups(
 				this.block.getCells(),
@@ -1274,11 +1294,19 @@ export class KvaderViewerElement extends HTMLElement {
 		if (!comp?.isDynamic || !this.controller) return;
 		const next: Selection = { ...comp.selection, [detail.name]: detail.value };
 		comp.setSelection(next);
-		// Keep a manual nudge sticky: if the axis is held at a fixed offset,
-		// re-capture that offset from the value the user just set.
-		if (this.links?.axes[detail.name] === "offset") {
-			const prim = this.controller.selection[detail.name] ?? 0;
-			this.axisOffsets[detail.name] = detail.value - prim;
+		const { name } = detail;
+		const size = this.controller.meta.extra.find((d) => d.name === name)?.size;
+		if (detail.together && size) {
+			// A waits at its first or last position where B goes further.
+			const index = detail.value - (this.axisOffsets[name] ?? 0);
+			this.controller.setSelection({
+				...this.controller.selection,
+				[name]: Math.max(0, Math.min(size - 1, index)),
+			});
+			this.toolbar.selection = { ...this.controller.selection };
+		} else if (this.links?.axes[name] === "offset") {
+			this.axisOffsets[name] =
+				detail.value - (this.controller.selection[name] ?? 0);
 		}
 		this.showComparisonSelection();
 		this.block.render();

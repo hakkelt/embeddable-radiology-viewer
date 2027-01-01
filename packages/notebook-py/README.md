@@ -37,6 +37,23 @@ lie in the patient and labelled L/R, A/P and S/I; without it there are no labels
 NaN and infinite voxels are left out of the display range. NaN is drawn
 like the lowest value, so as black, and a probe reads it as NaN.
 
+## VS Code
+
+VS Code downloads the code that runs notebook widgets from a public site, and asks first.
+The prompt may come late, or only at the next start. Until you allow it, a cell shows
+"Click to show javascript error" instead of the viewer. To allow it without the
+prompt, add this to the settings, then reload the window:
+
+```json
+"jupyter.widgetScriptSources": ["jsdelivr.com", "unpkg.com"]
+```
+
+[More about widgets in VS Code](https://github.com/microsoft/vscode-jupyter/wiki/IPyWidget-Support-in-VS-Code-Python).
+
+VS Code does not save widgets in the notebook, so a reopened notebook names each viewer
+in one line of text. Run the cell again to see it. If a cell stays empty although others
+work, run it again too.
+
 ## Look
 
 `toolbar=` sets the colours, icons and placement of the controls:

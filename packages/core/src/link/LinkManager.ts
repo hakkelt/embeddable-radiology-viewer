@@ -3,10 +3,11 @@ import type { Renderer } from "../render/Renderer.js";
 import {
 	applyCameraDiff,
 	applyVoiDiff,
+	type CameraDiff,
 	cameraDiff,
-	identityCameraDiff,
-	resolveCamera,
-	resolveVoi,
+	invertCameraDiff,
+	invertVoiDiff,
+	noCameraDiff,
 	voiDiff,
 } from "./linkMath.js";
 
@@ -25,16 +26,19 @@ export interface LinkPair {
  * appears in the interface {@link LinkChannel} exposes, which is what lets the
  * manager hold camera and VOI in the same shape.
  */
-interface ChannelOps<T> {
-	identity: () => T;
+interface ChannelOps<T, D> {
+	/** No difference. */
+	none: () => D;
 	/** The property's current value on a viewport, or undefined if unreadable. */
 	read: (viewportId: string) => T | undefined;
 	/** Write it back, guarded against no-op churn and re-entrant events. */
 	write: (viewportId: string, value: T) => void;
 	/** comparison-minus-primary. */
-	diff: (comparison: T, primary: T) => T;
-	applyDiff: (primary: T, diff: T) => T;
-	resolve: (policy: LinkPolicy, primary: T, diff: T) => T | undefined;
+	diff: (comparison: T, primary: T) => D;
+	/** The comparison-side value, from the primary one. */
+	applyDiff: (primary: T, diff: D) => T;
+	/** The same difference the other way round. */
+	invert: (diff: D) => D;
 	/** Reject a value too incomplete to link from (a camera with no position). */
 	usable: (value: T) => boolean;
 }
@@ -59,14 +63,14 @@ interface Channel {
 	clear(): void;
 }
 
-class LinkChannel<T> implements Channel {
+class LinkChannel<T, D> implements Channel {
 	policy: LinkPolicy = "linked";
-	private readonly diffs = new Map<string, T>();
+	private readonly diffs = new Map<string, D>();
 
-	constructor(private readonly ops: ChannelOps<T>) {}
+	constructor(private readonly ops: ChannelOps<T, D>) {}
 
 	reset(primaryId: string): void {
-		this.diffs.set(primaryId, this.ops.identity());
+		this.diffs.set(primaryId, this.ops.none());
 	}
 
 	/** Seed the stored diff only if this pair has none yet (setPairs re-runs). */
@@ -83,10 +87,11 @@ class LinkChannel<T> implements Channel {
 	push(primaryId: string, comparisonId: string): void {
 		const prim = this.ops.read(primaryId);
 		if (!prim) return;
-		const diff = this.diffs.get(primaryId) ?? this.ops.identity();
 		this.ops.write(
 			comparisonId,
-			this.policy === "free" ? prim : this.ops.applyDiff(prim, diff),
+			this.policy === "free"
+				? prim
+				: this.ops.applyDiff(prim, this.stored(primaryId)),
 		);
 	}
 
@@ -104,20 +109,24 @@ class LinkChannel<T> implements Channel {
 		if (!source || !other) return;
 		if (!this.ops.usable(source) || !this.ops.usable(other)) return;
 
+		const targetId = sourceIsPrimary ? comparisonId : primaryId;
 		if (this.policy === "linked") {
-			this.ops.write(sourceIsPrimary ? comparisonId : primaryId, source);
-		} else if (sourceIsPrimary) {
-			this.applyOffset(primaryId, comparisonId, source);
-		} else {
-			// the user moved the comparison side — update the stored offset, leave primary alone
-			this.diffs.set(primaryId, this.ops.diff(source, other));
+			this.ops.write(targetId, source);
+			return;
 		}
+		// Either side may be the one that moves; the difference stays.
+		const diff = this.stored(primaryId);
+		this.ops.write(
+			targetId,
+			this.ops.applyDiff(
+				source,
+				sourceIsPrimary ? diff : this.ops.invert(diff),
+			),
+		);
 	}
 
-	private applyOffset(primaryId: string, comparisonId: string, prim: T): void {
-		const diff = this.diffs.get(primaryId) ?? this.ops.identity();
-		const target = this.ops.resolve("offset", prim, diff);
-		if (target) this.ops.write(comparisonId, target);
+	private stored(primaryId: string): D {
+		return this.diffs.get(primaryId) ?? this.ops.none();
 	}
 
 	clear(): void {
@@ -143,30 +152,30 @@ export class LinkManager {
 	// Operational cache of the policy the owner set via `setPolicy` — needed to
 	// process events. The canonical link state lives on the element that owns
 	// this manager (it must survive `new LinkManager` across a compare toggle).
-	private readonly camera: LinkChannel<CameraState>;
-	private readonly voi: LinkChannel<VOIRange>;
+	private readonly camera: LinkChannel<CameraState, CameraDiff>;
+	private readonly voi: LinkChannel<VOIRange, VOIRange>;
 	private suppress = false;
 	private unsubscribe: (() => void)[] = [];
 
 	constructor(renderer: Renderer) {
 		this.renderer = renderer;
-		this.camera = new LinkChannel<CameraState>({
-			identity: identityCameraDiff,
+		this.camera = new LinkChannel<CameraState, CameraDiff>({
+			none: noCameraDiff,
 			read: (id) => renderer.getCamera(id),
 			write: (id, value) =>
 				this.quietly(() => renderer.updateCamera(id, value)),
 			diff: cameraDiff,
 			applyDiff: applyCameraDiff,
-			resolve: resolveCamera,
+			invert: invertCameraDiff,
 			usable: (c) => !!c.position,
 		});
-		this.voi = new LinkChannel<VOIRange>({
-			identity: () => ({ ...ZERO_VOI }),
+		this.voi = new LinkChannel<VOIRange, VOIRange>({
+			none: () => ({ ...ZERO_VOI }),
 			read: (id) => renderer.getVoi(id),
 			write: (id, value) => this.quietly(() => renderer.updateVoi(id, value)),
 			diff: voiDiff,
 			applyDiff: applyVoiDiff,
-			resolve: resolveVoi,
+			invert: invertVoiDiff,
 			usable: () => true,
 		});
 	}

@@ -54,9 +54,8 @@ const ORIENTATION: Record<ViewportType, Enums.OrientationAxis> = {
 interface ScalarOpacityFunction {
 	getSize(): number;
 	getNodeValue(i: number, out: number[]): number;
-	setNodeValue(i: number, value: number[]): void;
 	removeAllPoints(): void;
-	addPoint(x: number, y: number): void;
+	addPointLong(x: number, y: number, midpoint: number, sharpness: number): void;
 }
 
 /** The volume viewport methods used here, some of which cornerstone's types omit. */
@@ -363,20 +362,11 @@ export class Renderer {
 		});
 	}
 
-	/** Overwrite nodes in place; the count must match {@link opacityNodes}. */
-	updateOpacityNodes(id: string, nodes: OpacityNode[]): void {
-		const fn = this.opacityFunction(id);
-		if (!fn) return;
-		nodes.forEach((node, i) => {
-			fn.setNodeValue(i, node);
-		});
-	}
-
-	/** Replace the whole opacity function with `[value, opacity]` points. */
-	setOpacityPoints(id: string, points: [number, number][]): void {
+	/** Replace the whole opacity function. */
+	setOpacityNodes(id: string, nodes: OpacityNode[]): void {
 		const fn = this.opacityFunction(id);
 		if (!fn) return;
 		fn.removeAllPoints();
-		for (const [value, opacity] of points) fn.addPoint(value, opacity);
+		for (const node of nodes) fn.addPointLong(...node);
 	}
 }

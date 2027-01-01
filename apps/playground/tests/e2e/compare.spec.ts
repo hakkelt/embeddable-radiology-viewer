@@ -257,7 +257,7 @@ test("voi: locked follows, unlocked does not", async ({ page }) => {
 
 test("a stored camera difference can be cleared", async ({ page }) => {
 	const viewer = await openCompare(page);
-	await setLockPolicy(viewer, "camera", true);
+	await setLockPolicy(viewer, "camera", false);
 	await viewer.toolbar.selectTool("pan");
 	const box = (await viewer.canvas("axial", "b").boundingBox())!;
 	const x = box.x + box.width * 0.75;
@@ -274,6 +274,8 @@ test("a stored camera difference can be cleared", async ({ page }) => {
 			...a.focalPoint.map((v, i) => Math.abs(v - b.focalPoint[i])),
 		);
 	};
+	expect(await diff()).toBeGreaterThan(0.5);
+	await setLockPolicy(viewer, "camera", true);
 	expect(await diff()).toBeGreaterThan(0.5);
 
 	await viewer.toolbar.within("compare", () =>
@@ -345,27 +347,65 @@ test("an axis present on only one side is shown, free and disabled", async ({
 	await expect(echo).toHaveAttribute("title", /one side only/);
 });
 
-test("dual time sliders move together under offset and apart under free", async ({
+test("dual time sliders move apart under free and together under offset", async ({
 	page,
 }) => {
 	const viewer = await openCompare(page);
-	const t2 = viewer.toolbar.role("comparison-frame");
-	await setAxisPolicy(viewer, "time", "offset");
-
-	await t2.fill("3");
-	await t2.dispatchEvent("input");
-	await expect
-		.poll(async () => (await viewer.comparisonSelection()).time)
-		.toBe(3);
-	const primary = (await viewer.selection()).time ?? 0;
-
-	// Moving the primary keeps the +3 difference.
 	const frame = viewer.toolbar.role("frame");
-	await frame.fill(String(primary + 2));
-	await frame.dispatchEvent("input");
-	await expect
-		.poll(async () => (await viewer.comparisonSelection()).time)
-		.toBe(primary + 5);
+	const t2 = viewer.toolbar.role("comparison-frame");
+	const times = async () => [
+		(await viewer.selection()).time,
+		(await viewer.comparisonSelection()).time,
+	];
+	await setAxisPolicy(viewer, "time", "free");
+	await t2.fill("3");
+	await expect.poll(times).toEqual([0, 3]);
+
+	// Either slider takes the other along, 3 apart.
+	await setAxisPolicy(viewer, "time", "offset");
+	await frame.fill("2");
+	await expect.poll(times).toEqual([2, 5]);
+	await t2.fill("4");
+	await expect.poll(times).toEqual([1, 4]);
+	// The first waits at its start, and the difference is kept.
+	await t2.fill("1");
+	await expect.poll(times).toEqual([0, 1]);
+	await t2.fill("6");
+	await expect.poll(times).toEqual([3, 6]);
+});
+
+test("the right side drives the left one too, for window and position", async ({
+	page,
+}) => {
+	const viewer = await openCompare(page);
+	const box = (await viewer.canvas("axial", "b").boundingBox())!;
+	const drag = async (dx: number) => {
+		const x = box.x + box.width * 0.75;
+		const y = box.y + box.height / 2;
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x + dx, y, { steps: 8 });
+		await page.mouse.up();
+	};
+	const width = async (side: "a" | "b") => {
+		const voi = await viewer.voiOf("axial", side);
+		return voi ? voi.upper - voi.lower : -1;
+	};
+	const before = await width("a");
+	await viewer.toolbar.selectTool("wwwc");
+	await drag(40);
+	await expect.poll(() => width("a")).not.toBe(before);
+	expect(await width("a")).toBeCloseTo(await width("b"));
+
+	const focus = async (side: "a" | "b") =>
+		((await viewer.camera("axial", side)) as { focalPoint: number[] })
+			.focalPoint;
+	const start = await focus("a");
+	await viewer.toolbar.selectTool("pan");
+	await drag(-50);
+	await expect.poll(() => focus("a")).not.toEqual(start);
+	const [a, b] = [await focus("a"), await focus("b")];
+	for (const i of [0, 1, 2]) expect(a[i]).toBeCloseTo(b[i]);
 });
 
 test("a constant difference is shown and typed as a difference", async ({
@@ -429,6 +469,29 @@ test("two series of different length can be compared", async ({ page }) => {
 	expect((await viewer.selection()).time).toBe(40);
 	await frame.fill("6");
 	await expect.poll(b).toBe(6);
+});
+
+test("so can two volumes with a different number of echoes", async ({
+	page,
+}) => {
+	const viewer = await openCompare(page, {
+		volume: "echo-8",
+		compare: "echo-3",
+		layout: "single",
+	});
+	const echoes = async () => [
+		(await viewer.selection()).echo,
+		(await viewer.comparisonSelection()).echo,
+	];
+	const echo = viewer.toolbar.bar.getByLabel("echo index");
+	for (const [typed, shown] of [
+		["2", [1, 1]],
+		["7", [6, 2]],
+	] as const) {
+		await echo.fill(typed);
+		await echo.press("Enter");
+		await expect.poll(echoes).toEqual(shown);
+	}
 });
 
 test("comparison off leaves the primary viewer as it was", async ({ page }) => {

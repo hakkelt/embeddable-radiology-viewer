@@ -118,9 +118,13 @@ export class ToolBinding {
 	setupToolGroups(cells: Cell[], config: ToolConfig | "default"): void {
 		this.destroyAllToolGroups();
 		for (const cell of cells) this.createToolGroupForCell(cell, config);
-		// A re-layout rebuilds every group from defaults; re-assert the user's
-		// choice so switching layout does not silently reset the active tool.
-		if (this.primaryTool !== "wwwc") this.setPrimaryTool(this.primaryTool);
+		const measuring = config === "default" ? [] : config.activeAnnotations;
+		for (const name of measuring ?? []) this.enableAnnotation(name);
+		// The groups start with what the bindings put on the left button; the
+		// tool chosen last belongs there. Until one is chosen, that is the
+		// measurement the host asked for.
+		if (this.primaryTool !== "wwwc" || !measuring?.length)
+			this.setPrimaryTool(this.primaryTool);
 	}
 
 	private createToolGroupForCell(
@@ -141,10 +145,6 @@ export class ToolBinding {
 			toolGroup.addTool(toolName);
 
 		toolGroup.addViewport(cell.primaryViewportId);
-
-		if (config !== "default" && config.activeAnnotations) {
-			for (const name of config.activeAnnotations) this.enableAnnotation(name);
-		}
 	}
 
 	private setupPlanarTools(

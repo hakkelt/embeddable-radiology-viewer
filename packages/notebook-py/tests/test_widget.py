@@ -15,6 +15,11 @@ def test_view_plain_3d_builds_config_with_no_extra():
     assert state["version"] == 1 and state["selection"] == {}
 
 
+def test_repr_names_the_data_and_what_to_do():
+    w = view(np.zeros((8, 8, 4), dtype=np.float32))
+    assert repr(w) == "kvader viewer, 8 × 8 × 4 float32. Run this cell to show it."
+
+
 def test_view_time_axis_and_initial_state():
     w = view(np.zeros((8, 8, 4, 6), dtype=np.uint16), dims=["time"], select={"time": 2}, fps=15)
     assert w._config["primary"]["meta"]["extra"][0]["name"] == "time"

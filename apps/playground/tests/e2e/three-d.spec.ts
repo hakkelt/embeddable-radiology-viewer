@@ -190,6 +190,64 @@ test("@gpu two clipped 3D viewports hold 30 fps while orbiting", async ({
 	expect(fps).toBeGreaterThanOrEqual(30);
 });
 
+test("points of the opacity graph are added and removed, and a preset starts over", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "mpr+3d",
+	});
+	await expect
+		.poll(async () => (await viewer.stats("3d")).variance, { timeout: 30_000 })
+		.toBeGreaterThan(1);
+	await viewer.toolbar.open("3d");
+	const graph = viewer.toolbar.role("opacity-graph");
+	const points = viewer.root.locator('[data-role="opacity-point"]');
+	const curve = async () => (await viewer.state()).opacityCurve;
+	const count = await points.count();
+	const before = await viewer.stats("3d");
+
+	// The render follows the added point, and not only the preset's own ones.
+	await graph.scrollIntoViewIfNeeded();
+	const box = (await graph.boundingBox())!;
+	const at = { x: box.width * 0.07, y: box.height * 0.1 };
+	await graph.click({ position: at });
+	await expect(points).toHaveCount(count + 1);
+	await expect
+		.poll(async () => (await viewer.stats("3d")).hash)
+		.not.toBe(before.hash);
+
+	// A double-click on empty space adds one point; on a point it removes it.
+	await page.waitForTimeout(700);
+	await graph.dblclick({ position: at });
+	await expect(points).toHaveCount(count);
+
+	await points.first().focus();
+	await page.keyboard.press("Insert");
+	await expect(points).toHaveCount(count + 1);
+	await points.nth(1).focus();
+	await page.keyboard.press("Delete");
+	await expect(points).toHaveCount(count);
+	// The ends stay.
+	await points.first().focus();
+	await page.keyboard.press("Delete");
+	await expect(points).toHaveCount(count);
+
+	const shape = () =>
+		points.evaluateAll((dots) =>
+			dots.map((d) => `${d.getAttribute("cx")},${d.getAttribute("cy")}`),
+		);
+	const old = await shape();
+	const scale = viewer.toolbar.role("opacity");
+	await scale.fill("-0.5");
+	expect(await curve()).toBeTruthy();
+	const preset = viewer.toolbar.role("preset");
+	await preset.selectOption("MR-Default");
+	await expect.poll(shape).not.toEqual(old);
+	await expect(scale).toHaveValue("0");
+	expect(await curve()).toBeFalsy();
+});
+
 test("the opacity transfer graph round-trips its control points", async ({
 	page,
 }) => {

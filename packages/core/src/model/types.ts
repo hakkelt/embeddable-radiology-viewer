@@ -242,6 +242,14 @@ export const PRIMARY_TOOL_NAMES: Record<PrimaryToolId, ToolName> = {
 	probe: "Probe",
 };
 
+/** The toolbar id of a manipulation tool. */
+export function primaryToolFor(name: ManipulationToolName): PrimaryToolId {
+	return (
+		MANIPULATION_TOOL_IDS.find((id) => PRIMARY_TOOL_NAMES[id] === name) ??
+		"wwwc"
+	);
+}
+
 /** Human labels for the toolbar buttons and their `title`/`aria-label`. */
 export const PRIMARY_TOOL_LABELS: Record<PrimaryToolId, string> = {
 	pan: "Pan",

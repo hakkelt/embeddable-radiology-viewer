@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { CameraState } from "../model/types.js";
 import {
 	applyCameraDiff,
+	applyVoiDiff,
 	cameraDiff,
 	camerasClose,
-	identityCameraDiff,
+	invertCameraDiff,
+	invertVoiDiff,
+	noCameraDiff,
 	resolveAxisIndex,
-	resolveCamera,
-	resolveVoi,
 	voiClose,
 	voiDiff,
 } from "./linkMath.js";
@@ -18,14 +19,8 @@ describe("linkMath — VOI", () => {
 		const comparison = { lower: 20, upper: 140 };
 		const diff = voiDiff(comparison, primary);
 		expect(diff).toEqual({ lower: 20, upper: 40 });
-		expect(resolveVoi("offset", primary, diff)).toEqual(comparison);
-	});
-
-	it("linked ignores the stored diff; free yields nothing", () => {
-		const primary = { lower: 5, upper: 50 };
-		const diff = { lower: 99, upper: 99 };
-		expect(resolveVoi("linked", primary, diff)).toEqual(primary);
-		expect(resolveVoi("free", primary, diff)).toBeUndefined();
+		expect(applyVoiDiff(primary, diff)).toEqual(comparison);
+		expect(applyVoiDiff(comparison, invertVoiDiff(diff))).toEqual(primary);
 	});
 });
 
@@ -53,16 +48,53 @@ describe("linkMath — camera", () => {
 		expect(back.parallelScale).toBeCloseTo(4);
 	});
 
-	it("the identity diff leaves the camera untouched under offset", () => {
-		expect(resolveCamera("offset", primary, identityCameraDiff())).toEqual({
-			...primary,
-		});
+	it("no difference leaves the camera untouched", () => {
+		expect(applyCameraDiff(primary, noCameraDiff())).toEqual(primary);
+		expect(applyCameraDiff(primary, cameraDiff(primary, primary))).toEqual(
+			primary,
+		);
 	});
 
-	it("free yields nothing", () => {
+	// Turned about z by 30° and then about x by 50°, as two 3D views may be.
+	const [c, s, d, t] = [
+		Math.cos(Math.PI / 6),
+		Math.sin(Math.PI / 6),
+		Math.cos((5 * Math.PI) / 18),
+		Math.sin((5 * Math.PI) / 18),
+	];
+	const turned: CameraState = {
+		position: [5, 5 - 10 * t, 10 * d],
+		focalPoint: [5, 5, 0],
+		viewUp: [-s, c * d, c * t],
+		viewPlaneNormal: [0, -t, d],
+		parallelScale: 3,
+	};
+
+	it("keeps the difference in orientation, from either side", () => {
+		const diff = cameraDiff(turned, primary);
+		expect(camerasClose(applyCameraDiff(primary, diff), turned)).toBe(true);
 		expect(
-			resolveCamera("free", primary, identityCameraDiff()),
-		).toBeUndefined();
+			camerasClose(applyCameraDiff(turned, invertCameraDiff(diff)), primary),
+		).toBe(true);
+	});
+
+	it("stays a proper camera when the first one turns afterwards", () => {
+		const moved: CameraState = {
+			...primary,
+			position: [10, 0, 0],
+			viewPlaneNormal: [1, 0, 0],
+		};
+		const { viewUp, viewPlaneNormal, position, focalPoint } = applyCameraDiff(
+			moved,
+			cameraDiff(turned, primary),
+		) as Required<CameraState>;
+		const dot = (p: number[], q: number[]) =>
+			p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+		expect(dot(viewUp, viewUp)).toBeCloseTo(1);
+		expect(dot(viewPlaneNormal, viewPlaneNormal)).toBeCloseTo(1);
+		expect(dot(viewUp, viewPlaneNormal)).toBeCloseTo(0);
+		for (const i of [0, 1, 2])
+			expect(position[i] - focalPoint[i]).toBeCloseTo(10 * viewPlaneNormal[i]);
 	});
 });
 

@@ -505,6 +505,11 @@ export const toolbarStyles = css`
       display: none;
     }
   }
+  .note {
+    margin: 0;
+    color: var(--dim);
+    font-size: 11px;
+  }
   .graph circle {
     fill: var(--accent);
     cursor: pointer;

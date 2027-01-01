@@ -36,6 +36,12 @@ class KvaderViewer(anywidget.AnyWidget):
         self._sides = sides
         self.on_msg(self._answer)
 
+    def __repr__(self) -> str:
+        """Also what a reopened notebook shows where the viewer itself was not saved."""
+        raw = self._sides["primary"][0].raw
+        shape = " × ".join(str(n) for n in raw.shape)
+        return f"kvader viewer, {shape} {raw.dtype}. Run this cell to show it."
+
     # ─── kernel-mode slab server ────────────────────────────────────────────
     # Not `_handle_msg`: that is how ipywidgets receives everything the page sends.
     def _answer(self, _widget: Any, content: Any, _buffers: Any) -> None:

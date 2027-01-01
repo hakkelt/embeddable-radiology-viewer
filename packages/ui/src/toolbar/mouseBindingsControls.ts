@@ -17,18 +17,14 @@ export const MOUSE_INPUT_LABELS: Record<MouseInput, string> = {
 	wheel: "Scroll wheel",
 };
 
-export const BINDABLE_TOOL_LABELS: Record<BindableTool, string> = {
-	WindowLevel: "Window/level",
-	Pan: "Pan",
-	Zoom: "Zoom",
-	StackScroll: "Slice scroll",
-};
+export const BINDABLE_TOOLS: BindableTool[] = [
+	"WindowLevel",
+	"Pan",
+	"Zoom",
+	"StackScroll",
+];
 
-export const BINDABLE_TOOLS = Object.keys(
-	BINDABLE_TOOL_LABELS,
-) as BindableTool[];
-
-/** `bindings` as a bijection input -> tool, defaulting anything missing. */
+/** `bindings` as input -> tool, defaulting anything missing. */
 export function toInputMap(
 	bindings: MouseToolBinding[],
 ): Record<MouseInput, BindableTool> {
@@ -49,10 +45,9 @@ export function toBindingList(
 }
 
 /**
- * Reassign `toolName` onto `input`, keeping the mapping a bijection: whatever
- * input previously held `toolName` takes over the input that used to drive
- * `toolName`'s new home (a plain swap). No-op if `input` already drove
- * `toolName`.
+ * Put `toolName` on `input`. The left button carries whichever tool is chosen in
+ * the toolbar, so it may repeat what another input does; the other three swap,
+ * so that none of their tools is lost.
  */
 export function assignInput(
 	current: Record<MouseInput, BindableTool>,
@@ -60,13 +55,11 @@ export function assignInput(
 	toolName: BindableTool,
 ): Record<MouseInput, BindableTool> {
 	if (current[input] === toolName) return current;
-	const previousInputForTool = MOUSE_INPUTS.find(
-		(i) => current[i] === toolName,
-	);
-	const displacedTool = current[input];
 	const next = { ...current, [input]: toolName };
-	if (previousInputForTool && previousInputForTool !== input) {
-		next[previousInputForTool] = displacedTool;
-	}
+	if (input === "left") return next;
+	const previous = MOUSE_INPUTS.find(
+		(i) => i !== "left" && current[i] === toolName,
+	);
+	if (previous) next[previous] = current[input];
 	return next;
 }

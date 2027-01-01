@@ -22,9 +22,8 @@ function isValidBinding(b: unknown): b is MouseToolBinding {
 
 /**
  * Read the persisted mouse-button bindings, if any. Malformed entries are
- * dropped rather than discarding the whole array; if the result isn't a
- * complete bijection over the 4 tools/4 inputs, the defaults are used
- * instead — a partial mapping is worse than no mapping.
+ * dropped rather than discarding the whole array; if an input is then left
+ * without a tool, the defaults are used instead.
  */
 function loadMouseBindings(): MouseToolBinding[] | undefined {
 	try {
@@ -33,13 +32,8 @@ function loadMouseBindings(): MouseToolBinding[] | undefined {
 		const parsed: unknown = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return undefined;
 		const valid = parsed.filter(isValidBinding);
-		const tools = new Set(valid.map((b) => b.toolName));
 		const inputs = new Set(valid.map((b) => b.mouseButton));
-		if (
-			tools.size !== BINDABLE_TOOLS.length ||
-			inputs.size !== MOUSE_INPUTS.length
-		)
-			return undefined;
+		if (inputs.size !== MOUSE_INPUTS.length) return undefined;
 		return valid;
 	} catch {
 		return undefined;

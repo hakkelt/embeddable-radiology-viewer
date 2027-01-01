@@ -16,9 +16,12 @@ export interface ComparePlan {
 	axes: AxisLinkRow[];
 }
 
-const THREE_STATE: LinkPolicy[] = ["linked", "offset", "free"];
+const THREE_STATE: LinkPolicy[] = ["linked", "free", "offset"];
 
-/** Next policy in the linked -> offset -> free -> linked cycle. */
+/**
+ * Next policy in the linked -> free -> offset -> linked cycle. `offset` comes
+ * right after `free`, so that it keeps the difference just set there.
+ */
 export function cyclePolicy(current: LinkPolicy): LinkPolicy {
 	return THREE_STATE[(THREE_STATE.indexOf(current) + 1) % THREE_STATE.length];
 }

@@ -71,6 +71,14 @@ The mouse wheel moves through the slices of a view. So do the two buttons in its
 keys (for the view last clicked), and dragging with the Scroll tool.
 Time has a slider below the images, and every other dimension a number field in the bar. All numbers on screen count from 1; the API counts from 0.
 
+The left mouse button uses the tool chosen in the bar, the middle one pans and the right one zooms.
+The "More" menu changes that, and the browser remembers it.
+
+Two compared volumes share window and position, whichever side you change. To set them apart,
+unlock "Same window changes" or "Move together", change one side, and lock it again: the difference then stays.
+
+In the 3D menu, a preset brings its own opacity curve. Drag its points, click to add one, and double-click one to remove it.
+
 `configureToolbar` takes any of these. One that you leave out stays as it is.
 
 | Option | Attribute | Values, the default first |

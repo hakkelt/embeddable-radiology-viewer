@@ -543,13 +543,14 @@ export class Block {
 
 	/**
 	 * Apply a volume-rendering preset to every 3D viewport (primary and
-	 * comparison alike, so a split shows one preset rather than two). The
-	 * opacity scale is re-applied afterwards, since the preset overwrites the
-	 * transfer function it multiplies.
+	 * comparison alike, so a split shows one preset rather than two). It brings
+	 * its own opacity: an earlier graph or scale is dropped.
 	 */
 	setVolume3dPreset(name: string): void {
 		if (!this.renderer) return;
 		this.preset3d = name;
+		this.opacityCurve3d = null;
+		this.opacityScale3d = 1;
 		for (const id of this.allVolume3dViewportIds()) {
 			this.renderer.setPreset(id, name);
 			this.opacityBaseline.delete(id);
@@ -570,11 +571,11 @@ export class Block {
 		}
 		if (!range || range.upper <= range.lower) return;
 		const span = range.upper - range.lower;
-		this.renderer?.setOpacityPoints(id, [
-			[range.lower, 0],
-			[range.lower + 0.1 * span, 0],
-			[range.lower + 0.5 * span, 0.3],
-			[range.upper, 0.8],
+		this.renderer?.setOpacityNodes(id, [
+			[range.lower, 0, 0.5, 0],
+			[range.lower + 0.1 * span, 0, 0.5, 0],
+			[range.lower + 0.5 * span, 0.3, 0.5, 0],
+			[range.upper, 0.8, 0.5, 0],
 		]);
 	}
 
@@ -656,23 +657,6 @@ export class Block {
 		return baseline;
 	}
 
-	/** Linear interpolation of the graph at normalised x. */
-	private sampleOpacityCurve(nx: number): number {
-		const pts = this.opacityCurve3d;
-		if (!pts || pts.length < 2) return nx;
-		if (nx <= pts[0][0]) return pts[0][1];
-		if (nx >= pts[pts.length - 1][0]) return pts[pts.length - 1][1];
-		for (let i = 1; i < pts.length; i++) {
-			const [x1, y1] = pts[i];
-			if (nx <= x1) {
-				const [x0, y0] = pts[i - 1];
-				const t = x1 === x0 ? 0 : (nx - x0) / (x1 - x0);
-				return y0 + (y1 - y0) * t;
-			}
-		}
-		return pts[pts.length - 1][1];
-	}
-
 	private allVolume3dViewportIds(): string[] {
 		const ids: string[] = [];
 		for (const cell of this.cells) {
@@ -684,20 +668,23 @@ export class Block {
 	}
 
 	private applyOpacityScale(): void {
+		const curve = this.opacityCurve3d;
 		for (const id of this.allVolume3dViewportIds()) {
 			const baseline = this.baselineNodes(id);
 			if (baseline.length === 0) continue;
 			const [lo, hi] = nodeXRange(baseline);
-			this.renderer?.updateOpacityNodes(
+			const shape =
+				curve && hi > lo
+					? curve.map(([x, y]): OpacityNode => [lo + x * (hi - lo), y, 0.5, 0])
+					: baseline;
+			this.renderer?.setOpacityNodes(
 				id,
-				baseline.map(([x, y, mid, sharp]) => {
-					const shaped =
-						this.opacityCurve3d && hi > lo
-							? this.sampleOpacityCurve((x - lo) / (hi - lo))
-							: y;
-					const opacity = shaped * this.opacityScale3d;
-					return [x, Math.max(0, Math.min(1, opacity)), mid, sharp];
-				}),
+				shape.map(([x, y, mid, sharp]) => [
+					x,
+					Math.max(0, Math.min(1, y * this.opacityScale3d)),
+					mid,
+					sharp,
+				]),
 			);
 			this.renderer?.render(id);
 		}

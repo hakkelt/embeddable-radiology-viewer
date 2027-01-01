@@ -67,7 +67,7 @@ Out of scope: reconstruction, segmentation, registration, DICOM networking, and 
 
 Must be done first:
 
-- A check in VS Code notebooks and in one real GPU browser.
+- A check in one real GPU browser.
 
 Next:
 
