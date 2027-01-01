@@ -7,7 +7,7 @@ before changing code: it has the data rules, and what cornerstone and notebooks 
 ## Commits and pull requests
 
 - Commit as the repository owner: the name and email of their own commits in `git log`, for author and committer.
-- End a message that Claude helped with by a line that names the model, in the form of a co-author line:
+- End a message that Claude helped with by a line that names the model, in the form of a co-author line,
   such as `Assisted-by: Claude Opus 5.6 <noreply@anthropic.com>`. No `Co-Authored-By` line for Claude.
 - No links to Claude sessions and no session IDs, in commit messages or pull requests.
 - `main` takes only pull requests with a green `ci-passed`. That check needs all the others, except Codecov's.
