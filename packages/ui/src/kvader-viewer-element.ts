@@ -1508,8 +1508,13 @@ export class KvaderViewerElement extends HTMLElement {
 			state.representation !== this.controller.representation
 		)
 			await this.applyRepresentation(state.representation);
+		// A host may name only some of the axes (`view(select=...)`, or none at
+		// all): the others stay where they are.
 		if (this.controller?.isDynamic && state.selection)
-			await this.applySelection(state.selection);
+			await this.applySelection({
+				...this.controller.selection,
+				...state.selection,
+			});
 		if (state.voi && this.controller) this.block.setPrimaryVoi(state.voi);
 		this.block.setVolume3dOpacityCurve(state.opacityCurve ?? null);
 		this.syncOpacityCurve();
@@ -1533,8 +1538,12 @@ export class KvaderViewerElement extends HTMLElement {
 			this.toolbar.links = { ...next };
 		}
 		if (state.comparisonSelection && this.comparisonController?.isDynamic) {
-			this.comparisonController.setSelection(state.comparisonSelection);
-			this.toolbar.comparisonSelection = { ...state.comparisonSelection };
+			const selection = {
+				...this.comparisonController.selection,
+				...state.comparisonSelection,
+			};
+			this.comparisonController.setSelection(selection);
+			this.toolbar.comparisonSelection = selection;
 			this.block.render();
 		}
 	}
