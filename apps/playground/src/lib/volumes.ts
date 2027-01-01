@@ -26,6 +26,8 @@ export type FixtureName =
 	| "dyn-rescaled"
 	| "dyn"
 	| "dyn-long"
+	| "echo-3"
+	| "echo-8"
 	| "cplx"
 	| "cplx-nd"
 	| "phase-ramp"
@@ -253,7 +255,7 @@ function strideNd(): Fixture {
 	};
 }
 
-function dynamic(frames: number): Fixture {
+function dynamic(frames: number, name = "time"): Fixture {
 	const [dx, dy, dz] = [64, 64, 32];
 	const data = new Uint16Array(dx * dy * dz * frames);
 	fillScalar(data, dx, dy, dz, frames, (g) => (g / frames) * 2 * Math.PI);
@@ -261,7 +263,7 @@ function dynamic(frames: number): Fixture {
 		meta: {
 			dims: [dx, dy, dz],
 			spacing: [1, 1, 1],
-			extra: [{ name: "time", size: frames, unit: "s" }],
+			extra: [{ name, size: frames, unit: name === "time" ? "s" : undefined }],
 			dtype: "uint16",
 			valueRanges: MAG_RANGE,
 		},
@@ -420,6 +422,8 @@ const BUILDERS: Record<FixtureName, () => Fixture> = {
 	"dyn-rescaled": dynRescaled,
 	dyn: () => dynamic(8),
 	"dyn-long": () => dynamic(64),
+	"echo-3": () => dynamic(3, "echo"),
+	"echo-8": () => dynamic(8, "echo"),
 	cplx,
 	"cplx-nd": cplxNd,
 	"phase-ramp": phaseRamp,

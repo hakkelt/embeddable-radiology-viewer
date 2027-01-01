@@ -27,6 +27,9 @@ are taken in the axis order given — nothing is transposed, reduced, or
 combined. Coil combination, repetition averaging and projection along an axis
 are the caller's job in NumPy.
 
+`compare=` takes a volume with the same axes, which may differ in length: the shorter
+one stays on its last position. Or it takes a single volume, to hold against a series.
+
 `direction` is the 3×3 direction cosine matrix, flattened row by row, in LPS
 coordinates (SimpleITK's `GetDirection()`). With it, slices are placed as they
 lie in the patient and labelled L/R, A/P and S/I; without it there are no labels.
@@ -54,6 +57,8 @@ The [options](https://hakkelt.github.io/kvader/web#controls) are those of the we
 | `False`     | kernel-only — slabs fetched lazily while the kernel is alive |
 | `"preview"` | inline a 2×-downsampled volume; a live kernel replaces it with the full one, an export keeps the preview |
 
+`kvader.options.embed = False` sets the default for the rest of the session. A value given to `view(...)` wins.
+
 Inlined `float32`, `float64`, `int32` and `int64` samples are packed to `uint16`,
 which roughly halves noisy data. Whole numbers are packed only when nothing is lost.
 Other values are rounded to 1/65534 of the volume's range, so a probe can differ
@@ -61,10 +66,57 @@ from the array in the fifth digit of that range. A volume where that would be to
 coarse (one very bright pixel, for example) or that holds NaN is left as it is.
 Pass `exact=True` to never round. The kernel always serves the array itself.
 
-Inlined data rides in the notebook JSON, so an `nbconvert`-ed HTML stays
-interactive with the kernel dead. Complex multi-coil data embeds the raw
-complex samples (16× the real-`uint16` size), so representation switching and
-every axis position survive export.
+Complex multi-coil data embeds the raw complex samples (16× the real-`uint16`
+size), so switching the representation and every axis position survive export.
+
+## Saving and exporting
+
+A viewer with inlined data is a piece of HTML, and the notebook keeps it. It works when you open
+the notebook again in JupyterLab, Jupyter Notebook or VS Code, and in any HTML export, without a kernel:
+
+```bash
+jupyter nbconvert --to html notebook.ipynb
+```
+
+Measurements, windows and other settings you change in a viewer are kept too. `keep=` says where:
+
+| value | behaviour |
+|---|---|
+| `"browser"` | in your browser, so they are there when you open the same page in it again, but not for someone else |
+| `"notebook"` | also in the notebook, so they go where the file goes |
+| `False` | nowhere |
+
+`kvader.options.keep = "notebook"` sets the default for the rest of the session. Storing in the notebook needs the
+kernel that ran the cell: save the notebook afterwards, and if you reload the page, run the cell again before you
+change more. Running a cell again always starts afresh.
+
+The notebook holds the data, but not the code of the viewer. The browser loads that (0.9 MB, then cached) from
+[jsDelivr](https://www.jsdelivr.com), and uses it only if it is exactly the file that came with your
+Python package. To work without a network, put this in a cell of its own above the viewers:
+
+```python
+kvader.store_code()  # adds 1.3 MB to the notebook, once
+```
+
+With `embed=False` the notebook keeps only a still picture. `embed="preview"` also keeps the preview for
+exports and VS Code. JupyterLab shows it again only with "Save Widget State Automatically" in
+its Settings menu.
+
+Where scripts cannot run, you see the still picture. That is so on GitHub, and in a notebook that
+Jupyter does not trust: choose "Trust Notebook" in the command palette, or run the cell.
+
+## Widgets in VS Code
+
+`embed=False` and `embed="preview"` use Jupyter widgets. VS Code downloads the code for those
+from a public site, and asks first. The prompt may come late, or only at the next start. To allow it without the
+prompt, add this to the settings, then reload the window:
+
+```json
+"jupyter.widgetScriptSources": ["jsdelivr.com", "unpkg.com"]
+```
+
+[More about widgets in VS Code](https://github.com/microsoft/vscode-jupyter/wiki/IPyWidget-Support-in-VS-Code-Python).
+If a cell stays empty although others work, run it again.
 
 ## Development
 

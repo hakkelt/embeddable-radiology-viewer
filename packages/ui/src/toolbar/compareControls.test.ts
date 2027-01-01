@@ -24,9 +24,9 @@ describe("toggleLockPolicy — camera/voi two-state lock", () => {
 });
 
 describe("cyclePolicy — unaffected, still three-state (per-axis links)", () => {
-	it("linked -> offset -> free -> linked", () => {
-		expect(cyclePolicy("linked")).toBe("offset");
-		expect(cyclePolicy("offset")).toBe("free");
-		expect(cyclePolicy("free")).toBe("linked");
+	it("linked -> free -> offset -> linked", () => {
+		expect(cyclePolicy("linked")).toBe("free");
+		expect(cyclePolicy("offset")).toBe("linked");
+		expect(cyclePolicy("free")).toBe("offset");
 	});
 });

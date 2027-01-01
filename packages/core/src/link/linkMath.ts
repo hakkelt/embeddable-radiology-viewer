@@ -7,102 +7,132 @@ import type {
 
 /**
  * Pure arithmetic behind {@link LinkManager}. Kept free of cornerstone and the
- * DOM so the three-state policy — `linked`, `offset`, `free` — and the
- * stored-diff maths are covered by a plain unit test.
- *
- * The camera decomposition (position/focalPoint additive, the orientation
- * vectors and parallelScale multiplicative) is ported verbatim from the
- * earlier `SyncManager`, which took it from dataClient2's CameraSyncLogic.
+ * DOM so that it is covered by a plain unit test.
  */
 
-function replaceNaN(n: number): number {
-	return Number.isFinite(n) ? n : 0;
+/** Nine numbers, row by row. */
+type Mat3 = readonly number[];
+
+/** How the comparison camera stands relative to the primary one. */
+export interface CameraDiff {
+	/** Added to the focal point, in world coordinates. */
+	shift: Point3;
+	/** Turns the primary's orientation into the comparison's. */
+	rotation: Mat3;
+	/** Ratio of the distances between the camera and its focal point. */
+	distance: number;
+	/** Ratio of the parallel scales. */
+	zoom: number;
 }
 
-export function addPoint3(
-	a: Point3 | undefined,
-	b: Point3 | undefined,
-): Point3 | undefined {
-	if (!a || !b) return undefined;
-	return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const NO_ROTATION: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+const add = (a: Point3, b: Point3): Point3 => [
+	a[0] + b[0],
+	a[1] + b[1],
+	a[2] + b[2],
+];
+const sub = (a: Point3, b: Point3): Point3 => [
+	a[0] - b[0],
+	a[1] - b[1],
+	a[2] - b[2],
+];
+const scale = (a: Point3, by: number): Point3 => [
+	a[0] * by,
+	a[1] * by,
+	a[2] * by,
+];
+const rotate = (m: Mat3, v: Point3): Point3 => [
+	m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
+	m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
+	m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
+];
+const transpose = (m: Mat3): Mat3 => [
+	...[m[0], m[3], m[6]],
+	...[m[1], m[4], m[7]],
+	...[m[2], m[5], m[8]],
+];
+
+/** `a / b`, or 1 where that says nothing. */
+function ratio(a: number | undefined, b: number | undefined): number {
+	return a && b ? a / b : 1;
 }
 
-export function subPoint3(
-	a: Point3 | undefined,
-	b: Point3 | undefined,
-): Point3 | undefined {
-	if (!a || !b) return undefined;
-	return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+function reach(camera: CameraState): number | undefined {
+	return camera.position && camera.focalPoint
+		? Math.hypot(...sub(camera.position, camera.focalPoint))
+		: undefined;
 }
 
-export function mulPoint3(
-	a: Point3 | undefined,
-	b: Point3 | undefined,
-): Point3 | undefined {
-	if (!a || !b) return undefined;
-	return [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
-}
-
-export function divPoint3(
-	a: Point3 | undefined,
-	b: Point3 | undefined,
-): Point3 | undefined {
-	if (!a || !b) return undefined;
-	return [
-		replaceNaN(a[0] / b[0]),
-		replaceNaN(a[1] / b[1]),
-		replaceNaN(a[2] / b[2]),
+/** The rotation between two cameras. */
+function turn(from: CameraState, to: CameraState): Mat3 {
+	const { viewUp: u, viewPlaneNormal: n } = from;
+	const { viewUp: v, viewPlaneNormal: m } = to;
+	if (!u || !n || !v || !m) return NO_ROTATION;
+	// Equal but for rounding: slices stay exactly parallel.
+	if (pointsClose(u, v) && pointsClose(n, m)) return NO_ROTATION;
+	const cross = (a: Point3, b: Point3): Point3 => [
+		a[1] * b[2] - a[2] * b[1],
+		a[2] * b[0] - a[0] * b[2],
+		a[0] * b[1] - a[1] * b[0],
 	];
+	const [r, s] = [cross(u, n), cross(v, m)];
+	return [0, 1, 2].flatMap((i) =>
+		[0, 1, 2].map((j) => s[i] * r[j] + v[i] * u[j] + m[i] * n[j]),
+	);
 }
 
-const IDENTITY_VEC: Point3 = [1, 1, 1];
-const ZERO_VEC: Point3 = [0, 0, 0];
-
-/** The no-difference camera diff — additive parts zero, multiplicative parts one. */
-export function identityCameraDiff(): CameraState {
-	return {
-		position: ZERO_VEC,
-		focalPoint: ZERO_VEC,
-		viewUp: IDENTITY_VEC,
-		viewPlaneNormal: IDENTITY_VEC,
-		parallelScale: 1,
-	};
+/** Two cameras that agree. */
+export function noCameraDiff(): CameraDiff {
+	return { shift: [0, 0, 0], rotation: NO_ROTATION, distance: 1, zoom: 1 };
 }
 
-/** `comparison` minus `primary`, in the decomposition described above. */
+/** What {@link applyCameraDiff} needs to turn `primary` into `comparison`. */
 export function cameraDiff(
 	comparison: CameraState,
 	primary: CameraState,
-): CameraState {
+): CameraDiff {
 	return {
-		position: subPoint3(comparison.position, primary.position),
-		focalPoint: subPoint3(comparison.focalPoint, primary.focalPoint),
-		viewUp: divPoint3(comparison.viewUp, primary.viewUp),
-		viewPlaneNormal: divPoint3(
-			comparison.viewPlaneNormal,
-			primary.viewPlaneNormal,
-		),
-		parallelScale:
-			comparison.parallelScale != null && primary.parallelScale != null
-				? replaceNaN(comparison.parallelScale / primary.parallelScale)
-				: undefined,
+		shift:
+			comparison.focalPoint && primary.focalPoint
+				? sub(comparison.focalPoint, primary.focalPoint)
+				: [0, 0, 0],
+		rotation: turn(primary, comparison),
+		distance: ratio(reach(comparison), reach(primary)),
+		zoom: ratio(comparison.parallelScale, primary.parallelScale),
 	};
 }
 
-/** `primary` plus `diff` — the inverse of {@link cameraDiff}. */
+/** The comparison camera, from the primary one. */
 export function applyCameraDiff(
-	primary: CameraState,
-	diff: CameraState,
+	camera: CameraState,
+	{ shift, rotation, distance, zoom }: CameraDiff,
 ): CameraState {
+	const { position, focalPoint, viewUp, viewPlaneNormal, parallelScale } =
+		camera;
+	const focus = focalPoint && add(focalPoint, shift);
 	return {
-		position: addPoint3(primary.position, diff.position),
-		focalPoint: addPoint3(primary.focalPoint, diff.focalPoint),
-		viewUp: mulPoint3(primary.viewUp, diff.viewUp),
-		viewPlaneNormal: mulPoint3(primary.viewPlaneNormal, diff.viewPlaneNormal),
-		parallelScale:
-			primary.parallelScale != null && diff.parallelScale != null
-				? primary.parallelScale * diff.parallelScale
-				: primary.parallelScale,
+		position:
+			position && focalPoint && focus
+				? add(
+						focus,
+						scale(rotate(rotation, sub(position, focalPoint)), distance),
+					)
+				: position,
+		focalPoint: focus,
+		viewUp: viewUp && rotate(rotation, viewUp),
+		viewPlaneNormal: viewPlaneNormal && rotate(rotation, viewPlaneNormal),
+		parallelScale: parallelScale && parallelScale * zoom,
+	};
+}
+
+/** The same difference, seen from the comparison side. */
+export function invertCameraDiff(diff: CameraDiff): CameraDiff {
+	return {
+		shift: scale(diff.shift, -1),
+		rotation: transpose(diff.rotation),
+		distance: 1 / diff.distance,
+		zoom: 1 / diff.zoom,
 	};
 }
 
@@ -120,26 +150,9 @@ export function applyVoiDiff(primary: VOIRange, diff: VOIRange): VOIRange {
 	};
 }
 
-/**
- * The comparison-side value implied by the primary value and a policy.
- * `free` returns `undefined` — the caller leaves the comparison side alone.
- */
-export function resolveVoi(
-	policy: LinkPolicy,
-	primary: VOIRange,
-	diff: VOIRange,
-): VOIRange | undefined {
-	if (policy === "free") return undefined;
-	return policy === "linked" ? { ...primary } : applyVoiDiff(primary, diff);
-}
-
-export function resolveCamera(
-	policy: LinkPolicy,
-	primary: CameraState,
-	diff: CameraState,
-): CameraState | undefined {
-	if (policy === "free") return undefined;
-	return policy === "linked" ? { ...primary } : applyCameraDiff(primary, diff);
+/** The same difference, seen from the comparison side. */
+export function invertVoiDiff(diff: VOIRange): VOIRange {
+	return { lower: -diff.lower, upper: -diff.upper };
 }
 
 const EPS = 1e-6;
@@ -160,6 +173,20 @@ export function camerasClose(a: CameraState, b: CameraState): boolean {
 		pointsClose(a.focalPoint, b.focalPoint) &&
 		pointsClose(a.viewUp, b.viewUp) &&
 		pointsClose(a.viewPlaneNormal, b.viewPlaneNormal) &&
+		Math.abs((a.parallelScale ?? 0) - (b.parallelScale ?? 0)) < EPS
+	);
+}
+
+/** Two cameras that differ in the slice at most. */
+export function sameFraming(a: CameraState, b: CameraState): boolean {
+	const { viewPlaneNormal: n, focalPoint: f } = a;
+	if (!n || !f || !b.focalPoint) return false;
+	const [x, y, z] = sub(f, b.focalPoint);
+	const depth = x * n[0] + y * n[1] + z * n[2];
+	return (
+		pointsClose(f, add(b.focalPoint, scale(n, depth))) &&
+		pointsClose(n, b.viewPlaneNormal) &&
+		pointsClose(a.viewUp, b.viewUp) &&
 		Math.abs((a.parallelScale ?? 0) - (b.parallelScale ?? 0)) < EPS
 	);
 }

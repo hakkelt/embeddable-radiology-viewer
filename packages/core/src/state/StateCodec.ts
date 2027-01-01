@@ -6,16 +6,16 @@ import type {
 	VOIRange,
 } from "../model/types.js";
 import type { LoopMode } from "../motion/tracks.js";
+import type { SessionAnnotation } from "../render/ToolBinding.js";
 
 /**
  * A complete, portable snapshot of what a viewer is showing: enough to reopen
- * an exported notebook page on the same slice, window, divider position and
- * link state the author was looking at. It is also what deep links and undo
+ * an exported notebook page with the same window, divider position, link state
+ * and measurements the author was looking at. It is also what deep links and undo
  * are built from — both are just "encode now, decode later".
  *
  * Deliberately *not* included: cornerstone camera internals (pose is derived
- * from layout + the volume and is not stable across cornerstone versions) and
- * session-only annotations (the spec keeps those out of every serializer).
+ * from layout + the volume and is not stable across cornerstone versions).
  */
 export interface ViewerState {
 	/** Bumped only on a breaking shape change; `migrate()` handles older values. */
@@ -46,6 +46,14 @@ export interface ViewerState {
 	 * [0, 1], sorted by x. Absent when the viewer is on the preset's own curve.
 	 */
 	opacityCurve?: [number, number][];
+	/** 3D preset by name. Absent when the opacity follows the volume's own range. */
+	preset3d?: string;
+	/** Factor on the 3D opacity, when it is not 1. */
+	opacity3d?: number;
+	/** Window/level of the comparison side. */
+	comparisonVoi?: VOIRange;
+	/** Every measurement; values are worked out anew. Absent leaves them alone. */
+	annotations?: SessionAnnotation[];
 }
 
 const CURRENT_VERSION = 1 as const;
@@ -153,6 +161,12 @@ export function migrate(raw: unknown): ViewerState {
 			: undefined,
 		opacityCurve: parseOpacityCurve(raw.opacityCurve),
 		playback: parsePlayback(raw.playback),
+		preset3d: typeof raw.preset3d === "string" ? raw.preset3d : undefined,
+		opacity3d: typeof raw.opacity3d === "number" ? raw.opacity3d : undefined,
+		comparisonVoi: parseVoi(raw.comparisonVoi),
+		annotations: Array.isArray(raw.annotations)
+			? raw.annotations.filter(isPlainObject)
+			: undefined,
 	};
 	for (const [key, value] of Object.entries(optional))
 		if (value !== undefined) Object.assign(state, { [key]: value });

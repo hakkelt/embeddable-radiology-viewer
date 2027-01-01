@@ -1,11 +1,13 @@
 import {
 	CONSTANTS,
+	cache,
 	Enums,
 	type RenderingEngine,
 	type Types,
 	utilities,
 } from "@cornerstonejs/core";
-import { camerasClose, voiClose } from "../link/linkMath.js";
+import type { Edge } from "../block/orientation.js";
+import { camerasClose, sameFraming, voiClose } from "../link/linkMath.js";
 import type {
 	CameraState,
 	Colormap,
@@ -53,9 +55,8 @@ const ORIENTATION: Record<ViewportType, Enums.OrientationAxis> = {
 interface ScalarOpacityFunction {
 	getSize(): number;
 	getNodeValue(i: number, out: number[]): number;
-	setNodeValue(i: number, value: number[]): void;
 	removeAllPoints(): void;
-	addPoint(x: number, y: number): void;
+	addPointLong(x: number, y: number, midpoint: number, sharpness: number): void;
 }
 
 /** The volume viewport methods used here, some of which cornerstone's types omit. */
@@ -111,17 +112,27 @@ export class Renderer {
 	/** The cornerstone engine itself. For tests; nothing outside this folder uses it. */
 	readonly engine: RenderingEngine;
 
-	private constructor(engine: RenderingEngine) {
+	private constructor(
+		engine: RenderingEngine,
+		/** Measurements belong to a frame: this keeps them out of other viewers. */
+		private readonly frame: string,
+	) {
 		this.engine = engine;
 	}
 
 	/** Viewports that were ever given a colormap; cornerstone then stops making its own. */
 	private readonly mapped = new Set<string>();
 
+	/** How each viewport was first turned. */
+	private readonly home = new Map<string, CameraState>();
+
+	/** The camera that fits the volume into each viewport, at its last size. */
+	private readonly fitted = new Map<string, CameraState>();
+
 	/** Each viewer owns its renderer and must call {@link destroy} on teardown. */
 	static async create(name: string): Promise<Renderer> {
 		await ensureCornerstoneInitialized();
-		return new Renderer(createRenderingEngine(name));
+		return new Renderer(createRenderingEngine(name), name);
 	}
 
 	get id(): string {
@@ -137,17 +148,27 @@ export class Renderer {
 	/** Replace every viewport. */
 	setViewports(specs: ViewportSpec[]): void {
 		this.mapped.clear();
+		this.home.clear();
+		this.fitted.clear();
 		this.engine.setViewports(specs.map(toInput));
-		for (const spec of specs) shareWarningStyle(spec);
+		for (const spec of specs) this.prepare(spec);
+	}
+
+	private prepare(spec: ViewportSpec): void {
+		shareWarningStyle(spec);
+		const viewport = this.viewport(spec.id);
+		if (viewport) viewport.getFrameOfReferenceUID = () => this.frame;
 	}
 
 	addViewport(spec: ViewportSpec): void {
 		this.engine.enableElement(toInput(spec));
-		shareWarningStyle(spec);
+		this.prepare(spec);
 	}
 
 	removeViewport(id: string): void {
 		this.mapped.delete(id);
+		this.home.delete(id);
+		this.fitted.delete(id);
 		try {
 			this.engine.disableElement(id);
 		} catch {
@@ -155,8 +176,21 @@ export class Renderer {
 		}
 	}
 
+	/** Fit the viewports to their elements, and volumes that were not zoomed or moved too. */
 	resize(): void {
+		const untouched = [...this.fitted.keys()].flatMap((id) => {
+			const now = this.getCamera(id);
+			const fit = this.fitted.get(id);
+			return now && fit && sameFraming(now, fit) ? [{ id, now }] : [];
+		});
 		this.engine.resize();
+		for (const { id, now } of untouched) {
+			const canvas = this.canvas(id);
+			if (!canvas?.clientWidth || !canvas.clientHeight) continue;
+			this.fit(id);
+			const { parallelScale } = this.getCamera(id) ?? {};
+			this.updateCamera(id, { ...now, parallelScale });
+		}
 	}
 
 	/** Redraw one viewport, or all of them. */
@@ -187,11 +221,28 @@ export class Renderer {
 
 	// ─── Volume and window ────────────────────────────────────────────────────
 
-	/** Show a volume. Resolves to false if the viewport is gone. */
+	/** Whether a viewport shows a volume that still exists: one being replaced may not. */
+	hasVolume(id: string): boolean {
+		const shown = this.viewport(id)?.getDefaultActor?.()?.referencedId;
+		return !!shown && cache.getVolume(shown) !== undefined;
+	}
+
+	/** Show a volume. Resolves to false if the viewport is gone, or goes meanwhile. */
 	async setVolume(id: string, volumeId: string): Promise<boolean> {
+		this.withPreset.delete(id);
 		const viewport = this.viewport(id);
 		if (!viewport || !("setVolumes" in viewport)) return false;
-		await viewport.setVolumes([{ volumeId }]);
+		try {
+			await viewport.setVolumes([{ volumeId }]);
+		} catch (err) {
+			if (this.viewport(id) === viewport) throw err;
+		}
+		if (this.viewport(id) !== viewport) return false;
+		const camera = this.getCamera(id);
+		if (camera) {
+			this.fitted.set(id, camera);
+			if (!this.home.has(id)) this.home.set(id, camera);
+		}
 		refreshVolume(volumeId);
 		return true;
 	}
@@ -232,8 +283,9 @@ export class Renderer {
 			: undefined;
 	}
 
-	/** Set the window without redrawing. */
+	/** Set the window without redrawing. The colours of a 3D preset stay as they are. */
 	setVoi(id: string, range: VOIRange): void {
+		if (this.withPreset.has(id) || !this.hasVolume(id)) return;
 		this.viewport(id)?.setProperties?.({ voiRange: range });
 	}
 
@@ -242,6 +294,7 @@ export class Renderer {
 	 * is what stops linked viewports from bouncing one value back and forth.
 	 */
 	updateVoi(id: string, range: VOIRange): void {
+		if (this.withPreset.has(id)) return;
 		const current = this.getVoi(id);
 		if (current && voiClose(current, range)) return;
 		this.setVoi(id, range);
@@ -277,18 +330,54 @@ export class Renderer {
 		viewport.render();
 	}
 
-	/** Back to the default framing. */
+	/** Back to the first orientation and the default framing. */
 	resetCamera(id: string): void {
+		const home = this.home.get(id);
+		if (home) this.updateCamera(id, home);
+		this.fit(id);
+		this.render(id);
+	}
+
+	private fit(id: string): void {
+		this.viewport(id)?.resetCamera?.();
+		const camera = this.getCamera(id);
+		if (camera) this.fitted.set(id, camera);
+	}
+
+	/**
+	 * How far the volume lies inside each edge of its viewport, in CSS pixels.
+	 * Negative where it reaches past the edge.
+	 */
+	imageInsets(id: string): Record<Edge, number> | undefined {
 		const viewport = this.viewport(id);
-		viewport?.resetCamera?.();
-		viewport?.render();
+		const image = this.actor(id)?.getMapper()?.getInputData();
+		if (!viewport || !image) return undefined;
+		const [i, j, k] = image.getDimensions();
+		const { clientWidth: width, clientHeight: height } = viewport.getCanvas();
+		const insets = { top: height, right: width, bottom: height, left: width };
+		for (let corner = 0; corner < 8; corner++) {
+			const [x, y] = viewport.worldToCanvas(
+				image.indexToWorld([
+					corner & 1 ? i - 0.5 : -0.5,
+					corner & 2 ? j - 0.5 : -0.5,
+					corner & 4 ? k - 0.5 : -0.5,
+				]) as Types.Point3,
+			);
+			insets.left = Math.min(insets.left, x);
+			insets.right = Math.min(insets.right, width - x);
+			insets.top = Math.min(insets.top, y);
+			insets.bottom = Math.min(insets.bottom, height - y);
+		}
+		return Object.values(insets).every(Number.isFinite) ? insets : undefined;
 	}
 
 	sliceCount(id: string): number {
+		if (!this.hasVolume(id)) return 1;
 		return Math.max(1, this.viewport(id)?.getNumberOfSlices?.() ?? 1);
 	}
 
 	sliceIndex(id: string): number {
+		if (!this.hasVolume(id)) return 0;
 		return Math.max(0, this.viewport(id)?.getCurrentImageIdIndex?.() ?? 0);
 	}
 
@@ -314,8 +403,17 @@ export class Renderer {
 		return (presets ?? []).map((p) => p.name);
 	}
 
+	/** 3D viewports that have the colours of a preset. */
+	private readonly withPreset = new Set<string>();
+
 	setPreset(id: string, name: string): void {
 		this.viewport(id)?.setProperties?.({ preset: name });
+		this.withPreset.add(id);
+	}
+
+	/** Let the window decide the colours again, from the next {@link setVoi} on. */
+	clearPreset(id: string): void {
+		this.withPreset.delete(id);
 	}
 
 	private opacityFunction(id: string): ScalarOpacityFunction | undefined {
@@ -335,20 +433,11 @@ export class Renderer {
 		});
 	}
 
-	/** Overwrite nodes in place; the count must match {@link opacityNodes}. */
-	updateOpacityNodes(id: string, nodes: OpacityNode[]): void {
-		const fn = this.opacityFunction(id);
-		if (!fn) return;
-		nodes.forEach((node, i) => {
-			fn.setNodeValue(i, node);
-		});
-	}
-
-	/** Replace the whole opacity function with `[value, opacity]` points. */
-	setOpacityPoints(id: string, points: [number, number][]): void {
+	/** Replace the whole opacity function. */
+	setOpacityNodes(id: string, nodes: OpacityNode[]): void {
 		const fn = this.opacityFunction(id);
 		if (!fn) return;
 		fn.removeAllPoints();
-		for (const [value, opacity] of points) fn.addPoint(value, opacity);
+		for (const node of nodes) fn.addPointLong(...node);
 	}
 }

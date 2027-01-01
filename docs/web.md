@@ -54,8 +54,8 @@ Attributes: `layout`, and those of the [controls](#controls). Everything else is
 | `setLayout("single" \| "mpr" \| "mpr+3d")`, `setLayouts([...])` | Sets the layout, or limits the choice |
 | `configureToolbar({ theme, icons, shape, … })` | Changes how the [controls](#controls) look, and which ones there are |
 | `setPrimaryTool(id)`, `setToolConfig(config)` | Chooses what the mouse does |
-| `getAnnotations()`, `setAnnotations([...])`, `clearAnnotations()` | Reads and writes measurements. Nothing is stored for you |
-| `getState()`, `applyState(state)`, `undo()`, `redo()` | Saves and restores the view |
+| `getAnnotations()`, `setAnnotations([...])`, `clearAnnotations()` | Reads and writes the measurements of this viewer, with their values |
+| `getState()`, `applyState(state)`, `undo()`, `redo()` | Saves and restores the view and the measurements, but not zoom, pan, rotation or slices. Keeping the state between visits is up to your page |
 | `resetView()`, `saveImage()` | |
 
 | Event | When |
@@ -70,6 +70,18 @@ The [examples](https://hakkelt.github.io/kvader/playground/) show each of these 
 The mouse wheel moves through the slices of a view. So do the two buttons in its corner, the arrow
 keys (for the view last clicked), and dragging with the Scroll tool.
 Time has a slider below the images, and every other dimension a number field in the bar. All numbers on screen count from 1; the API counts from 0.
+
+Click a measurement to select it, or draw one, and press Delete to remove it. The Measure menu does the same.
+A measurement belongs to its viewer, and shows on both sides of a comparison.
+
+The left mouse button uses the tool chosen in the bar, the middle one pans and the right one zooms.
+In the 3D view the left button always rotates, and with Shift it pans.
+The "More" menu changes that, and the browser remembers it.
+
+Two compared volumes share window and position, whichever side you change. To set them apart,
+unlock "Same window changes" or "Move together", change one side, and lock it again: the difference then stays.
+
+In the 3D menu, a preset brings its own opacity curve. Drag its points, click to add one, and double-click one to remove it.
 
 `configureToolbar` takes any of these. One that you leave out stays as it is.
 

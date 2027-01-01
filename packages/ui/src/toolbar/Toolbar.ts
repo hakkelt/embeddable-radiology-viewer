@@ -12,7 +12,9 @@ import {
 	type MouseInput,
 	type MouseToolBinding,
 	PRIMARY_TOOL_LABELS,
+	PRIMARY_TOOL_NAMES,
 	type PrimaryToolId,
+	primaryToolFor,
 	REPRESENTATIONS,
 	type Representation,
 	type Selection,
@@ -37,8 +39,6 @@ import {
 } from "./icons.js";
 import {
 	assignInput,
-	BINDABLE_TOOL_LABELS,
-	BINDABLE_TOOLS,
 	type BindableTool,
 	MOUSE_INPUT_LABELS,
 	MOUSE_INPUTS,
@@ -105,6 +105,8 @@ export interface ToolbarExtraButton {
 export interface ComparisonSelectionDetail {
 	name: string;
 	value: number;
+	/** Take the first volume along, so that their difference stays. */
+	together?: boolean;
 }
 
 export interface SliceChangeDetail {
@@ -285,6 +287,8 @@ export class VolumeToolbar extends LitElement {
 	} = {};
 	/** Comparison-side selection, for the second slider of an axis under a split. */
 	@property({ attribute: false }) comparisonSelection: Selection = {};
+	/** How far the second volume is ahead on each axis held at a constant difference. */
+	@property({ attribute: false }) axisOffsets: Selection = {};
 
 	// ─── Host-facing configuration (`configureToolbar`) ─────────
 	@property({ reflect: true }) position: ToolbarPosition = "top";
@@ -318,6 +322,8 @@ export class VolumeToolbar extends LitElement {
 	@property({ attribute: false }) layout: LayoutPreset = "single";
 	/** Which tool owns the primary mouse button. */
 	@property({ attribute: false }) primaryTool: PrimaryToolId = "wwwc";
+	/** Set by the element: a measurement is selected, and can be deleted. */
+	@property({ attribute: false }) measurementSelected = false;
 	/** Set by the element: true when the current layout contains a 3D cell. */
 	@property({ type: Boolean }) has3d = false;
 	@property({ attribute: false }) presets3d: string[] = [];
@@ -825,6 +831,18 @@ export class VolumeToolbar extends LitElement {
 			pressed: active,
 			items: [
 				...ids.map((id) => this.toolItem(id)),
+				...(this.measurementSelected
+					? [
+							{
+								label: "Delete selected measurement",
+								icon: "delete" as const,
+								key: "Del",
+								role: "delete-measurement",
+								pick: () =>
+									this.emit<void>("kvader-delete-measurement", undefined),
+							},
+						]
+					: []),
 				{
 					label: "Delete all measurements",
 					icon: "delete",
@@ -943,6 +961,7 @@ export class VolumeToolbar extends LitElement {
 			),
 			["Previous slice", "↑"],
 			["Next slice", "↓"],
+			["Delete the selected measurement", "Del"],
 			["Reset view", OUTPUT_SHORTCUTS.reset],
 			["Save image", OUTPUT_SHORTCUTS["save-image"]],
 			["Play or pause", OUTPUT_SHORTCUTS.play],
@@ -996,29 +1015,38 @@ export class VolumeToolbar extends LitElement {
 		return html`
       <div class="section">
         <h3>Mouse</h3>
-        ${MOUSE_INPUTS.map(
-					(input: MouseInput) => html`
-            <label class="field" data-input=${input}>
-              <span>${MOUSE_INPUT_LABELS[input]}</span>
-              <select
-                aria-label=${`${MOUSE_INPUT_LABELS[input]} tool`}
-                .value=${map[input]}
-                @change=${(e: Event) =>
-									this.emitBindingChange(
-										toBindingList(
-											assignInput(map, input, read(e) as BindableTool),
-										),
-									)}
-              >
-                ${BINDABLE_TOOLS.map(
-									(t) =>
-										html`<option value=${t} ?selected=${map[input] === t}>${BINDABLE_TOOL_LABELS[t]}</option>`,
-								)}
-              </select>
-            </label>
-          `,
-				)}
+        ${MOUSE_INPUTS.map((input: MouseInput) => this.renderBinding(map, input))}
       </div>
+    `;
+	}
+
+	/** The left button always carries the chosen tool, which can be a measurement. */
+	private renderBinding(map: ReturnType<typeof toInputMap>, input: MouseInput) {
+		const left = input === "left";
+		const chosen = left ? this.primaryTool : primaryToolFor(map[input]);
+		const ids: PrimaryToolId[] = [...MANIPULATION_TOOL_IDS];
+		if (!ids.includes(chosen)) ids.push(chosen);
+		return html`
+      <label class="field" data-input=${input}>
+        <span>${MOUSE_INPUT_LABELS[input]}</span>
+        <select
+          aria-label=${`${MOUSE_INPUT_LABELS[input]} tool`}
+          .value=${chosen}
+          @change=${(e: Event) => {
+						const id = read(e) as PrimaryToolId;
+						const tool = PRIMARY_TOOL_NAMES[id] as BindableTool;
+						this.emitBindingChange(
+							toBindingList(assignInput(map, input, tool)),
+						);
+						if (left) this.emit<PrimaryToolId>("kvader-tool-change", id);
+					}}
+        >
+          ${ids.map(
+						(id) =>
+							html`<option value=${id} ?selected=${id === chosen}>${PRIMARY_TOOL_LABELS[id]}</option>`,
+					)}
+        </select>
+      </label>
     `;
 	}
 
@@ -1237,7 +1265,7 @@ export class VolumeToolbar extends LitElement {
 						second
 							? html`
                 <span>${name} B</span>
-                ${row(second, "comparison-frame", `Comparison ${name}`, this.comparisonSelection[name] ?? 0, (to) => this.emitComparison(name, to))}
+                ${row(second, "comparison-frame", `Comparison ${name}`, this.comparisonSelection[name] ?? 0, (to) => this.emitComparison(name, to, link?.policy === "offset"))}
                 <span class="value">${positionLabel(second, this.comparisonSelection[name] ?? 0) || `/ ${second.size}`}</span>
               `
 							: nothing
@@ -1308,7 +1336,7 @@ export class VolumeToolbar extends LitElement {
     `;
 	}
 
-	/** Counts from 1. A number out of range is marked, and gone when the field loses the focus. */
+	/** A position, counted from 1. */
 	private renderNumber(field: {
 		label: string;
 		role: string;
@@ -1317,7 +1345,29 @@ export class VolumeToolbar extends LitElement {
 		count: number;
 		pick: (index: number) => void;
 	}) {
-		const { index, count } = field;
+		const { index, count, pick, ...rest } = field;
+		return this.renderInteger({
+			...rest,
+			value: index + 1,
+			min: 1,
+			max: count,
+			of: count,
+			pick: (position) => pick(position - 1),
+		});
+	}
+
+	/** A number out of range is marked, and gone when the field loses the focus. */
+	private renderInteger(field: {
+		label: string;
+		role: string;
+		axis?: string;
+		value: number;
+		min: number;
+		max: number;
+		of?: number;
+		pick: (value: number) => void;
+	}) {
+		const { value, min, max, of } = field;
 		return html`
       <span class="number">
         <input
@@ -1325,13 +1375,13 @@ export class VolumeToolbar extends LitElement {
           data-role=${field.role}
           data-axis=${field.axis ?? nothing}
           aria-label=${field.label}
-          min="1"
-          max=${count}
-          .value=${String(index + 1)}
+          min=${min}
+          max=${max}
+          .value=${String(value)}
           @change=${(e: Event) => {
 						const input = e.target as HTMLInputElement;
-						const next = input.valueAsNumber - 1;
-						const valid = Number.isInteger(next) && next >= 0 && next < count;
+						const next = input.valueAsNumber;
+						const valid = Number.isInteger(next) && next >= min && next <= max;
 						input.ariaInvalid = valid ? null : "true";
 						if (valid) field.pick(next);
 					}}
@@ -1339,10 +1389,10 @@ export class VolumeToolbar extends LitElement {
 						const input = e.target as HTMLInputElement;
 						if (!input.ariaInvalid) return;
 						input.ariaInvalid = null;
-						input.value = String(index + 1);
+						input.value = String(value);
 					}}
         />
-        <span class="of">/ ${count}</span>
+        ${of === undefined ? nothing : html`<span class="of">/ ${of}</span>`}
       </span>
     `;
 	}
@@ -1366,8 +1416,7 @@ export class VolumeToolbar extends LitElement {
 	private renderAxisLink(link: AxisLinkRow) {
 		const { name, policy, linkable } = link;
 		const axis = this.comparisonAxis(link);
-		const difference =
-			(this.comparisonSelection[name] ?? 0) - (this.selection[name] ?? 0);
+		const difference = this.axisOffsets[name] ?? 0;
 		const hint = linkable
 			? `B follows A in ${name}: ${POLICY_HINTS[policy]}`
 			: `${name} is on one side only`;
@@ -1391,7 +1440,12 @@ export class VolumeToolbar extends LitElement {
           <span>${name}: ${linkable ? POLICY_HINTS[policy] : "one side only"}</span>
         </button>
         ${
-					axis
+					axis && policy === "offset"
+						? this.renderDifference(axis, difference)
+						: nothing
+				}
+        ${
+					axis && policy === "free"
 						? this.renderAxisField({
 								axis,
 								label: `Comparison ${name} index`,
@@ -1413,10 +1467,32 @@ export class VolumeToolbar extends LitElement {
     `;
 	}
 
-	private emitComparison(name: string, value: number): void {
+	/** The constant difference itself. B can only go where it has a position. */
+	private renderDifference(axis: AxisSelectorSpec, difference: number) {
+		const { name, size } = axis;
+		const at = this.selection[name] ?? 0;
+		const label = `${name} difference, B minus A`;
+		return html`
+      <label class="field axis" title=${label}>
+        <span>B − A</span>
+        ${this.renderInteger({
+					label,
+					role: "comparison-offset",
+					axis: name,
+					value: difference,
+					min: -at,
+					max: size - 1 - at,
+					pick: (by) => this.emitComparison(name, at + by),
+				})}
+      </label>
+    `;
+	}
+
+	private emitComparison(name: string, value: number, together = false): void {
 		this.emit<ComparisonSelectionDetail>("kvader-comparison-selection-change", {
 			name,
 			value,
+			together,
 		});
 	}
 
@@ -1465,21 +1541,49 @@ export class VolumeToolbar extends LitElement {
 	}
 
 	private draggedPoint: number | null = null;
+	/** When a click last added a point, so that its double-click keeps it. */
+	private pointAdded = 0;
+
+	private setCurve(points: [number, number][]): void {
+		this.opacityCurve3d = points;
+		this.emit<[number, number][]>("kvader-opacity-curve-change", points);
+	}
 
 	/** Move one point of the opacity graph. The ends keep their x, and points never pass each other. */
 	private movePoint(i: number, x: number, y: number): void {
 		const points = this.opacityCurve3d;
 		const [before, after] = [points[i - 1], points[i + 1]];
-		const next = points.map(([px, py]): [number, number] => [px, py]);
-		next[i] = [
-			before && after ? clamp(x, before[0], after[0]) : points[i][0],
+		const gap = 0.002;
+		const moved: [number, number] = [
+			before && after
+				? clamp(x, before[0] + gap, after[0] - gap)
+				: points[i][0],
 			clamp(y, 0, 1),
 		];
-		this.opacityCurve3d = next;
-		this.emit<[number, number][]>("kvader-opacity-curve-change", next);
+		this.setCurve(points.map((p, j) => (j === i ? moved : p)));
 	}
 
-	/** Opacity over intensity: drag the points, or move them with the arrow keys. */
+	/** Returns where the new point is in the list: always between the two ends. */
+	private addPoint(x: number, y: number): number {
+		const points = [...this.opacityCurve3d];
+		const after = points.findIndex(([px]) => px > x);
+		const i = after < 0 ? points.length - 1 : Math.max(1, after);
+		points.splice(i, 0, [x, y]);
+		this.opacityCurve3d = points;
+		this.movePoint(i, x, y);
+		return i;
+	}
+
+	private removePoint(i: number): void {
+		const points = this.opacityCurve3d;
+		if (i > 0 && i < points.length - 1)
+			this.setCurve(points.filter((_, j) => j !== i));
+	}
+
+	/**
+	 * Opacity over intensity. Points are dragged, or moved with the arrow keys; a
+	 * click or Insert adds one, a double-click or Delete removes one.
+	 */
 	private renderOpacityGraph() {
 		const W = 220;
 		const H = 80;
@@ -1487,30 +1591,58 @@ export class VolumeToolbar extends LitElement {
 		const px = (x: number) => M + x * (W - 2 * M);
 		const py = (y: number) => H - M - y * (H - 2 * M);
 		const points = this.opacityCurve3d;
-		const drag = (e: PointerEvent) => {
-			if (this.draggedPoint === null) return;
+		const at = (e: MouseEvent): [number, number] => {
 			const r = (e.currentTarget as SVGElement).getBoundingClientRect();
 			const sx = ((e.clientX - r.left) / r.width) * W;
 			const sy = ((e.clientY - r.top) / r.height) * H;
-			this.movePoint(
-				this.draggedPoint,
-				(sx - M) / (W - 2 * M),
-				(H - M - sy) / (H - 2 * M),
+			return [(sx - M) / (W - 2 * M), (H - M - sy) / (H - 2 * M)];
+		};
+		const grab = (e: PointerEvent) => {
+			const dot = (e.target as Element).closest<SVGElement>(
+				"[data-point-index]",
 			);
+			if (dot) this.draggedPoint = Number(dot.dataset.pointIndex);
+			else {
+				this.draggedPoint = this.addPoint(...at(e));
+				this.pointAdded = e.timeStamp;
+			}
+			try {
+				(e.currentTarget as SVGElement).setPointerCapture(e.pointerId);
+			} catch {
+				// A synthetic event has no pointer to capture.
+			}
+		};
+		const drag = (e: PointerEvent) => {
+			if (this.draggedPoint !== null)
+				this.movePoint(this.draggedPoint, ...at(e));
 		};
 		const release = () => {
 			this.draggedPoint = null;
 		};
-		const nudge = (e: KeyboardEvent, i: number) => {
+		// The pointer was captured, so the event names the graph and not the point.
+		const remove = (e: MouseEvent) => {
+			if (e.timeStamp - this.pointAdded < 600) return;
+			const [x, y] = at(e);
+			const near = points.findIndex(
+				([qx, qy]) => Math.hypot(px(qx) - px(x), py(qy) - py(y)) < 9,
+			);
+			this.removePoint(near);
+		};
+		const key = (e: KeyboardEvent, i: number) => {
+			const [x, y] = points[i];
 			const step = {
 				ArrowUp: [0, 0.05],
 				ArrowDown: [0, -0.05],
 				ArrowLeft: [-0.02, 0],
 				ArrowRight: [0.02, 0],
 			}[e.key];
-			if (!step) return;
+			const next = points[i + 1];
+			if (step) this.movePoint(i, x + step[0], y + step[1]);
+			else if (e.key === "Delete" || e.key === "Backspace") this.removePoint(i);
+			else if (e.key === "Insert" && next)
+				this.addPoint((x + next[0]) / 2, (y + next[1]) / 2);
+			else return;
 			e.preventDefault();
-			this.movePoint(i, points[i][0] + step[0], points[i][1] + step[1]);
 		};
 		return html`
       <svg
@@ -1521,9 +1653,11 @@ export class VolumeToolbar extends LitElement {
         width=${W}
         height=${H}
         viewBox=${`0 0 ${W} ${H}`}
+        @pointerdown=${grab}
         @pointermove=${drag}
         @pointerup=${release}
         @pointercancel=${release}
+        @dblclick=${remove}
       >
         <polyline
           points=${points.map(([x, y]) => `${px(x)},${py(y)}`).join(" ")}
@@ -1545,19 +1679,12 @@ export class VolumeToolbar extends LitElement {
               cx=${px(x)}
               cy=${py(y)}
               r="6"
-              @keydown=${(e: KeyboardEvent) => nudge(e, i)}
-              @pointerdown=${(e: PointerEvent) => {
-								this.draggedPoint = i;
-								try {
-									(e.target as SVGElement).setPointerCapture(e.pointerId);
-								} catch {
-									// A synthetic event has no pointer to capture.
-								}
-							}}
+              @keydown=${(e: KeyboardEvent) => key(e, i)}
             />
           `,
 				)}
       </svg>
+      <p class="note">Click to add a point, double-click to remove one.</p>
     `;
 	}
 
@@ -1572,7 +1699,7 @@ export class VolumeToolbar extends LitElement {
         <div class="section">
           <button
             type="button"
-            class="action"
+            class="action main"
             data-role="save-image"
             aria-keyshortcuts=${OUTPUT_SHORTCUTS["save-image"]}
             title=${`Save image (${OUTPUT_SHORTCUTS["save-image"].toUpperCase()})`}

@@ -23,13 +23,20 @@ export const MAX_CELLS = 4;
 /** Size of the orientation labels, in CSS pixels. */
 export const LABEL_PX = 13;
 
+/** Beside the image (`--gap` from the edge of the cell), but never out of view. */
 const LABEL_PLACEMENT: Record<Edge, string> = {
-	top: "top:var(--kvader-label-top,6px);left:50%;transform:translateX(-50%)",
-	right: "right:6px;top:50%;transform:translateY(-50%)",
+	top: "top:max(var(--kvader-label-top,6px),var(--gap,0px));left:50%;transform:translateX(-50%)",
+	right: "right:max(6px,var(--gap,0px));top:50%;transform:translateY(-50%)",
 	bottom:
-		"bottom:var(--kvader-label-bottom,6px);left:50%;transform:translateX(-50%)",
-	left: "left:6px;top:50%;transform:translateY(-50%)",
+		"bottom:max(var(--kvader-label-bottom,6px),var(--gap,0px));left:50%;transform:translateX(-50%)",
+	left: "left:max(6px,var(--gap,0px));top:50%;transform:translateY(-50%)",
 };
+
+/** The room a label takes between the image and the edge of the cell, with some air. */
+function labelExtent(edge: Edge, text: string): number {
+	const upright = edge === "top" || edge === "bottom";
+	return upright ? LABEL_PX + 7 : LABEL_PX * 0.8 * text.length + 6;
+}
 
 /** `[min, max]` of the node x positions — the domain the graph normalises over. */
 function nodeXRange(nodes: OpacityNode[]): [number, number] {
@@ -107,16 +114,24 @@ function rotateAboutAxis(v: Point3, axis: Point3, rad: number): Point3 {
 
 let blockSeq = 0;
 
-function setEdgeLabel(host: HTMLElement, edge: Edge, text: string): void {
+function setEdgeLabel(
+	host: HTMLElement,
+	edge: Edge,
+	text: string,
+	inset = 0,
+): void {
 	let el = host.querySelector<HTMLElement>(`[data-edge="${edge}"]`);
 	if (!el && text) {
 		el = document.createElement("span");
 		el.dataset.edge = edge;
-		el.style.cssText = `position:absolute;z-index:4;pointer-events:none;color:#fff;font:600 ${LABEL_PX}px system-ui,sans-serif;text-shadow:0 0 3px #000,0 0 3px #000;${LABEL_PLACEMENT[edge]}`;
+		el.style.cssText = `position:absolute;z-index:4;pointer-events:none;color:#fff;font:600 ${LABEL_PX}px/${LABEL_PX + 3}px system-ui,sans-serif;text-shadow:0 0 3px #000,0 0 3px #000;${LABEL_PLACEMENT[edge]}`;
 		host.appendChild(el);
 	}
 	// The camera moves on every frame of a drag; the text rarely changes.
 	if (el && el.textContent !== text) el.textContent = text;
+	const gap = `${Math.max(0, Math.round(inset - labelExtent(edge, text)))}px`;
+	if (el && el.style.getPropertyValue("--gap") !== gap)
+		el.style.setProperty("--gap", gap);
 }
 
 /**
@@ -176,12 +191,9 @@ export class Block {
 		this.background = background;
 		// The user's live window survives the rebuild; reading it after the
 		// teardown would be too late.
-		const liveVoi = this.getPrimaryVoi();
-		if (this.attached.primary && liveVoi)
-			this.attached.primary = {
-				...this.attached.primary,
-				voiRange: liveVoi,
-			};
+		this.windowToRestore = this.getPrimaryVoi() ?? this.windowToRestore;
+		this.rememberSlices("primary");
+		delete this.swapping.primary;
 		this.destroyLayout();
 
 		const resolved = isPreset(layout) ? resolvePreset(layout) : layout;
@@ -262,7 +274,10 @@ export class Block {
 		this.container.appendChild(grid);
 		this.renderer.setViewports(viewports);
 
-		this.resizeObserver = new ResizeObserver(() => this.renderer?.resize());
+		this.resizeObserver = new ResizeObserver(() => {
+			this.renderer?.resize();
+			this.updateOrientationLabels();
+		});
 		this.resizeObserver.observe(this.container);
 
 		this.setupVoiSync();
@@ -278,31 +293,38 @@ export class Block {
 	}
 
 	/**
-	 * Live window/level sync across every primary viewport in the layout (MPR:
+	 * Live window/level sync across the cells of the layout, per side (MPR:
 	 * a `WindowLevelTool` drag on axial should update coronal/sagittal too).
 	 * This is distinct from {@link LinkManager}, which only couples a cell's
 	 * primary and comparison side — this couples sibling cells of the *same*
 	 * side. A `suppress` flag plus a closeness check keep it from bouncing.
 	 */
 	private setupVoiSync(): void {
+		for (const cell of this.cells)
+			this.unsubscribe.push(this.shareVoi("primary", cell, cell.element));
+	}
+
+	/** Pass a window set on one side of `source` to that side of every other cell. */
+	private shareVoi(side: Side, source: Cell, element: HTMLElement): () => void {
 		const renderer = this.renderer;
-		if (this.cells.length < 2 || !renderer) return;
-		for (const source of this.cells) {
-			this.unsubscribe.push(
-				renderer.on(source.element, "voi", (detail) => {
-					const range = detail?.range;
-					if (this.suppressVoiSync || !range) return;
-					this.suppressVoiSync = true;
-					try {
-						for (const target of this.cells)
-							if (target !== source)
-								renderer.updateVoi(target.primaryViewportId, range);
-					} finally {
-						this.suppressVoiSync = false;
-					}
-				}),
-			);
-		}
+		if (!renderer) return () => {};
+		return renderer.on(element, "voi", (detail) => {
+			const range = detail?.range;
+			if (this.suppressVoiSync || this.swapping[side] || !range) return;
+			this.suppressVoiSync = true;
+			try {
+				for (const target of this.cells)
+					if (target !== source)
+						renderer.updateVoi(
+							side === "primary"
+								? target.primaryViewportId
+								: target.comparisonViewportId,
+							range,
+						);
+			} finally {
+				this.suppressVoiSync = false;
+			}
+		});
 	}
 
 	/** Report the slices and the window as they change. */
@@ -358,8 +380,17 @@ export class Block {
 			const host = cell.element.parentElement;
 			if (!host) continue;
 			const texts = this.edgeTexts(cell);
+			const insets = this.renderer?.imageInsets(cell.primaryViewportId);
+			const right = this.comparisonEnabled
+				? this.renderer?.imageInsets(cell.comparisonViewportId)
+				: insets;
 			for (const edge of Object.keys(LABEL_PLACEMENT) as Edge[])
-				setEdgeLabel(host, edge, texts[edge] ?? "");
+				setEdgeLabel(
+					host,
+					edge,
+					texts[edge] ?? "",
+					(edge === "right" ? right : insets)?.[edge],
+				);
 		}
 	}
 
@@ -396,18 +427,29 @@ export class Block {
 	 * prevent (see model/types.ts). Never rely on inference for this.
 	 */
 	async setVolume(shown: ShownVolume, side: Side = "primary"): Promise<void> {
+		if (side === "primary") {
+			this.slices.primary.clear();
+			this.windowToRestore = undefined;
+		}
 		await this.attachVolume(side, shown);
 	}
 
 	/**
-	 * Swap one side to another copy of the volume it shows, for example at a
-	 * higher resolution, leaving the cameras where the user put them.
+	 * Swap one side to another copy of the volume it shows, at a higher
+	 * resolution or in another representation, leaving the cameras where the user put them.
+	 * `window` is the one to show it with, if not its own.
 	 */
-	async replaceVolume(side: Side, shown: ShownVolume): Promise<void> {
+	async replaceVolume(
+		side: Side,
+		shown: ShownVolume,
+		window?: VOIRange,
+	): Promise<void> {
 		const cameras = this.viewportIds(side).map(
 			(id) => [id, this.renderer?.getCamera(id)] as const,
 		);
-		await this.attachVolume(side, shown);
+		this.rememberSlices(side);
+		// Interrupted by another swap or layout, which has its own cameras.
+		if (!(await this.attachVolume(side, shown, window))) return;
 		for (const [id, camera] of cameras)
 			if (camera) this.renderer?.updateCamera(id, camera);
 	}
@@ -419,10 +461,16 @@ export class Block {
 	 * invented), and a new volume resets it, so any path that forgot the follow-up call would silently
 	 * start inventing voxel values.
 	 */
-	private async attachVolume(side: Side, shown: ShownVolume): Promise<void> {
+	private async attachVolume(
+		side: Side,
+		shown: ShownVolume,
+		window = shown.voiRange,
+	): Promise<boolean> {
 		const { volumeId, voiRange, colormap = "gray" } = shown;
 		const renderer = this.renderer;
-		if (!renderer) return;
+		if (!renderer) return false;
+		const swap = { window };
+		this.swapping[side] = swap;
 		// Remembered so a layout change can put the same volumes back on the new
 		// viewports itself — see {@link restoreVolumes}.
 		this.attached[side] = shown;
@@ -436,19 +484,27 @@ export class Block {
 						? cell.primaryViewportId
 						: cell.comparisonViewportId;
 				if (!(await renderer.setVolume(id, volumeId))) return;
+				if (this.swapping[side] !== swap) return;
 				renderer.setColormap(id, colormap);
-				if (voiRange) renderer.setVoi(id, voiRange);
+				if (swap.window) renderer.setVoi(id, swap.window);
 				if (cell.viewportType === "3d") this.initTransferFunction(id, voiRange);
 				renderer.setNearestInterpolation(id);
 				renderer.render(id);
 			}),
 		);
+		if (this.swapping[side] !== swap) return false;
+		delete this.swapping[side];
 		this.applyOpacityScale();
 		this.updateOrientationLabels();
+		return true;
 	}
+
+	/** The window each side will have once the volume that is being put on it is there. */
+	private swapping: Partial<Record<Side, { window?: VOIRange }>> = {};
 
 	/** What is attached to each side, for re-attachment after a layout rebuild. */
 	private attached: Partial<Record<Side, ShownVolume>> = {};
+	private windowToRestore: VOIRange | undefined;
 
 	/**
 	 * Put the volumes back on the viewports after a layout change rebuilt them.
@@ -462,7 +518,10 @@ export class Block {
 	 */
 	async restoreVolumes(): Promise<void> {
 		const primary = this.attached.primary;
-		if (primary) await this.attachVolume("primary", primary);
+		if (primary) {
+			await this.attachVolume("primary", primary, this.windowToRestore);
+			this.restoreSlices("primary");
+		}
 		const comparison = this.attached.comparison;
 		if (comparison && this.comparisonEnabled)
 			await this.attachVolume("comparison", comparison);
@@ -474,12 +533,15 @@ export class Block {
 	}
 
 	getVoi(side: Side): VOIRange | undefined {
+		const swap = this.swapping[side];
+		if (swap?.window) return swap.window;
 		const id = this.viewportIds(side)[0];
 		return id === undefined ? undefined : this.renderer?.getVoi(id);
 	}
 
 	/** Apply a VOI to every primary viewport without re-attaching the volume (cheap; no GPU re-upload). */
 	setPrimaryVoi(voiRange: VOIRange): void {
+		if (this.swapping.primary) this.swapping.primary.window = voiRange;
 		for (const id of this.viewportIds("primary")) {
 			this.renderer?.setVoi(id, voiRange);
 			this.renderer?.render(id);
@@ -487,14 +549,15 @@ export class Block {
 	}
 
 	/**
-	 * Reset every viewport's camera to its default framing — the Output group's
+	 * Reset every primary camera to its default framing — the Output group's
 	 * "Reset view". VOI is *not* touched here: the caller owns the value range
 	 * for the representation currently shown and re-applies it with
 	 * {@link setPrimaryVoi}, which is the only way to avoid cornerstone's
 	 * default-range inference (see {@link setVolume}).
 	 */
 	resetCameras(): void {
-		for (const id of this.viewportIds()) this.renderer?.resetCamera(id);
+		for (const id of this.viewportIds("primary"))
+			this.renderer?.resetCamera(id);
 	}
 
 	// ─── 3D transfer function ──────────────
@@ -516,16 +579,23 @@ export class Block {
 
 	/**
 	 * Apply a volume-rendering preset to every 3D viewport (primary and
-	 * comparison alike, so a split shows one preset rather than two). The
-	 * opacity scale is re-applied afterwards, since the preset overwrites the
-	 * transfer function it multiplies.
+	 * comparison alike, so a split shows one preset rather than two). It brings
+	 * its own opacity: an earlier graph or scale is dropped. `null` is the
+	 * automatic one.
 	 */
-	setVolume3dPreset(name: string): void {
+	setVolume3dPreset(name: string | null): void {
 		if (!this.renderer) return;
 		this.preset3d = name;
-		for (const id of this.allVolume3dViewportIds()) {
-			this.renderer.setPreset(id, name);
-			this.opacityBaseline.delete(id);
+		this.opacityCurve3d = null;
+		this.opacityScale3d = 1;
+		for (const side of ["primary", "comparison"] as const) {
+			const window = this.getVoi(side);
+			for (const id of this.viewportIds(side)) {
+				if (!this.allVolume3dViewportIds().includes(id)) continue;
+				this.initTransferFunction(id, this.attached[side]?.voiRange);
+				// Without a preset the colours follow the window again.
+				if (name === null && window) this.renderer.setVoi(id, window);
+			}
 		}
 		this.applyOpacityScale();
 	}
@@ -541,13 +611,14 @@ export class Block {
 			this.renderer?.setPreset(id, this.preset3d);
 			return;
 		}
+		this.renderer?.clearPreset(id);
 		if (!range || range.upper <= range.lower) return;
 		const span = range.upper - range.lower;
-		this.renderer?.setOpacityPoints(id, [
-			[range.lower, 0],
-			[range.lower + 0.1 * span, 0],
-			[range.lower + 0.5 * span, 0.3],
-			[range.upper, 0.8],
+		this.renderer?.setOpacityNodes(id, [
+			[range.lower, 0, 0.5, 0],
+			[range.lower + 0.1 * span, 0, 0.5, 0],
+			[range.lower + 0.5 * span, 0.3, 0.5, 0],
+			[range.upper, 0.8, 0.5, 0],
 		]);
 	}
 
@@ -629,23 +700,6 @@ export class Block {
 		return baseline;
 	}
 
-	/** Linear interpolation of the graph at normalised x. */
-	private sampleOpacityCurve(nx: number): number {
-		const pts = this.opacityCurve3d;
-		if (!pts || pts.length < 2) return nx;
-		if (nx <= pts[0][0]) return pts[0][1];
-		if (nx >= pts[pts.length - 1][0]) return pts[pts.length - 1][1];
-		for (let i = 1; i < pts.length; i++) {
-			const [x1, y1] = pts[i];
-			if (nx <= x1) {
-				const [x0, y0] = pts[i - 1];
-				const t = x1 === x0 ? 0 : (nx - x0) / (x1 - x0);
-				return y0 + (y1 - y0) * t;
-			}
-		}
-		return pts[pts.length - 1][1];
-	}
-
 	private allVolume3dViewportIds(): string[] {
 		const ids: string[] = [];
 		for (const cell of this.cells) {
@@ -657,20 +711,23 @@ export class Block {
 	}
 
 	private applyOpacityScale(): void {
+		const curve = this.opacityCurve3d;
 		for (const id of this.allVolume3dViewportIds()) {
 			const baseline = this.baselineNodes(id);
 			if (baseline.length === 0) continue;
 			const [lo, hi] = nodeXRange(baseline);
-			this.renderer?.updateOpacityNodes(
+			const shape =
+				curve && hi > lo
+					? curve.map(([x, y]): OpacityNode => [lo + x * (hi - lo), y, 0.5, 0])
+					: baseline;
+			this.renderer?.setOpacityNodes(
 				id,
-				baseline.map(([x, y, mid, sharp]) => {
-					const shaped =
-						this.opacityCurve3d && hi > lo
-							? this.sampleOpacityCurve((x - lo) / (hi - lo))
-							: y;
-					const opacity = shaped * this.opacityScale3d;
-					return [x, Math.max(0, Math.min(1, opacity)), mid, sharp];
-				}),
+				shape.map(([x, y, mid, sharp]) => [
+					x,
+					Math.max(0, Math.min(1, y * this.opacityScale3d)),
+					mid,
+					sharp,
+				]),
 			);
 			this.renderer?.render(id);
 		}
@@ -715,12 +772,15 @@ export class Block {
 			this.renderer.on(compEl, "camera", () =>
 				this.updateOrientationLabels(cell),
 			);
+			this.shareVoi("comparison", cell, compEl);
 		}
 		this.updateOrientationLabels();
 		return this.getComparisonPairs();
 	}
 
 	disableComparison(): void {
+		this.rememberSlices("comparison");
+		delete this.swapping.comparison;
 		for (const id of this.viewportIds("comparison"))
 			this.renderer?.removeViewport(id);
 		for (const cc of this.comparisonCells) cc.destroy();
@@ -876,6 +936,39 @@ export class Block {
 		for (const cell of this.cells)
 			if (cell.viewportType !== "3d" && (cellId ?? cell.cellId) === cell.cellId)
 				this.renderer?.setSliceIndex(cell.primaryViewportId, index);
+	}
+
+	/** The slice each view was at, so that it is there again when the view is. */
+	private readonly slices: Record<Side, Map<ViewportType, number>> = {
+		primary: new Map(),
+		comparison: new Map(),
+	};
+
+	private eachSliceView(
+		side: Side,
+		act: (view: ViewportType, id: string) => void,
+	): void {
+		const ids = this.viewportIds(side);
+		this.cells.forEach(({ viewportType }, i) => {
+			if (viewportType !== "3d" && ids[i]) act(viewportType, ids[i]);
+		});
+	}
+
+	private rememberSlices(side: Side): void {
+		const { renderer } = this;
+		// A half-swapped side has lost its slices; the last ones are still noted.
+		if (!renderer || this.swapping[side]) return;
+		this.eachSliceView(side, (view, id) => {
+			if (renderer.hasVolume(id))
+				this.slices[side].set(view, renderer.sliceIndex(id));
+		});
+	}
+
+	restoreSlices(side: Side): void {
+		this.eachSliceView(side, (view, id) => {
+			const index = this.slices[side].get(view);
+			if (index !== undefined) this.renderer?.setSliceIndex(id, index);
+		});
 	}
 
 	getSlices(): SlicePosition[] {

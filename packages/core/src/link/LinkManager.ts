@@ -3,10 +3,11 @@ import type { Renderer } from "../render/Renderer.js";
 import {
 	applyCameraDiff,
 	applyVoiDiff,
+	type CameraDiff,
 	cameraDiff,
-	identityCameraDiff,
-	resolveCamera,
-	resolveVoi,
+	invertCameraDiff,
+	invertVoiDiff,
+	noCameraDiff,
 	voiDiff,
 } from "./linkMath.js";
 
@@ -25,16 +26,19 @@ export interface LinkPair {
  * appears in the interface {@link LinkChannel} exposes, which is what lets the
  * manager hold camera and VOI in the same shape.
  */
-interface ChannelOps<T> {
-	identity: () => T;
+interface ChannelOps<T, D> {
+	/** No difference. */
+	none: () => D;
 	/** The property's current value on a viewport, or undefined if unreadable. */
 	read: (viewportId: string) => T | undefined;
 	/** Write it back, guarded against no-op churn and re-entrant events. */
 	write: (viewportId: string, value: T) => void;
 	/** comparison-minus-primary. */
-	diff: (comparison: T, primary: T) => T;
-	applyDiff: (primary: T, diff: T) => T;
-	resolve: (policy: LinkPolicy, primary: T, diff: T) => T | undefined;
+	diff: (comparison: T, primary: T) => D;
+	/** The comparison-side value, from the primary one. */
+	applyDiff: (primary: T, diff: D) => T;
+	/** The same difference the other way round. */
+	invert: (diff: D) => D;
 	/** Reject a value too incomplete to link from (a camera with no position). */
 	usable: (value: T) => boolean;
 }
@@ -42,7 +46,6 @@ interface ChannelOps<T> {
 /** The property-agnostic surface {@link LinkManager} drives. */
 interface Channel {
 	policy: LinkPolicy;
-	reset(primaryId: string): void;
 	capture(primaryId: string, comparisonId: string): void;
 	push(primaryId: string, comparisonId: string): void;
 	/**
@@ -59,34 +62,35 @@ interface Channel {
 	clear(): void;
 }
 
-class LinkChannel<T> implements Channel {
+class LinkChannel<T, D> implements Channel {
 	policy: LinkPolicy = "linked";
-	private readonly diffs = new Map<string, T>();
+	private readonly diffs = new Map<string, D>();
 
-	constructor(private readonly ops: ChannelOps<T>) {}
+	constructor(
+		private readonly ops: ChannelOps<T, D>,
+		/** One difference for all cells, as they all have the same window. */
+		private readonly shared = false,
+	) {}
 
-	reset(primaryId: string): void {
-		this.diffs.set(primaryId, this.ops.identity());
-	}
-
-	/** Seed the stored diff only if this pair has none yet (setPairs re-runs). */
-	seed(primaryId: string): void {
-		if (!this.diffs.has(primaryId)) this.reset(primaryId);
+	private key(primaryId: string): string {
+		return this.shared ? "" : primaryId;
 	}
 
 	capture(primaryId: string, comparisonId: string): void {
 		const prim = this.ops.read(primaryId);
 		const comp = this.ops.read(comparisonId);
-		if (prim && comp) this.diffs.set(primaryId, this.ops.diff(comp, prim));
+		if (prim && comp)
+			this.diffs.set(this.key(primaryId), this.ops.diff(comp, prim));
 	}
 
 	push(primaryId: string, comparisonId: string): void {
 		const prim = this.ops.read(primaryId);
 		if (!prim) return;
-		const diff = this.diffs.get(primaryId) ?? this.ops.identity();
 		this.ops.write(
 			comparisonId,
-			this.policy === "free" ? prim : this.ops.applyDiff(prim, diff),
+			this.policy === "free"
+				? prim
+				: this.ops.applyDiff(prim, this.stored(primaryId)),
 		);
 	}
 
@@ -104,20 +108,24 @@ class LinkChannel<T> implements Channel {
 		if (!source || !other) return;
 		if (!this.ops.usable(source) || !this.ops.usable(other)) return;
 
+		const targetId = sourceIsPrimary ? comparisonId : primaryId;
 		if (this.policy === "linked") {
-			this.ops.write(sourceIsPrimary ? comparisonId : primaryId, source);
-		} else if (sourceIsPrimary) {
-			this.applyOffset(primaryId, comparisonId, source);
-		} else {
-			// the user moved the comparison side — update the stored offset, leave primary alone
-			this.diffs.set(primaryId, this.ops.diff(source, other));
+			this.ops.write(targetId, source);
+			return;
 		}
+		// Either side may be the one that moves; the difference stays.
+		const diff = this.stored(primaryId);
+		this.ops.write(
+			targetId,
+			this.ops.applyDiff(
+				source,
+				sourceIsPrimary ? diff : this.ops.invert(diff),
+			),
+		);
 	}
 
-	private applyOffset(primaryId: string, comparisonId: string, prim: T): void {
-		const diff = this.diffs.get(primaryId) ?? this.ops.identity();
-		const target = this.ops.resolve("offset", prim, diff);
-		if (target) this.ops.write(comparisonId, target);
+	private stored(primaryId: string): D {
+		return this.diffs.get(this.key(primaryId)) ?? this.ops.none();
 	}
 
 	clear(): void {
@@ -143,45 +151,46 @@ export class LinkManager {
 	// Operational cache of the policy the owner set via `setPolicy` — needed to
 	// process events. The canonical link state lives on the element that owns
 	// this manager (it must survive `new LinkManager` across a compare toggle).
-	private readonly camera: LinkChannel<CameraState>;
-	private readonly voi: LinkChannel<VOIRange>;
+	private readonly camera: LinkChannel<CameraState, CameraDiff>;
+	private readonly voi: LinkChannel<VOIRange, VOIRange>;
 	private suppress = false;
 	private unsubscribe: (() => void)[] = [];
 
 	constructor(renderer: Renderer) {
 		this.renderer = renderer;
-		this.camera = new LinkChannel<CameraState>({
-			identity: identityCameraDiff,
+		this.camera = new LinkChannel<CameraState, CameraDiff>({
+			none: noCameraDiff,
 			read: (id) => renderer.getCamera(id),
 			write: (id, value) =>
 				this.quietly(() => renderer.updateCamera(id, value)),
 			diff: cameraDiff,
 			applyDiff: applyCameraDiff,
-			resolve: resolveCamera,
+			invert: invertCameraDiff,
 			usable: (c) => !!c.position,
 		});
-		this.voi = new LinkChannel<VOIRange>({
-			identity: () => ({ ...ZERO_VOI }),
-			read: (id) => renderer.getVoi(id),
-			write: (id, value) => this.quietly(() => renderer.updateVoi(id, value)),
-			diff: voiDiff,
-			applyDiff: applyVoiDiff,
-			resolve: resolveVoi,
-			usable: () => true,
-		});
+		this.voi = new LinkChannel<VOIRange, VOIRange>(
+			{
+				none: () => ({ ...ZERO_VOI }),
+				read: (id) => renderer.getVoi(id),
+				write: (id, value) => this.quietly(() => renderer.updateVoi(id, value)),
+				diff: voiDiff,
+				applyDiff: applyVoiDiff,
+				invert: invertVoiDiff,
+				usable: () => true,
+			},
+			true,
+		);
 	}
 
 	private channel(prop: "camera" | "voi"): Channel {
 		return prop === "camera" ? this.camera : this.voi;
 	}
 
+	/** The pairs to link, or none. Differences stay, for when a cell comes back. */
 	setPairs(pairs: LinkPair[]): void {
 		this.detach();
 		this.pairs = pairs;
 		for (const pair of pairs) {
-			this.camera.seed(pair.primaryViewportId);
-			this.voi.seed(pair.primaryViewportId);
-
 			for (const side of ["primary", "comparison"] as const) {
 				const el =
 					side === "primary" ? pair.primaryElement : pair.comparisonElement;
@@ -222,34 +231,41 @@ export class LinkManager {
 	}
 
 	/**
-	 * Set a property's policy for a *fresh* comparison activation: unlike
-	 * {@link setPolicy}, this always resets the stored diff to identity/zero
-	 * before pushing primary → comparison, so a newly-locked pair starts at a
-	 * genuinely zero offset instead of capturing whatever the two
-	 * independently-defaulted sides happen to differ by.
+	 * Set the policy of pairs that were just set, and put the comparison side
+	 * where it says: with no difference at first, later with the one kept.
 	 */
 	initPolicy(prop: "camera" | "voi", policy: LinkPolicy): void {
 		const channel = this.channel(prop);
 		channel.policy = policy;
-		for (const pair of this.pairs) {
-			channel.reset(pair.primaryViewportId);
-			if (policy !== "free")
-				channel.push(pair.primaryViewportId, pair.comparisonViewportId);
-		}
+		if (policy !== "free") this.pushAll(channel);
 	}
 
 	/**
-	 * Zero the stored diff for a property and re-sync the comparison side onto
-	 * the primary. Axis offsets are deliberately not here: they are volume-level
-	 * (one controller per side) and belong to the element that owns both — see
-	 * this class's doc comment.
+	 * Forget the differences in a property and put the comparison side onto the
+	 * primary, linked or not. Axis offsets are deliberately not here: they are
+	 * volume-level (one controller per side) and belong to the element that owns
+	 * both — see this class's doc comment.
 	 */
 	clearDiff(target: "camera" | "voi"): void {
 		const channel = this.channel(target);
-		for (const pair of this.pairs) {
-			channel.reset(pair.primaryViewportId);
+		channel.clear();
+		this.pushAll(channel);
+	}
+
+	/** Give the comparison side a window of its own, and keep the difference. */
+	setComparisonVoi(range: VOIRange): void {
+		if (this.voi.policy === "linked") return;
+		this.quietly(() => {
+			for (const pair of this.pairs)
+				this.renderer.updateVoi(pair.comparisonViewportId, range);
+		});
+		for (const pair of this.pairs)
+			this.voi.capture(pair.primaryViewportId, pair.comparisonViewportId);
+	}
+
+	private pushAll(channel: Channel): void {
+		for (const pair of this.pairs)
 			channel.push(pair.primaryViewportId, pair.comparisonViewportId);
-		}
 	}
 
 	/** Write to a viewport without reacting to the events that causes. */

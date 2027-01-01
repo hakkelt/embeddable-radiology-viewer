@@ -192,12 +192,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: chromium 1/2
+          - name: chromium 1/4
             browsers: chromium
-            tests: --project chromium --project offline --project jupyter --shard 1/2
-          - name: chromium 2/2
+            tests: --project chromium --project offline --project jupyter --shard 1/4
+          - name: chromium 2/4
             browsers: chromium
-            tests: --project chromium --project offline --project jupyter --shard 2/2
+            tests: --project chromium --project offline --project jupyter --shard 2/4
+          - name: chromium 3/4
+            browsers: chromium
+            tests: --project chromium --project offline --project jupyter --shard 3/4
+          - name: chromium 4/4
+            browsers: chromium
+            tests: --project chromium --project offline --project jupyter --shard 4/4
           - name: firefox, webkit
             browsers: firefox webkit
             tests: --project firefox --project webkit

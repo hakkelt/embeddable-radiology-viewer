@@ -60,6 +60,16 @@ describe("StateCodec", () => {
 		expect(migrate({ divider: Number.NaN }).divider).toBeUndefined();
 	});
 
+	it("keeps measurements, and drops entries that are none", () => {
+		const line = { annotationUID: "1", metadata: { toolName: "Length" } };
+		expect(migrate({ annotations: [line, null, 3] }).annotations).toEqual([
+			line,
+		]);
+		// Absent and empty differ: only the second clears what is there.
+		expect(migrate({}).annotations).toBeUndefined();
+		expect(migrate({ annotations: [] }).annotations).toEqual([]);
+	});
+
 	it("drops a malformed playback block rather than throwing", () => {
 		expect(
 			migrate({ playback: { fps: 10, loop: "bogus" } }).playback,

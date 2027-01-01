@@ -80,7 +80,7 @@ test("divider sweep export restores the divider position", async ({ page }) => {
 	expect(await viewer.dividerPercent()).toBe(before);
 });
 
-test("the t₂ slider moves only the comparison series", async ({ page }) => {
+test("the t₂ slider of a saved scene moves both series", async ({ page }) => {
 	const viewer = await openScene(page, DUAL_TIME);
 
 	const state = async () => ({
@@ -96,7 +96,7 @@ test("the t₂ slider moves only the comparison series", async ({ page }) => {
 	await t2.dispatchEvent("input");
 
 	await expect.poll(async () => (await state()).comp).toBe(7);
-	expect((await state()).prim).toBe(start.prim);
+	expect((await state()).prim).toBe(7 - (start.comp - start.prim));
 });
 
 test("orbit export spins the 3D camera and restores it", async ({ page }) => {

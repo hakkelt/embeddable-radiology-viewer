@@ -345,6 +345,72 @@ test("slices are labelled only when the volume says how it is oriented", async (
 	await expect(plain.root.locator("[data-edge]")).toHaveCount(0);
 });
 
+test("orientation labels sit beside the image, clear of the slice number", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 700, height: 900 });
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct-oblique",
+		layout: "mpr",
+	});
+	// A window that leaves no voxel black, to tell the image from its surroundings.
+	await page.evaluate(() =>
+		(window as any).__kvader.viewers[0].block.setPrimaryVoi({
+			lower: -4000,
+			upper: 4000,
+		}),
+	);
+	/** From each label to the image, and from the bottom one to the slice number. */
+	const gaps = () =>
+		page.evaluate(() => {
+			const v = (window as any).__kvader.viewers[0];
+			const cell = v.block.getCells()[1]; // coronal: its image is a plain rectangle
+			const canvas = v.block
+				.getRenderer()
+				.canvas(cell.primaryViewportId) as HTMLCanvasElement;
+			const at = canvas.getBoundingClientRect();
+			const k = canvas.height / at.height;
+			const d = canvas
+				.getContext("2d")!
+				.getImageData(canvas.width / 2, 0, 1, canvas.height).data;
+			const lit = Array.from({ length: canvas.height }, (_, y) => y).filter(
+				(y) => d[4 * y] > 60,
+			);
+			const box = (e: string) =>
+				cell.element.parentElement
+					.querySelector(`[data-edge="${e}"]`)
+					.getBoundingClientRect();
+			const slice = v.shadowRoot
+				.querySelector("volume-toolbar")
+				.shadowRoot.querySelector('[data-view="coronal"] .slice')
+				.getBoundingClientRect();
+			return {
+				top: at.top + lit[0] / k - box("top").bottom,
+				bottom: box("bottom").top - (at.top + lit[lit.length - 1] / k),
+				slice: slice.top - box("bottom").bottom,
+			};
+		});
+	await expect.poll(async () => (await gaps()).top).toBeLessThan(15);
+	const far = await gaps();
+	expect(far.top).toBeGreaterThanOrEqual(0);
+	expect(far.bottom).toBeGreaterThanOrEqual(0);
+	expect(far.bottom).toBeLessThan(15);
+	expect(far.slice).toBeGreaterThanOrEqual(0);
+
+	// Zoomed past the edges, the labels stay in view and off the slice number.
+	await page.evaluate(() => {
+		const { block } = (window as any).__kvader.viewers[0];
+		const id = block.getCells()[1].primaryViewportId;
+		const { parallelScale } = block.getRenderer().getCamera(id);
+		block.getRenderer().updateCamera(id, { parallelScale: parallelScale / 8 });
+	});
+	await expect.poll(async () => (await gaps()).bottom).toBeLessThan(0);
+	expect((await gaps()).slice).toBeGreaterThanOrEqual(0);
+	const label = viewer.cell("coronal").locator('[data-edge="top"]');
+	const cell = (await viewer.cell("coronal").boundingBox())!;
+	expect((await label.boundingBox())!.y).toBeGreaterThanOrEqual(cell.y);
+});
+
 test("an exported frame carries the orientation labels", async ({ page }) => {
 	const viewer = await ViewerHandle.open(page, {
 		volume: "ct-oblique",

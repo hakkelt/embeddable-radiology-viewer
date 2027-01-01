@@ -126,7 +126,7 @@ function makeComm(model: AnyModel): { comm: KernelComm; dispose: () => void } {
 			// exactly its byte range — `.buffer` alone ignores byteOffset/length
 			// and would hand KernelSource a wrong-sized or wrong-region buffer.
 			buffers: buffers.map((b) => {
-				if (b instanceof ArrayBuffer) return b;
+				if (!ArrayBuffer.isView(b)) return b;
 				return b.buffer.slice(
 					b.byteOffset,
 					b.byteOffset + b.byteLength,

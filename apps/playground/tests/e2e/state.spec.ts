@@ -3,10 +3,9 @@ import { ViewerHandle } from "../support/viewer";
 
 /**
  * Serializable view state. What round-trips is the *view*: layout,
- * selection, representation, VOI, divider, link policies and playback rate.
- * Camera pose and session annotations are deliberately excluded (a restored
- * link must not fight the recipient's window size), so they are not asserted
- * here — their absence is the contract.
+ * selection, representation, VOI, divider, link policies, playback rate and
+ * measurements. Camera pose is deliberately excluded (a restored link must
+ * not fight the recipient's window size): its absence is the contract.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -130,17 +129,18 @@ test("a state in the URL hash restores on load", async ({ page }) => {
 	expect((await deep.selection()).channel).toBe(7);
 });
 
-test("state carries no camera pose and no annotations", async ({ page }) => {
+test("state carries measurements but no camera pose", async ({ page }) => {
 	const viewer = await ViewerHandle.open(page, { volume: "ct" });
 	await viewer.toolbar.selectTool("probe");
 	const box = (await viewer.canvas("axial").boundingBox())!;
 	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 
-	const state = await viewer.state();
-	const json = JSON.stringify(state);
-	expect(json).not.toContain("camera");
+	await expect
+		.poll(async () => JSON.stringify(await viewer.state()))
+		.toContain('"toolName":"Probe"');
+	const json = JSON.stringify(await viewer.state());
+	expect(json).not.toContain('"camera":{');
 	expect(json).not.toContain("focalPoint");
-	expect(json).not.toContain("annotation");
 });
 
 test("undo and redo across ten mutations", async ({ page }) => {

@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { copyFileSync, mkdirSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
@@ -73,7 +73,7 @@ function assertSingleFile(): Plugin {
 
 /**
  * Ship the bundle gzipped, behind a loader that unpacks and imports it. The
- * text is stored once per widget in a notebook, so this cuts every saved or
+ * text is stored in notebooks or downloaded for them, so this cuts every saved or
  * exported view to about a third. `DecompressionStream` is already required by
  * the inlined volume data, and the host already imports from a `blob:` URL.
  */
@@ -100,11 +100,25 @@ export default widget.default;
 	};
 }
 
+/** Notebooks load the bundle from npm, so this package has to hold the same file. */
+function copyForNpm(outDir: string): Plugin {
+	return {
+		name: "kvader:copy-for-npm",
+		closeBundle() {
+			const dist = resolve(import.meta.dirname, "dist");
+			mkdirSync(dist, { recursive: true });
+			copyFileSync(resolve(outDir, "widget.js"), resolve(dist, "widget.js"));
+		},
+	};
+}
+
+const OUT = resolve(import.meta.dirname, "../notebook-py/src/kvader/static");
+
 export default defineConfig({
 	resolve: { alias: csAlias },
 	build: {
 		target: "es2022",
-		outDir: resolve(import.meta.dirname, "../notebook-py/src/kvader/static"),
+		outDir: OUT,
 		emptyOutDir: true,
 		assetsInlineLimit: Number.MAX_SAFE_INTEGER,
 		cssCodeSplit: false,
@@ -131,5 +145,5 @@ export default defineConfig({
 		format: "es",
 		rolldownOptions: { output: { codeSplitting: false } },
 	},
-	plugins: [dropUnused(), assertSingleFile(), selfExtract()],
+	plugins: [dropUnused(), assertSingleFile(), selfExtract(), copyForNpm(OUT)],
 });

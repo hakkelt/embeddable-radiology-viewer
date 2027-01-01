@@ -186,6 +186,45 @@ test("manipulation and measure are one exclusive radio set", async ({
 	);
 });
 
+test("a tool chosen after a layout change takes over from windowing", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "single",
+	});
+	await viewer.toolbar.selectTool("zoom"); // kept by the new layout
+	await viewer.toolbar.layoutSelect.selectOption("mpr");
+	await expect.poll(() => viewer.cellCount()).toBe(3);
+	const drag = async () => {
+		const box = (await viewer.canvas("axial").boundingBox())!;
+		const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x + 30, y + 50, { steps: 8 });
+		await page.mouse.up();
+	};
+	const view = async () => {
+		const { focalPoint, parallelScale } = (await viewer.camera("axial")) as any;
+		return { focalPoint, parallelScale };
+	};
+	const voi = await viewer.voi();
+
+	const start = await view();
+	await drag();
+	await expect
+		.poll(async () => (await view()).parallelScale)
+		.not.toBe(start.parallelScale);
+	await viewer.toolbar.selectTool("pan");
+	const zoomed = await view();
+	await drag();
+	await expect
+		.poll(async () => (await view()).focalPoint)
+		.not.toEqual(zoomed.focalPoint);
+	expect((await view()).parallelScale).toBe(zoomed.parallelScale);
+	expect(await viewer.voi()).toEqual(voi);
+});
+
 test("every measure tool draws an annotation", async ({ page }) => {
 	const viewer = await ViewerHandle.open(page, {
 		volume: "ct-aniso",
@@ -472,13 +511,13 @@ test("the bindings menu reassigns a mouse input, persisted to localStorage", asy
 	await viewer.toolbar.open("more");
 	const wheelSelect = viewer.toolbar.bindingSelect("wheel");
 	const middleSelect = viewer.toolbar.bindingSelect("middle");
-	await expect(wheelSelect).toHaveValue("StackScroll");
-	await expect(middleSelect).toHaveValue("Pan");
+	await expect(wheelSelect).toHaveValue("scroll");
+	await expect(middleSelect).toHaveValue("pan");
 
 	// Swap: wheel now pans (taking Pan from middle), middle now scrolls
 	// (Pan's old home takes over wheel's old tool).
-	await wheelSelect.selectOption("Pan");
-	await expect(middleSelect).toHaveValue("StackScroll");
+	await wheelSelect.selectOption("pan");
+	await expect(middleSelect).toHaveValue("scroll");
 
 	const stored = await page.evaluate(() =>
 		localStorage.getItem("kvader:mouseBindings"),
@@ -494,7 +533,69 @@ test("the bindings menu reassigns a mouse input, persisted to localStorage", asy
 		layout: "single",
 	});
 	await reloaded.toolbar.open("more");
-	await expect(reloaded.toolbar.bindingSelect("wheel")).toHaveValue("Pan");
+	await expect(reloaded.toolbar.bindingSelect("wheel")).toHaveValue("pan");
+});
+
+test("the left button setting is the chosen tool", async ({ page }) => {
+	const open = () =>
+		ViewerHandle.open(page, { volume: "ct", layout: "single" });
+	const viewer = await open();
+	const { toolbar } = viewer;
+	const chosen = () =>
+		page.evaluate(() => (window as any).__kvader.viewers[0].getPrimaryTool());
+	await toolbar.selectTool("zoom");
+	await toolbar.open("more");
+	await expect(toolbar.bindingSelect("left")).toHaveValue("zoom");
+	// The other buttons keep theirs.
+	await expect(toolbar.bindingSelect("right")).toHaveValue("zoom");
+	await expect(toolbar.bindingSelect("middle")).toHaveValue("pan");
+
+	await toolbar.bindingSelect("left").selectOption("pan");
+	await expect.poll(chosen).toBe("pan");
+	await expect(toolbar.bindingSelect("middle")).toHaveValue("pan");
+
+	// Chosen here, it is also the tool to start with.
+	const reloaded = await open();
+	expect(await chosen()).toBe("pan");
+	await reloaded.toolbar.open("more");
+	await expect(reloaded.toolbar.bindingSelect("left")).toHaveValue("pan");
+	const scale = async () =>
+		((await reloaded.camera("axial")) as { parallelScale: number })
+			.parallelScale;
+	const before = await scale();
+	const box = (await reloaded.canvas("axial").boundingBox())!;
+	await reloaded.toolbar.close("more");
+	await page.mouse.move(box.x + 80, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(box.x + 120, box.y + box.height / 2 + 40, { steps: 5 });
+	await page.mouse.up();
+	expect(await scale()).toBe(before);
+});
+
+test("the browser leaves a middle-button drag to the viewer", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "single",
+	});
+	// Its own scrolling starts unless the press is cancelled.
+	await page.evaluate(() => {
+		window.addEventListener("mousedown", (e) => {
+			(window as any).__cancelled = e.defaultPrevented;
+		});
+	});
+	const focus = async () =>
+		((await viewer.camera("axial")) as { focalPoint: number[] }).focalPoint;
+	const before = await focus();
+	const box = (await viewer.canvas("axial").boundingBox())!;
+	const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+	await page.mouse.move(x, y);
+	await page.mouse.down({ button: "middle" });
+	await page.mouse.move(x + 50, y, { steps: 5 });
+	await page.mouse.up({ button: "middle" });
+	expect(await focus()).not.toEqual(before);
+	expect(await page.evaluate(() => (window as any).__cancelled)).toBe(true);
 });
 
 test("slices move without a mouse wheel, one view at a time", async ({

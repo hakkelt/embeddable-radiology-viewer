@@ -129,6 +129,48 @@ test("the opacity handle scales the transfer function", async ({ page }) => {
 	).toBeCloseTo(0.1, 5);
 });
 
+test("dragging in 3D rotates with any tool, and pans with Shift", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "mpr+3d",
+	});
+	await expect
+		.poll(async () => (await viewer.stats("3d")).variance, { timeout: 30_000 })
+		.toBeGreaterThan(1);
+	const camera = async () =>
+		(await viewer.camera("3d")) as {
+			viewPlaneNormal: number[];
+			focalPoint: number[];
+			parallelScale: number;
+		};
+	const box = (await viewer.canvas("3d").boundingBox())!;
+	const drag = async () => {
+		const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x + 30, y + 20, { steps: 5 });
+		await page.mouse.up();
+	};
+	for (const tool of ["pan", "zoom", "wwwc", "length"] as const) {
+		await viewer.toolbar.selectTool(tool);
+		const before = await camera();
+		await drag();
+		const after = await camera();
+		expect(after.viewPlaneNormal).not.toEqual(before.viewPlaneNormal);
+		expect(after.parallelScale).toBeCloseTo(before.parallelScale);
+	}
+	const before = await camera();
+	await page.keyboard.down("Shift");
+	await drag();
+	await page.keyboard.up("Shift");
+	const after = await camera();
+	expect(after.focalPoint).not.toEqual(before.focalPoint);
+	for (const i of [0, 1, 2])
+		expect(after.viewPlaneNormal[i]).toBeCloseTo(before.viewPlaneNormal[i]);
+});
+
 test("a linked camera turns both 3D viewports together", async ({ page }) => {
 	const viewer = await ViewerHandle.open(page, {
 		volume: "ct",
@@ -188,6 +230,64 @@ test("@gpu two clipped 3D viewports hold 30 fps while orbiting", async ({
 	// A/B toggle rather than a live split. Do not relax the number — change the
 	// product decision.
 	expect(fps).toBeGreaterThanOrEqual(30);
+});
+
+test("points of the opacity graph are added and removed, and a preset starts over", async ({
+	page,
+}) => {
+	const viewer = await ViewerHandle.open(page, {
+		volume: "ct",
+		layout: "mpr+3d",
+	});
+	await expect
+		.poll(async () => (await viewer.stats("3d")).variance, { timeout: 30_000 })
+		.toBeGreaterThan(1);
+	await viewer.toolbar.open("3d");
+	const graph = viewer.toolbar.role("opacity-graph");
+	const points = viewer.root.locator('[data-role="opacity-point"]');
+	const curve = async () => (await viewer.state()).opacityCurve;
+	const count = await points.count();
+	const before = await viewer.stats("3d");
+
+	// The render follows the added point, and not only the preset's own ones.
+	await graph.scrollIntoViewIfNeeded();
+	const box = (await graph.boundingBox())!;
+	const at = { x: box.width * 0.07, y: box.height * 0.1 };
+	await graph.click({ position: at });
+	await expect(points).toHaveCount(count + 1);
+	await expect
+		.poll(async () => (await viewer.stats("3d")).hash)
+		.not.toBe(before.hash);
+
+	// A double-click on empty space adds one point; on a point it removes it.
+	await page.waitForTimeout(700);
+	await graph.dblclick({ position: at });
+	await expect(points).toHaveCount(count);
+
+	await points.first().focus();
+	await page.keyboard.press("Insert");
+	await expect(points).toHaveCount(count + 1);
+	await points.nth(1).focus();
+	await page.keyboard.press("Delete");
+	await expect(points).toHaveCount(count);
+	// The ends stay.
+	await points.first().focus();
+	await page.keyboard.press("Delete");
+	await expect(points).toHaveCount(count);
+
+	const shape = () =>
+		points.evaluateAll((dots) =>
+			dots.map((d) => `${d.getAttribute("cx")},${d.getAttribute("cy")}`),
+		);
+	const old = await shape();
+	const scale = viewer.toolbar.role("opacity");
+	await scale.fill("-0.5");
+	expect(await curve()).toBeTruthy();
+	const preset = viewer.toolbar.role("preset");
+	await preset.selectOption("MR-Default");
+	await expect.poll(shape).not.toEqual(old);
+	await expect(scale).toHaveValue("0");
+	expect(await curve()).toBeFalsy();
 });
 
 test("the opacity transfer graph round-trips its control points", async ({
