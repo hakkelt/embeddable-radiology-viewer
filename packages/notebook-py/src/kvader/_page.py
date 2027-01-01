@@ -35,16 +35,20 @@ _VIEWER = """\
   const inNotebook = () => document.getElementById("kvader-state-@ID@")?.textContent;
   values._state = (@KEEP@ && attempt(() => localStorage.getItem("kvader:@ID@")))
     || inNotebook() || values._state;
-  let waiting;
+  let waiting, unsent = false;
   const send = () => {
-    const channel = window.__kvaderChannels?.["@ID@"];
-    channel?.set("state", values._state);
-    channel?.save_changes();
+    const store = window.__kvaderChannels?.["@ID@"];
+    if (!store || !unsent) return;
+    unsent = false;
+    store(values._state);
   };
+  // After a reload, the way to the kernel may come later than the first change.
+  window.addEventListener("kvader-channel", send);
   const keep = () => {
-    localStorage.setItem("kvader:@ID@", values._state);
+    unsent = true;
     clearTimeout(waiting);
     waiting = setTimeout(send, 300);
+    localStorage.setItem("kvader:@ID@", values._state);
   };
   const model = {
     get: (key) => values[key],
