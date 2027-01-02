@@ -2,7 +2,7 @@ using Base64: base64decode, base64encode
 using CodecZlib: GzipDecompressor, ZlibDecompressor, transcode
 using IJulia: IJulia
 using JSON: JSON
-using Kvader: Kvader
+using Kvader: Kvader, kview
 using Test: @test, @test_logs, @test_throws, @testset
 
 samples(T, v) = collect(reinterpret(T, transcode(GzipDecompressor, base64decode(v.base64))))
@@ -144,6 +144,7 @@ end
 end
 
 @testset "view" begin
+    @test kview === Kvader.view
     A = counting(Float32, 2, 2, 2, 3)
     w = Kvader.view(
         A; dims = ["echo"], labels = Dict("echo" => [10, 20, 30]), unit = Dict("echo" => "ms"),

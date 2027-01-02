@@ -11,7 +11,7 @@ All packages share one version.
   JavaScript code.
 - `keep=`, `exact=`, `Kvader.options` and `Kvader.store_code()`, as in Python. `embed="preview"` is replaced by the full volume.
 - `Kvader.save_html` writes a viewer to a web page. It can be compiled with `juliac --trim`.
-- `view` is no longer exported, as it clashed with `Base.view`: call `Kvader.view`.
+- `view` is exported as `kview`, as the old name clashed with `Base.view`. `Kvader.view` still works.
 
 ## 0.1.0
 

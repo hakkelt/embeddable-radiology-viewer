@@ -40,9 +40,9 @@ const CELLS = {
     wave = ComplexF32[series[x, y, z, t] * cis(y / 8) for x in 1:32, y in 1:32, z in 1:8, t in 1:4]
     nothing
 end`,
-	kernel: `viewer = Kvader.view(wave; dims=["time"], layout="single", embed=false)`,
-	inline: `Kvader.view(series; dims=["time"], layout="single", embed=true)`,
-	preview: `Kvader.view(ball; layout="single", embed="preview")`,
+	kernel: `viewer = kview(wave; dims=["time"], layout="single", embed=false)`,
+	inline: `kview(series; dims=["time"], layout="single", embed=true)`,
+	preview: `kview(ball; layout="single", embed="preview")`,
 };
 type Name = keyof typeof CELLS;
 const NAMES = Object.keys(CELLS) as Name[];
@@ -106,7 +106,7 @@ test.describe("JupyterLab", () => {
 		const sources = [
 			...Object.values(CELLS),
 			"print(viewer.state)",
-			`Kvader.view(ball; layout="single", embed=true, keep="notebook")`,
+			`kview(ball; layout="single", embed=true, keep="notebook")`,
 		];
 		writeFileSync(
 			path.join(folder, "live.ipynb"),

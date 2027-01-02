@@ -81,9 +81,9 @@ function first_state(start::Start, representation, fps::Int, compared::Bool, lin
 end
 
 """
-    Kvader.view(array; dims, spacing, origin, direction, labels, unit, select, repr,
-                layout="mpr", fps=10, compare=nothing, split=50, links=nothing,
-                embed="auto", exact=false, toolbar=nothing, keep="browser")
+    kview(array; dims, spacing, origin, direction, labels, unit, select, repr,
+          layout="mpr", fps=10, compare=nothing, split=50, links=nothing,
+          embed="auto", exact=false, toolbar=nothing, keep="browser")
 
 Show `array` in a notebook: Jupyter, Pluto, BonitoBook or VS Code.
 
@@ -144,6 +144,9 @@ function view(
     state = first_state(start, repr, Int(fps), comparison !== nothing, links)
     return KvaderViewer(primary, comparison, config, start, keep, state)
 end
+
+# `view` itself cannot be exported: `Base` has one.
+const kview = view
 
 places(::Nothing) = Dict{String, Int}()
 places(select::AbstractDict) = Dict{String, Int}(string(k) => Int(v) for (k, v) in select)

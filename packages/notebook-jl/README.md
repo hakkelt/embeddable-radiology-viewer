@@ -17,16 +17,16 @@ It downloads the viewer's code from npm, so there is nothing to build.
 ```julia
 using Kvader
 
-Kvader.view(ct; spacing=(1, 1, 1), layout="mpr+3d")     # plain 3D, no extra axes
-Kvader.view(series; dims=["time"], fps=10)              # arms the player
-Kvader.view(mese; dims=["echo"],
-            labels=Dict("echo" => [10, 20, 30]), unit=Dict("echo" => "ms"))
-Kvader.view(raw; dims=["echo", "channel"],
-            select=Dict("channel" => 0), repr="logMagnitude")   # complex, 32 coils
-Kvader.view(pre; compare=post, split=50, links=Dict("voi" => "offset"))
+kview(ct; spacing=(1, 1, 1), layout="mpr+3d")     # plain 3D, no extra axes
+kview(series; dims=["time"], fps=10)              # arms the player
+kview(mese; dims=["echo"],
+      labels=Dict("echo" => [10, 20, 30]), unit=Dict("echo" => "ms"))
+kview(raw; dims=["echo", "channel"],
+      select=Dict("channel" => 0), repr="logMagnitude")   # complex, 32 coils
+kview(pre; compare=post, split=50, links=Dict("voi" => "offset"))
 ```
 
-- `view` is not exported, as `Base` has one too.
+- `kview` is the function that Python calls `view`. `Kvader.view` works too, but is not exported, as `Base` has a `view`.
 - `dims` names the axes after the first three, one name for each. `"time"` is the reserved name.
 - Arrays are taken in the axis order given: the first three axes are `x, y, z`. Nothing is transposed, reduced or
   combined. Combine coils or average repetitions in Julia and pass the result.
@@ -72,7 +72,7 @@ notebook instead.
 ## Web pages and compiled programs
 
 ```julia
-Kvader.save_html("ct.html", Kvader.view(ct; embed=true); offline=true)
+Kvader.save_html("ct.html", kview(ct; embed=true); offline=true)
 ```
 
 With `offline=true` the page also holds the viewer's code. This works in programs compiled with `juliac --trim`, on
