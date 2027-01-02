@@ -1,6 +1,6 @@
 # Kvader.jl
 
-Shows N-dimensional medical volumes in Julia notebooks: Jupyter (IJulia), [Pluto](https://plutojl.org) and
+Shows N-dimensional medical volumes in Julia notebooks: Jupyter (IJulia), VS Code, [Pluto](https://plutojl.org) and
 [BonitoBook](https://github.com/SimonDanisch/BonitoBook.jl). It can also write a viewer to a web page.
 
 The package is not in the General registry yet:
@@ -52,6 +52,10 @@ Julia. Real values may be rounded to 1/65534 of their range to halve the file; `
 | `embed=false` and `"preview"` | needs `pip install anywidget` where Jupyter runs | yes | yes |
 | The notebook file holds the viewer | yes | no, only the code; its HTML export does | no, only the code; its HTML export does |
 | `keep="notebook"` | needs `anywidget` too | as `"browser"` | as `"browser"` |
+
+In VS Code, a Jupyter kernel (IJulia) does all that Jupyter does. The kernel of the Julia extension, listed as "Julia 1.x",
+cannot send samples to a viewer: there `embed=false` shows a still picture, `"preview"` stays a preview, and
+`keep="notebook"` acts as `"browser"`. Pass `embed=true` for volumes above the limit.
 
 `Kvader.options.embed` and `Kvader.options.keep` set the defaults for the rest of the session.
 

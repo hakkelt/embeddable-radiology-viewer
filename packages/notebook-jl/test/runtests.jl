@@ -203,7 +203,7 @@ end
     values = match(r"const values = (.*);\n", html)[1]
     @test JSON.parse(values)["_config"]["primary"]["meta"]["extra"][1]["labels"] == hostile["t"]
     @test repr(MIME"text/html"(), w) != html  # an id of its own
-    @test occursin("embed=false", repr(MIME"text/html"(), Kvader.view(A; dims = ["t"], embed = false)))
+    @test occursin("pass embed=true", repr(MIME"text/html"(), Kvader.view(A; dims = ["t"], embed = false)))
 
     @test !Kvader.STORED[]
     Kvader.store_code()

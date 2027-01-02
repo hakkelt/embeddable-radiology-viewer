@@ -200,7 +200,7 @@ function notebook_html(w::KvaderViewer, id::String, link::String)
     if link == "null" && !is_inlined(w)
         return string(
             "<img src=\"data:image/png;base64,", base64encode(still_png(w)), "\" alt=\"\"><br>", title(w),
-            ". The samples are not stored here (embed=false), and nothing can send them.",
+            ". Its samples are not in the notebook, and Julia cannot send them here. To use it, pass embed=true.",
         )
     end
     text = string(title(w), ". Trust this notebook, or run this cell, to use it.")

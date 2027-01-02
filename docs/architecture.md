@@ -91,6 +91,8 @@ Measured on cornerstone 4.20; the browser suite checks the ones that affect beha
 - Python and Julia fill the same template, `viewer.html`. Where the page can ask the kernel without a widget, its `@LINK@`
   is a function that does: `with_js_link` in Pluto, a pair of observables in Bonito. Jupyter has no such way, so there
   samples from the kernel need anywidget, for Julia too.
+- The Julia extension of VS Code has a kernel of its own, without IJulia: it sends outputs and nothing else. Viewers with
+  inlined samples work there, as they are HTML.
 - The Julia package takes the bundle from a clone's build, or else from the npm package, which is its artifact. It is read
   while precompiling: an installed or trimmed program looks for no file.
 - nbconvert's HTML normally loads its widget manager from CDNs. `scripts/export_notebook.py` vendors those
