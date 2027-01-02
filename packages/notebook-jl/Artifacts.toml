@@ -1,0 +1,7 @@
+# The viewer's code, from npm. Written by update_artifact.jl.
+[kvader_ui]
+git-tree-sha1 = "626b04ea2462ff0b5c3a734a6b1094942ef6fb68"
+
+    [[kvader_ui.download]]
+    sha256 = "4ff67900ee1a6f8d17525b934130b5b0557ee19fc4153f11c4fcbf7852bd1be2"
+    url = "https://registry.npmjs.org/@kvaderjs/ui/-/ui-0.1.0.tgz"

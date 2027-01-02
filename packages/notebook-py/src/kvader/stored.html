@@ -1,0 +1,9 @@
+<div>The code of the kvader viewers in this notebook. Without it, they use the web.</div>
+<script>
+window.__kvaderCode ??= (async (packed) => {
+  const bytes = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0));
+  const text = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const code = new Blob([await new Response(text).blob()], { type: "text/javascript" });
+  return import(URL.createObjectURL(code));
+})("@CODE@");
+</script>

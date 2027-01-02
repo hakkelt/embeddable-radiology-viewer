@@ -1,69 +1,82 @@
 # Kvader.jl
 
-IJulia binding for the embeddable N-dimensional volume viewer. Reuses the
-JavaScript bundle **unchanged** — this package is only the kernel side:
-NumPy-free array encoding, an ipywidgets/anywidget comm shim, and a lazy slab
-server.
+Shows N-dimensional medical volumes in Julia notebooks: Jupyter (IJulia), VS Code, [Pluto](https://plutojl.org) and
+[BonitoBook](https://github.com/SimonDanisch/BonitoBook.jl). It can also write a viewer to a web page.
 
-There is no `AnyWidget.jl` in the General registry, so the shim talks the ipywidgets wire protocol directly (`comm_open` with the
-anywidget model state, `update` / `request_state` / `custom` messages). The
-**frontend** half is still anywidget's own runtime, so a notebook host needs
-`anywidget` installed (`pip install anywidget`, or the JupyterLab extension).
-It has not been tested in a live IJulia session or in VS Code yet, and it is not
-in the General registry.
-
-## Setup
-
-In a clone of the [repository](https://github.com/hakkelt/kvader):
+The package is not in the General registry yet:
 
 ```julia
 using Pkg
-Pkg.develop(path="packages/notebook-jl")
-Pkg.build("Kvader")   # vendors the JS bundle if it has been built
+Pkg.add(url="https://github.com/hakkelt/kvader", subdir="packages/notebook-jl")
 ```
 
-The bundle comes from `packages/ui`:
-
-```bash
-pnpm --filter @kvaderjs/ui build:widget
-```
-
-`Pkg.build` copies it into `assets/widget.js`. If it is not built, `Kvader`
-reads it straight from `packages/notebook-py/src/kvader/static/widget.js`;
-`ENV["KVADER_WIDGET_JS"]` overrides both.
+It downloads the viewer's code from npm, so there is nothing to build.
 
 ## Use
 
 ```julia
 using Kvader
 
-view(ct; spacing=(1, 1, 1), layout="mpr+3d")            # plain 3D, no extra axes
-view(series; dims=["time"], fps=10)                      # arms the player
-view(mese;  dims=["echo"],
-     labels=Dict("echo" => [10, 20, 30]), unit=Dict("echo" => "ms"))
-view(raw;   dims=["echo", "channel"],
-     select=Dict("channel" => 0), repr="logMagnitude")   # complex, 32 coils
-view(pre;   compare=post, split=50, links=Dict("voi" => "offset"))
+kview(ct; spacing=(1, 1, 1), layout="mpr+3d")     # plain 3D, no extra axes
+kview(series; dims=["time"], fps=10)              # arms the player
+kview(mese; dims=["echo"],
+      labels=Dict("echo" => [10, 20, 30]), unit=Dict("echo" => "ms"))
+kview(raw; dims=["echo", "channel"],
+      select=Dict("channel" => 0), repr="logMagnitude")   # complex, 32 coils
+kview(pre; compare=post, split=50, links=Dict("voi" => "offset"))
 ```
 
-- `dims` names the axes after the first three; `length(dims)` must equal
-  `ndims(array) - 3` or the call throws. `"time"` is the reserved name.
-- Arrays are taken in the axis order given — the first three axes are `x, y, z`.
-  Nothing is transposed, reduced, or combined; combine coils / average
-  repetitions / project along an axis in Julia and pass the result.
-- `Base` also exports `view`; `using Kvader` makes the name ambiguous, so call
-  `Kvader.view(...)` or `import Kvader: view` explicitly.
+- `kview` is the function that Python calls `view`. `Kvader.view` works too, but is not exported, as `Base` has a `view`.
+- `dims` names the axes after the first three, one name for each. `"time"` is the reserved name.
+- Arrays are taken in the axis order given: the first three axes are `x, y, z`. Nothing is transposed, reduced or
+  combined. Combine coils or average repetitions in Julia and pass the result.
+- Places on an axis, as in `select`, are counted from 0, as the viewer's state does.
+- `toolbar` sets the colours, icons and placement of the controls, for example
+  `toolbar=Dict("theme" => "stone", "position" => "left")`. The
+  [options](https://hakkelt.github.io/kvader/web#controls) are those of the web viewer.
 
-### Look
+## Where the samples are
 
-`toolbar` sets the colours, icons and placement of the controls, for example
-`view(ct; toolbar=Dict("theme" => "stone", "position" => "left"))`. The
-[options](https://hakkelt.github.io/kvader/web#controls) are those of the web viewer.
+| `embed` | |
+| --- | --- |
+| `"auto"` (default) | in the notebook, if under about 10 MB compressed and 256 MB in memory; otherwise as `false` |
+| `true` | in the notebook, whatever the size |
+| `"preview"` | a copy at half the resolution in the notebook; while Julia runs, the full volume replaces it |
+| `false` | in Julia, which sends each slice when it is needed |
 
-### Embed policy
+A viewer with its samples in the notebook is a piece of HTML. Saved and exported notebooks keep it, and it works without
+Julia. Real values may be rounded to 1/65534 of their range to halve the file; `exact=true` keeps every bit.
 
-`embed="auto"` (default) inlines a volume under ~10 MB gzip-encoded (and never
-one whose decoded size tops 256 MB); `true` always inlines, with a warning
-quoting the measured size; `false` streams every slab from the kernel;
-`"preview"` inlines a 2×-downsampled copy; full resolution is not shown. An inlined
-volume keeps working after `nbconvert` with no kernel.
+| | Jupyter | Pluto | BonitoBook |
+| --- | --- | --- | --- |
+| `embed=false` and `"preview"` | needs `pip install anywidget` where Jupyter runs | yes | yes |
+| The notebook file holds the viewer | yes | no, only the code; its HTML export does | no, only the code; its HTML export does |
+| `keep="notebook"` | needs `anywidget` too | as `"browser"` | as `"browser"` |
+
+In VS Code, a Jupyter kernel (IJulia) does all that Jupyter does. The kernel of the Julia extension, listed as "Julia 1.x",
+cannot send samples to a viewer: there `embed=false` shows a still picture, `"preview"` stays a preview, and
+`keep="notebook"` acts as `"browser"`. Pass `embed=true` for volumes above the limit.
+
+`Kvader.options.embed` and `Kvader.options.keep` set the defaults for the rest of the session.
+
+## Measurements
+
+Measurements and other changes you make in a viewer are kept in the browser. `keep="notebook"` stores them in the Jupyter
+notebook too, and `keep=false` nowhere. In Pluto, a cell that runs again makes a new viewer without them.
+
+## Without a network
+
+Viewers load their code from cdn.jsdelivr.net. `Kvader.store_code()`, in a cell above them, puts the code (1.3 MB) into the
+notebook instead.
+
+## Web pages and compiled programs
+
+```julia
+Kvader.save_html("ct.html", kview(ct; embed=true); offline=true)
+```
+
+With `offline=true` the page also holds the viewer's code. This works in programs compiled with `juliac --trim`, on
+Julia 1.12 or later. There, pass options whose types are known, such as `toolbar=(; theme="stone")` or a
+`Dict{String,String}`, not a `Dict{String,Any}`. [`trim`](https://github.com/hakkelt/kvader/tree/main/packages/notebook-jl/trim) has an example.
+
+In a clone of the repository, the package uses the code built by `pnpm --filter @kvaderjs/ui build:widget`, if there is one.

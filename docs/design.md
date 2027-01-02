@@ -71,7 +71,7 @@ Must be done first:
 
 Next:
 
-- The Julia package, once a live IJulia session has been tested. The code exists.
+- The Julia package in the General registry. It works in Jupyter, Pluto and BonitoBook.
 - Wrappers that can be imported during server-side rendering.
 
 Later, if someone asks:

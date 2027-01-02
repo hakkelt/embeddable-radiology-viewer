@@ -90,6 +90,12 @@ export default defineConfig({
 			testDir: "./tests/e2e-jupyter",
 			use: { ...devices["Desktop Chrome"] },
 		},
+		{
+			// The Julia package in live Jupyter, Pluto and BonitoBook notebooks.
+			name: "julia",
+			testDir: "./tests/e2e-julia",
+			use: { ...devices["Desktop Chrome"] },
+		},
 	],
 	webServer: [
 		{
